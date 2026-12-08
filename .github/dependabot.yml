@@ -9,6 +9,10 @@ updates:
       tooling:
         patterns: ['*']
         exclude-patterns: ['electron', 'hls.js']
+    ignore:
+      # typescript-eslint 8 does not support TypeScript 7 yet; npm ci fails on it (PRs #1 and #12).
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
   - package-ecosystem: github-actions
     directory: /
     schedule:
