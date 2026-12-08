@@ -16,12 +16,22 @@ concurrency:
 
 jobs:
   check:
-    name: ${{ matrix.os }}
+    # The checks keep their names (main requires macos-latest, windows-latest and ubuntu-latest). The Mac
+    # job runs on GitHub's Intel Mac: its Apple-chip Macs had no machine free within 15 minutes in 15
+    # of 19 runs (December 2026), and the job was cancelled. Electron builds and tests the same there,
+    # the Apple-chip DMG included.
+    name: ${{ matrix.check }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+        include:
+          - check: macos-latest
+            runner: macos-26-intel
+          - check: windows-latest
+            runner: windows-latest
+          - check: ubuntu-latest
+            runner: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
