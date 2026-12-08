@@ -35,7 +35,9 @@ npm run tour
 through it; look at the screenshots in `tour/out/<system>/`.
 
 CI runs the same on macOS, Windows and Linux. **A pull request is merged only when all three are
-green.**
+green.** One step needs a real Mac: GitHub's Mac in CI is an Intel machine that does not enter
+fullscreen, so the tour skips fullscreen there. A change to the player or the window is toured on a
+Mac before it is merged.
 
 ## Rules
 

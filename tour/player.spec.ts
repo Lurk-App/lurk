@@ -49,8 +49,43 @@ test.beforeAll(async () => {
   mkdirSync(screenshots, { recursive: true });
 });
 
+// GitHub's Intel Mac: macOS did not enter fullscreen there (CI 2026-12-08), see the fullscreen step.
+const intelMacInCI = process.platform === 'darwin' && process.arch === 'x64' && !!process.env['CI'];
+
 test.afterAll(async () => {
-  await app?.close();
+  if (app) {
+    // On macOS, Electron does not close a window until its fullscreen animation has ended. If macOS
+    // never answers, close() waits forever, and the window stays on screen over the next tour's
+    // (CI 2026-12-08). So leave fullscreen first, as Electron's own tests do, and end the app if it
+    // has not closed after 15 seconds.
+    await app
+      .evaluate(({ BrowserWindow }) =>
+        Promise.all(
+          BrowserWindow.getAllWindows()
+            .filter((window) => window.isFullScreen())
+            .map(
+              (window) =>
+                new Promise<void>((resolve) => {
+                  const timer = setTimeout(resolve, 10_000);
+                  window.once('leave-full-screen', () => {
+                    clearTimeout(timer);
+                    resolve();
+                  });
+                  window.setFullScreen(false);
+                }),
+            ),
+        ),
+      )
+      .catch(() => undefined);
+    const closed = await Promise.race([
+      app.close().then(
+        () => true,
+        () => true,
+      ),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 15_000)),
+    ]);
+    if (!closed) app.process().kill('SIGKILL');
+  }
   rmSync(dataDir, { recursive: true, force: true });
 });
 
@@ -156,6 +191,11 @@ test('the bar shows quality and hides after a while', async () => {
 });
 
 test('fullscreen shows the cinema layout, Escape leaves it', async () => {
+  // On GitHub's Intel Mac the click asked for fullscreen, and macOS never started it: no
+  // "enter-full-screen" within 10 seconds, and the window could not close afterwards (CI 2026-12-08).
+  // The step runs on Windows and Linux in CI and on a real Mac (CONTRIBUTING.md, "Before you open a
+  // pull request").
+  test.skip(intelMacInCI, "macOS on GitHub's Intel Mac does not enter fullscreen");
   const stage = page.getByRole('region', { name: player.player });
   await stage.hover();
   await page.locator('.control-bar .bar-icon').last().click();
