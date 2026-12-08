@@ -35,6 +35,8 @@ interface TourAds {
   sessionOf: Record<string, string>;
   /** player_type → whether its latest playlist carried Twitch's own ad (before the tour's). */
   twitchAd: Record<string, boolean>;
+  /** player_type → when Lurk last read one of its playlists (ms since epoch). */
+  readAt: Record<string, number>;
 }
 
 test.describe.configure({ mode: 'serial', timeout: 180_000 });
@@ -95,6 +97,7 @@ test.beforeAll(async () => {
       startedAt: 0,
       sessionOf: {},
       twitchAd: {},
+      readAt: {},
     };
     (globalThis as unknown as { tourAds: TourAds }).tourAds = state;
     const plain = (url: string) => url.split('?')[0]!;
@@ -118,6 +121,7 @@ test.beforeAll(async () => {
         state.twitchAd[type] =
           text.includes('CLASS="twitch-stitched-ad"') ||
           text.split('\n').some((line) => line.startsWith('#EXTINF:') && /,\S/.test(line) && !/,live\s*$/.test(line));
+        state.readAt[type] = Date.now();
       }
       const now = Date.now();
       const planned = state.end > now && (state.sessions === 'all' || type === state.sessions);
@@ -169,13 +173,19 @@ async function twitchAdsOver(): Promise<void> {
   await expect
     .poll(
       async () => {
-        const { twitchAd } = await ads();
+        const { twitchAd, readAt } = await ads();
+        const now = Date.now();
+        // Only the sessions Lurk still reads: one it dropped would keep its last answer forever
+        // (Windows CI, 2026-12-08). Otherwise the failure says what it waited for.
+        const read = ['embed', 'popout'].filter((type) => now - (readAt[type] ?? 0) < 10_000);
+        const busy = read.filter((type) => twitchAd[type] !== false);
         const hiding = ((await banners().textContent()) ?? '').includes(player.midrollTitle);
-        return twitchAd['embed'] === false && twitchAd['popout'] === false && !hiding;
+        if (read.length > 0 && busy.length === 0 && !hiding) return 'clear';
+        return `read: ${read.join('+') || 'none'}; Twitch's own ad in: ${busy.join('+') || 'none'}; hiding: ${hiding}`;
       },
       { timeout: 180_000, message: "Twitch's own ads to end" },
     )
-    .toBe(true);
+    .toBe('clear');
 }
 
 test('a stream plays, and its second source is opened in the background', async () => {
