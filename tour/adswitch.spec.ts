@@ -1,9 +1,9 @@
 // Tour, part "adswitch": the ad-break switch with real streams. Two live channels are subscribed
 // (one with watch time); the tour puts an ad break into the playing channel by rewriting Twitch's
 // playlists (installed through Playwright, everything else passed through – no hook in the app,
-// as in tour/adbreaks.spec.ts). It checks the switch with its banner and the return, "Zurück",
-// "Bei B bleiben", the "…" menu's switch, the chat's note while B shows, and the ranking in
-// "Replay & Werbung". Needs network.
+// as in tour/adbreaks.spec.ts). It checks the switch with its banner and the return, the quality B
+// plays in, "Zurück", "Bei B bleiben", the "…" menu's switch, the chat's note while B shows, and the
+// ranking in "Replay & Werbung". Needs network.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -54,6 +54,8 @@ interface TourAds {
   ended: Record<string, boolean>;
   /** Channel → when one of its playlists last carried Twitch's own ad (ms since epoch). */
   twitchAdAt: Record<string, number>;
+  /** Channel → the video variants of its newest session (audio only has no height). */
+  variants: Record<string, { height: number; bandwidth: number }[]>;
 }
 
 test.describe.configure({ mode: 'serial', timeout: 240_000 });
@@ -227,6 +229,7 @@ test.beforeAll(async () => {
       twitchAd: {},
       ended: {},
       twitchAdAt: {},
+      variants: {},
     };
     (globalThis as unknown as { tourAds: TourAds }).tourAds = state;
     const plain = (url: string) => url.split('?')[0]!;
@@ -244,6 +247,14 @@ test.beforeAll(async () => {
         state.opened.push(channel);
         state.answeredAt[channel] = Date.now();
         for (const line of text.split('\n')) if (line.startsWith('https://')) state.channelOf[plain(line)] = channel;
+        state.variants[channel] = text
+          .split('\n')
+          .filter((line) => line.startsWith('#EXT-X-STREAM-INF:'))
+          .map((line) => ({
+            height: Number(/RESOLUTION=\d+x(\d+)/.exec(line)?.[1] ?? 0),
+            bandwidth: Number(/[:,]BANDWIDTH=(\d+)/.exec(line)?.[1] ?? 0),
+          }))
+          .filter((variant) => variant.height > 0);
         return new Response(text, { status: 200, headers });
       }
       // What Twitch sent for the channel's session (a failed answer is not counted as one).
@@ -317,6 +328,27 @@ test.afterAll(async () => {
 
 const video = () => page.locator('video.stage-video:not(.stage-clip)');
 const currentTime = () => video().evaluate((element: HTMLVideoElement) => element.currentTime);
+const videoHeight = () => video().evaluate((element: HTMLVideoElement) => element.videoHeight);
+
+/**
+ * The picture's height of the variant `login`'s background session plays under "Automatisch", as the
+ * macOS app's WarmChannel.open picks it: the highest bandwidth up to 720p, else the smallest.
+ */
+async function candidatePictureHeight(login: string): Promise<number> {
+  const variants = (await ads()).variants[login] ?? [];
+  const widest = (list: typeof variants) =>
+    list.reduce<(typeof variants)[number] | null>(
+      (best, entry) => (!best || entry.bandwidth > best.bandwidth ? entry : best),
+      null,
+    );
+  const smallest = variants.reduce<(typeof variants)[number] | null>(
+    (best, entry) => (!best || entry.bandwidth < best.bandwidth ? entry : best),
+    null,
+  );
+  const pick = widest(variants.filter((entry) => entry.height <= 720)) ?? smallest;
+  expect(pick, `the variants of ${login}'s session`).toBeTruthy();
+  return pick!.height;
+}
 const banners = () => page.locator('.banners');
 const detourTitle = (from: string, to: string) =>
   player.detourTitle.replace('{{primary}}', from).replace('{{channel}}', to);
@@ -333,9 +365,39 @@ test('the subscribed channels are read in the background while a stream plays', 
 });
 
 test('at a break the channel watched longest shows, and the player comes back by itself', async () => {
+  // A's smallest quality from the bar (the system menu; the tour picks its last entry). As on macOS,
+  // B still plays the variant it was read in, by the preference (720p for "Automatisch"), and A
+  // comes back in its own.
+  await app.evaluate(({ Menu }, auto) => {
+    const original = Menu.buildFromTemplate;
+    Menu.buildFromTemplate = ((template: Electron.MenuItemConstructorOptions[]) => {
+      if (template[0]?.label !== auto) return original(template);
+      Menu.buildFromTemplate = original;
+      const items = template.filter((item) => item.type !== 'separator');
+      return {
+        popup: (options: Electron.PopupOptions = {}) => {
+          (items.at(-1)?.click as (() => void) | undefined)?.();
+          options.callback?.();
+        },
+      } as unknown as Electron.Menu;
+    }) as typeof Menu.buildFromTemplate;
+  }, player.auto);
+  const quality = page.getByTitle(player.quality);
+  await page.getByRole('region', { name: player.player }).hover();
+  await quality.click();
+  await expect(quality).not.toContainText(player.auto, { timeout: 10_000 });
+  const chosen = ((await quality.textContent()) ?? '').trim();
+  const chosenHeight = Number(/(\d{3,4})p/.exec(chosen)?.[1]);
+  expect(chosenHeight, `the level "${chosen}"`).toBeGreaterThan(0);
+  await expect.poll(videoHeight, { timeout: 30_000 }).toBe(chosenHeight);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await favouriteClear();
   await planAd(primary.login, 40);
   await expect(banners()).toContainText(detourTitle(primary.displayName, favourite.displayName), { timeout: 45_000 });
+  // B in the variant its session was read in, not in A's choice; the bar keeps naming A's.
+  const height = await candidatePictureHeight(favourite.login);
+  await expect.poll(videoHeight, { timeout: 30_000, message: `${favourite.displayName} at ${height}p` }).toBe(height);
+  await expect(quality).toHaveText(chosen);
   await expect(banners().getByRole('button', { name: player.detourReturn, exact: true })).toBeVisible();
   // The chat stays A's and says so under its header (as on macOS). The shield is not touched here.
   await expect(chatNote()).toHaveText(
@@ -350,6 +412,9 @@ test('at a break the channel watched longest shows, and the player comes back by
   await expect(chatNote()).toHaveCount(0);
   const back = await currentTime();
   await expect.poll(currentTime, { timeout: 30_000 }).toBeGreaterThan(back + 1);
+  // A in the quality chosen for it.
+  await expect.poll(videoHeight, { timeout: 30_000 }).toBe(chosenHeight);
+  await expect(quality).toHaveText(chosen);
   await adOver();
 });
 

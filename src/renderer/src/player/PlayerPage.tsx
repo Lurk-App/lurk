@@ -35,6 +35,7 @@ import { refreshEvery } from '@shared/channelRefresh';
 import type { MenuEntry, Platform } from '@shared/ipc';
 import { twitchUrl } from '@shared/links';
 import { formatDuration, formatNumber, formatRelative, formatUptime } from '@shared/format';
+import { qualityMaxHeight } from '@shared/quality';
 import type { HistoryRecord } from '@shared/library';
 import type { ChannelDetails, ChannelRef, GameRef, PlayTarget, VideoDetails } from '@shared/models';
 import { Avatar, EmptyState, FloatingPanel, Icon, Spinner } from '../components';
@@ -103,7 +104,9 @@ export function PlayerPage({
     (settings?.blocker.enabled ?? true) &&
     (settings?.blocker.adFillClips ?? true) &&
     (phase === 'preroll' || (phase === 'playing' && adHide !== null));
-  const adClip = useAdClip(channel?.ref.login ?? null, clipsWanted);
+  // In the preferred quality's height, else up to 1080p (the macOS app's ClipPlayback.pick).
+  const clipHeight = qualityMaxHeight(settings?.player.quality ?? 'auto') ?? 1080;
+  const adClip = useAdClip(channel?.ref.login ?? null, clipsWanted, clipHeight);
   const [playingClip, setPlayingClip] = useState<string | null>(null);
   // A new break starts without a clip on screen.
   useEffect(() => {
@@ -1008,12 +1011,14 @@ const clipAttempts = 3;
 
 /**
  * A popular clip of the channel while ads are skipped (the macOS app's AdFiller): random among the
- * ten most viewed, none twice in a break until all were seen. `next` when one ends, `drop` when it
- * cannot play – the next is tried, and after three failures the dimmed preview stays.
+ * ten most viewed, none twice in a break until all were seen, each no taller than `maxHeight` where
+ * the clip offers that. `next` when one ends, `drop` when it cannot play – the next is tried, and
+ * after three failures the dimmed preview stays.
  */
 function useAdClip(
   login: string | null,
   active: boolean,
+  maxHeight: number,
 ): { clip: { slug: string; title: string; url: string } | null; next(): void; drop(): void } {
   const [clip, setClip] = useState<{ slug: string; title: string; url: string } | null>(null);
   const played = useRef(new Set<string>());
@@ -1026,7 +1031,7 @@ function useAdClip(
       try {
         const clips = await window.lurk.twitch.adClips(login);
         for (const slug of pickClipSlugs(clips, played.current)) {
-          const url = await window.lurk.twitch.clipSource(slug, 1080);
+          const url = await window.lurk.twitch.clipSource(slug, maxHeight);
           if (current !== run.current) return;
           if (url) {
             played.current.add(slug);
@@ -1039,7 +1044,7 @@ function useAdClip(
       }
       if (current === run.current) setClip(null);
     })();
-  }, [login]);
+  }, [login, maxHeight]);
   const drop = useCallback(() => {
     failures.current += 1;
     if (failures.current < clipAttempts) {

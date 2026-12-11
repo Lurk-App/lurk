@@ -19,6 +19,8 @@ All notable changes to Lurk are listed here. The format follows
   1080p down to 160p, Nur Audio), which a stream starts in, and "Niedrige Latenz bei Live-Streams"
   (on), which can be turned off for the player's own live stream. Both apply from the next stream.
   "Nur Audio" still plays the stream automatically for now.
+- The preferred quality also applies to the channel the ad-break switch shows (720p for
+  "Automatisch" and "Nur Audio") and to the channel's clips during skipped ads, as in the macOS app.
 
 ### Changed
 
@@ -26,6 +28,9 @@ All notable changes to Lurk are listed here. The format follows
 - The chat stands beside every live channel, as in the macOS app: also while the stream loads,
   beside an offline channel and when the stream fails; it no longer appears late and narrows the
   picture mid-load.
+- During the ad-break switch the other channel plays in the quality it was read in, no longer in the
+  one chosen in the bar or automatically, and the bar keeps naming the stream's own quality, as in
+  the macOS app.
 - In fullscreen, during the ad-break switch, the channel badge names the channel in the picture,
   with that channel's own title, kept current while it shows; its ring shows for every live channel.
 - Raids are watched once the stream plays, as in the macOS app, no longer beside an offline

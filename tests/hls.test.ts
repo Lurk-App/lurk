@@ -13,7 +13,7 @@ import {
   pickVariant,
 } from '@shared/m3u8';
 import { waitForPreroll } from '@shared/preroll';
-import { candidateQuality, pickQuality, qualityMaxHeight } from '@shared/quality';
+import { candidateQuality, pickQuality, qualityMaxHeight, secondSourceHeight, warmVariant } from '@shared/quality';
 
 describe('M3U8 parser', () => {
   it('reads variants in the right order', () => {
@@ -94,6 +94,56 @@ https://example.com/audio.m3u8`,
     expect(candidateQuality('audio')).toBe('720');
     expect(candidateQuality('source')).toBe('source');
     expect(candidateQuality('480')).toBe('480');
+  });
+
+  it("reads and plays an ad-break switch channel in the preference's variant (WarmChannel.open)", () => {
+    // "Automatisch" and "Nur Audio" take 720p, the highest bandwidth of that height.
+    expect(warmVariant('auto', variants)?.url).toBe('https://example.com/720p60.m3u8');
+    expect(warmVariant('audio', variants)?.url).toBe('https://example.com/720p60.m3u8');
+    // Any other choice is the preference's own pick.
+    expect(warmVariant('source', variants)?.isSource).toBe(true);
+    expect(warmVariant('1080', variants)?.name).toBe('1080p60');
+    expect(warmVariant('480', variants)?.name).toBe('480p');
+    // Nothing that small: the smallest video variant, never audio.
+    expect(warmVariant('160', variants)?.name).toBe('480p');
+    // A channel without 720p under "Automatisch": the next lower one, else the smallest.
+    const without720 = variants.filter((variant) => variant.height !== 720);
+    expect(warmVariant('auto', without720)?.name).toBe('480p');
+    expect(warmVariant('auto', without720.slice(0, 1))?.name).toBe('1080p60');
+    // Only audio, or nothing: no variant, the channel is left out.
+    expect(
+      warmVariant(
+        'auto',
+        variants.filter((variant) => variant.name === 'audio_only'),
+      ),
+    ).toBeNull();
+    expect(warmVariant('480', [])).toBeNull();
+  });
+
+  it("reads the playing channel's other session in the height that plays (startBackup)", () => {
+    // The chosen height: the tallest variant up to it, the higher bandwidth among equals.
+    expect(warmVariant('auto', variants, secondSourceHeight(720, variants))?.url).toBe(
+      'https://example.com/720p60.m3u8',
+    );
+    expect(warmVariant('480', variants, secondSourceHeight(480, variants))?.name).toBe('480p');
+    // Between two heights: the taller one below it, whatever the preference says.
+    expect(warmVariant('source', variants, 600)?.name).toBe('480p');
+    // "Automatisch": the master's tallest, so the source.
+    expect(secondSourceHeight(null, variants)).toBe(1080);
+    expect(warmVariant('auto', variants, secondSourceHeight(null, variants))?.isSource).toBe(true);
+    // The height first, then the bandwidth: a taller variant wins over a wider one.
+    const odd = [
+      { name: 'wide', isSource: false, height: 480, bandwidth: 9_000_000, url: 'https://example.com/wide.m3u8' },
+      { name: 'tall', isSource: false, height: 720, bandwidth: 1_000_000, url: 'https://example.com/tall.m3u8' },
+    ];
+    expect(warmVariant('auto', odd, 1080)?.name).toBe('tall');
+    // Smaller than every variant: the preference decides (720p for "Automatisch", else the smallest).
+    expect(warmVariant('auto', variants, 144)?.url).toBe('https://example.com/720p60.m3u8');
+    expect(warmVariant('160', variants, 144)?.name).toBe('480p');
+    // A master without heights has none to match: the preference decides.
+    const plain = variants.map((variant) => ({ ...variant, height: null }));
+    expect(secondSourceHeight(null, plain)).toBeNull();
+    expect(warmVariant('auto', plain, secondSourceHeight(null, plain))?.name).toBe('1080p60');
   });
 });
 

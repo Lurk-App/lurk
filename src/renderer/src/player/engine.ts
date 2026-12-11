@@ -43,7 +43,7 @@ import {
   type MediaPlaylist,
   type StreamVariant,
 } from '@shared/m3u8';
-import { pickQuality, type QualityPreference } from '@shared/quality';
+import { pickQuality, secondSourceHeight, warmVariant, type QualityPreference } from '@shared/quality';
 import type { AdSwitchCandidate } from '@shared/library';
 import type { ChannelRef, PlaybackSource, PlayTarget } from '@shared/models';
 import { waitForPreroll } from '@shared/preroll';
@@ -63,6 +63,10 @@ export interface EngineCallbacks {
   /** A pre-roll is being waited out; the expected end (ms) when Twitch announces it. */
   onPreroll(expectedEnd: number | null): void;
   onPlaying(): void;
+  /**
+   * The stream's levels, at every attach. Not while the ad-break switch shows another channel: the
+   * bar keeps the stream's own quality then, as on macOS (and onLevel, onChosenLevel likewise).
+   */
   onLevels(levels: QualityLevel[]): void;
   /** The level on screen changed (also in automatic mode). */
   onLevel(index: number): void;
@@ -101,8 +105,6 @@ const watchIntervalMs = 3000;
 const adTickMs = 500;
 /** How often the ad-break switch asks for its candidates (the reference's 60 s). */
 const candidateRefreshMs = 60_000;
-/** The candidates' quality when "Automatisch" is chosen (the reference's 720p). */
-const candidateHeight = 720;
 
 async function playlistText(url: string): Promise<{ status: number; text: string }> {
   return window.lurk.twitch.playlist(url);
@@ -274,9 +276,13 @@ interface Session {
   variants: StreamVariant[];
 }
 
-/** A subscribed channel the switch may show, read in the background in its own session. */
+/**
+ * A subscribed channel the switch may show, read in the background in its own session, in the
+ * variant it plays when it shows.
+ */
 interface Candidate extends AdSwitchCandidate {
   session: Session;
+  variant: StreamVariant;
   watcher: PlaylistWatcher;
 }
 
@@ -319,8 +325,10 @@ export class PlayerEngine {
   private candidates = new Map<string, Candidate>();
   private candidateTimer: number | undefined;
   private askedCandidates = false;
-  /** The channel the switch shows now, with its newest title. */
-  private showing: { ref: ChannelRef; title: string; until: number | null } | null = null;
+  /** The channel the switch shows now, with its newest title and the variant it plays. */
+  private showing: { ref: ChannelRef; title: string; until: number | null; variant: StreamVariant } | null = null;
+  /** The levels last reported to the bar (the stream's own; the bar keeps them while another channel shows). */
+  private levels: QualityLevel[] = [];
   /** While another channel shows: the playing source, read on. */
   private primaryWatcher: PlaylistWatcher | null = null;
   private noAlternative: { until: number | null } | null = null;
@@ -417,12 +425,22 @@ export class PlayerEngine {
     this.watchAds();
   }
 
-  /** Asks for the candidates and reads the new ones in the background (their own sessions). */
+  /**
+   * Asks for the candidates and reads the new ones in the background (their own sessions), in the
+   * preferred quality as it is now – 720p for "Automatisch" and "Nur Audio" –, not in the one chosen
+   * in the bar (as the macOS app's WarmChannel.open). A known one keeps its session and variant.
+   */
   private async refreshCandidates(): Promise<void> {
     if (!this.adSwitch || !this.channelId || this.destroyed) return;
     let ranked: AdSwitchCandidate[];
+    let preference: QualityPreference;
     try {
-      ranked = await window.lurk.subscriptions.adSwitchCandidates(this.channelId);
+      const [answer, settings] = await Promise.all([
+        window.lurk.subscriptions.adSwitchCandidates(this.channelId),
+        window.lurk.settings.get(),
+      ]);
+      ranked = answer;
+      preference = settings.player.quality;
     } catch {
       return;
     }
@@ -440,8 +458,9 @@ export class PlayerEngine {
         if (this.destroyed || !this.adSwitch) return;
         if (answer.status >= 300) continue;
         const session = { url, text: answer.text, variants: parseMaster(answer.text, url) };
-        const variant = pickVariant(session.variants, this.chosenHeight ?? candidateHeight);
-        if (variant) next.set(ref.id, { ref, title, session, watcher: new PlaylistWatcher(variant.url).start() });
+        const variant = warmVariant(preference, session.variants);
+        if (variant)
+          next.set(ref.id, { ref, title, session, variant, watcher: new PlaylistWatcher(variant.url).start() });
       } catch {
         // Not readable now: asked again in a minute.
       }
@@ -469,13 +488,14 @@ export class PlayerEngine {
     if (!this.showing) {
       // The playing source is read on, to know when to return; the second source waits.
       const playing = this.sessions[this.source];
-      const variant = playing ? pickVariant(playing.variants, this.playingHeight() ?? 1080) : null;
+      const variant = playing ? this.watchedVariant(playing) : null;
       this.primaryWatcher = variant ? new PlaylistWatcher(variant.url).start() : null;
       this.watcher?.stop();
       this.watcher = null;
     }
     this.setNoAlternative(null);
-    this.showing = { ref: candidate.ref, title: candidate.title, until };
+    // It plays the variant it was read in (attach picks it, as the macOS app plays warm.variant.url).
+    this.showing = { ref: candidate.ref, title: candidate.title, until, variant: candidate.variant };
     this.master = { url: candidate.session.url, text: candidate.session.text };
     this.rebuild(candidate.session.url);
     this.callbacks.onDetour?.({ ref: candidate.ref, title: candidate.title }, until);
@@ -648,21 +668,23 @@ export class PlayerEngine {
     }
   }
 
-  /** Reads the source that does not play, in the height that plays. */
+  /** Reads the source that does not play. */
   private watchOther(): void {
     this.watcher?.stop();
     this.watcher = null;
     const other = this.sessions[this.source === 'primary' ? 'backup' : 'primary'];
     if (!other || !this.watchesAds) return;
-    const variant = pickVariant(other.variants, this.playingHeight() ?? 1080);
+    const variant = this.watchedVariant(other);
     if (variant) this.watcher = new PlaylistWatcher(variant.url).start();
   }
 
-  private playingHeight(): number | null {
-    const level = this.hls?.levels[this.hls.currentLevel];
-    if (level?.height) return level.height;
-    const heights = this.hls?.levels.map((entry) => entry.height).filter(Boolean) ?? [];
-    return heights.length ? Math.max(...heights) : null;
+  /**
+   * The variant a session of the playing channel is read in (the macOS app's startBackup): the
+   * chosen quality's height, for "Automatisch" the tallest of the stream's master.
+   */
+  private watchedVariant(session: Session): StreamVariant | null {
+    const master = this.sessions.primary ?? session;
+    return warmVariant(this.quality, session.variants, secondSourceHeight(this.chosenHeight, master.variants));
   }
 
   /** The same stream from the other Twitch session (a few seconds apart), in the same quality. */
@@ -736,6 +758,9 @@ export class PlayerEngine {
 
   private attach(url: string) {
     const preview = this.options.preview === true;
+    // The ad-break switch's channel: it plays its variant at every attach while it shows (also when
+    // attached anew), and the bar keeps the stream's own quality.
+    const detourVariant = preview ? null : (this.showing?.variant ?? null);
     const hls = new Hls({
       enableWorker: true,
       lowLatencyMode: false,
@@ -756,6 +781,13 @@ export class PlayerEngine {
         const small = previewVariant(variants);
         const index = hls.levels.findIndex((level) => level.bitrate === small?.bandwidth);
         if (index >= 0) hls.currentLevel = index;
+      }
+      if (detourVariant) {
+        // Its level, matched by bandwidth; automatic if the master no longer lists it.
+        const index = hls.levels.findIndex((level) => level.bitrate === detourVariant.bandwidth);
+        if (index >= 0) hls.currentLevel = index;
+        void this.video.play().catch(() => undefined);
+        return;
       }
       let chosen = -1;
       // The session's first picture: the preferred quality's variant, matched by bandwidth, kept as the
@@ -778,26 +810,27 @@ export class PlayerEngine {
         });
         if (chosen >= 0) hls.currentLevel = chosen;
       }
-      this.callbacks.onLevels(
-        hls.levels.map((level, index) => {
-          const variant = variants.find((candidate) => candidate.bandwidth === level.bitrate);
-          return {
-            index,
-            name: variant?.name ?? null,
-            height: level.height || null,
-            frameRate: level.frameRate || null,
-            bitrate: level.bitrate,
-            // Live and VODs alike, as the macOS app marks the source.
-            isSource: variant?.isSource ?? false,
-          };
-        }),
-      );
+      this.levels = hls.levels.map((level, index) => {
+        const variant = variants.find((candidate) => candidate.bandwidth === level.bitrate);
+        return {
+          index,
+          name: variant?.name ?? null,
+          height: level.height || null,
+          frameRate: level.frameRate || null,
+          bitrate: level.bitrate,
+          // Live and VODs alike, as the macOS app marks the source.
+          isSource: variant?.isSource ?? false,
+        };
+      });
+      this.callbacks.onLevels(this.levels);
       this.callbacks.onChosenLevel?.(chosen);
       void this.video.play().catch(() => {
         // Autoplay is allowed in Lurk's windows; if the system still refuses, the controls remain.
       });
     });
-    hls.on(Hls.Events.LEVEL_SWITCHED, (_event, data) => this.callbacks.onLevel(data.level));
+    hls.on(Hls.Events.LEVEL_SWITCHED, (_event, data) => {
+      if (!detourVariant) this.callbacks.onLevel(data.level);
+    });
     this.video.addEventListener('playing', this.onPlaying);
     hls.on(Hls.Events.ERROR, (_event, data: ErrorData) => {
       if (!data.fatal) return;
@@ -811,9 +844,16 @@ export class PlayerEngine {
 
   private onPlaying = () => this.callbacks.onPlaying();
 
-  /** -1 for automatic. */
+  /**
+   * The bar's choice, an index of the reported levels; -1 for automatic. While the ad-break switch
+   * shows another channel, it keeps its variant, and the choice applies when the stream returns.
+   */
   setLevel(index: number) {
     if (!this.hls) return;
+    if (this.showing) {
+      this.chosenHeight = index === -1 ? null : (this.levels[index]?.height ?? null);
+      return;
+    }
     this.chosenHeight = index === -1 ? null : (this.hls.levels[index]?.height ?? null);
     // nextLevel switches at the next fragment without flushing what is buffered.
     this.hls.nextLevel = index;

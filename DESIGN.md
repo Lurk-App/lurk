@@ -158,8 +158,11 @@ Built (stage 1, part 2):
     download buttons are off.
   - Lurk's bar at the top right, 14 px in: a translucent dark capsule with quality (the system's
     own menu: "Automatisch" and every variant; a stream starts in the preferred quality of the
-    settings, read at its start as on macOS, and the bar then names that level – a choice here holds
-    for this stream only), the chat switch (live), the ad blocker's shield,
+    settings, read at its start as on macOS – the variant itself, matched by bandwidth – and the bar
+    then names that level, "480p" alone; "Automatisch" adds the level that plays, "Automatisch ·
+    720p60", where macOS says only "Auto". A choice here holds for this stream only. During the
+    ad-break switch the bar keeps the stream's own quality, as on macOS; a choice made then applies
+    when the stream returns), the chat switch (live), the ad blocker's shield,
     "…" (Link kopieren, Auf twitch.tv öffnen; live also "Bei Werbepausen Kanal wechseln" with a
     check mark, at once) and fullscreen. It shows on mouse movement and hides
     2.5 s later (0.8 s after the pointer leaves), never while one of its menus or the shield's
@@ -171,10 +174,13 @@ Built (stage 1, part 2):
     channels brings a new one – unlike macOS, which keeps A's title under B's name. Escape leaves
     it.
   - While ads are skipped (part 7b): a popular clip of the channel (with the player's own controls;
-    volume and mute are the stream's), or the preview image dimmed with a spinner, and the banner "Vorab-Werbung wird übersprungen" / "Werbung ausgeblendet"
+    volume and mute are the stream's; no taller than the preferred quality – up to 1080p for
+    "Automatisch" and "Quelle", 360p for "Nur Audio" –, as on macOS), or the preview image dimmed
+    with a spinner, and the banner "Vorab-Werbung wird übersprungen" / "Werbung ausgeblendet"
     bottom left (16 px in, 74 px up) with what plays meanwhile and the time left. A mid-roll is
     hidden from the moment playback reaches it; the stream then continues at the live edge.
-  - The second source (part 7b): a second Twitch session of the channel; when it is ad-free
+  - The second source (part 7b): a second Twitch session of the channel, read in the height of the
+    chosen quality (for "Automatisch" the tallest, as on macOS); when it is ad-free
     while the first shows ads, the stream continues from it, with the toast "Werbepause umgangen –
     derselbe Stream läuft aus einer zweiten Quelle weiter" (bottom centre, 74 px up).
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
@@ -225,7 +231,9 @@ Built (stage 1, part 2):
     blocked attempt is counted and logged once.
 - **The ad-break switch** (part 7c, live only): during a break Lurk shows the subscribed channel
   watched longest that is ad-free live right now (three are read in the background) and comes back
-  once the channel's last 20 s are ad-free. Order at a break: the second source, then the switch,
+  once the channel's last 20 s are ad-free. Each channel is read, and shows, in the preferred
+  quality as it was when Lurk first read it – 720p for "Automatisch" and "Nur Audio" –, never in the
+  one chosen in the bar (as on macOS). Order at a break: the second source, then the switch,
   then hiding. The banner: `ArrowLeftRight` 18 in accent, "Werbepause bei A – du siehst solange B"
   (13 semibold), "Automatisch zurück in ca. 23 s" (12, secondary), "Zurück" (back at once; Lurk
   then does not switch again in that break – unlike macOS, which switches again) and the prominent

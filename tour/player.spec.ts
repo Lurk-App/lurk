@@ -49,8 +49,16 @@ const openHermes = () => hermes.filter((connection) => !connection.socket.isClos
  * ended, 'marker' gives the stream a marked title.
  */
 type Refresh = { login: string; mode: 'ended' | 'marker'; title: string; rewritten: number };
-/** Usher's playlist requests in order: the channel, Twitch's player_type, fast_bread. */
-type Usher = { login: string; type: string; fastBread: string | null };
+/**
+ * Usher's playlist requests in order: the channel, Twitch's player_type, fast_bread, and the video
+ * variants of Twitch's answer (audio only has no height).
+ */
+type Usher = {
+  login: string;
+  type: string;
+  fastBread: string | null;
+  variants: { height: number; bandwidth: number }[];
+};
 /** The state of the file's one https handler (D19), switched through app.evaluate. */
 type TourHttps = { ushers: Usher[]; refresh: Refresh | null };
 
@@ -91,14 +99,27 @@ test.beforeAll(async () => {
     (globalThis as unknown as { tourHttps: TourHttps }).tourHttps = state;
     session.defaultSession.protocol.handle('https', async (request) => {
       const url = new URL(request.url);
-      if (url.host === 'usher.ttvnw.net') {
-        state.ushers.push({
-          login: /\/hls\/([^/]+)\.m3u8$/.exec(url.pathname)?.[1] ?? '',
-          type: /"player_type":"(\w+)"/.exec(url.searchParams.get('token') ?? '')?.[1] ?? '',
-          fastBread: url.searchParams.get('fast_bread'),
-        });
-      }
+      const usher: Usher | null =
+        url.host === 'usher.ttvnw.net'
+          ? {
+              login: /\/hls\/([^/]+)\.m3u8$/.exec(url.pathname)?.[1] ?? '',
+              type: /"player_type":"(\w+)"/.exec(url.searchParams.get('token') ?? '')?.[1] ?? '',
+              fastBread: url.searchParams.get('fast_bread'),
+              variants: [],
+            }
+          : null;
+      if (usher) state.ushers.push(usher);
       const response = await net.fetch(request, { bypassCustomProtocolHandlers: true });
+      if (usher && response.ok) {
+        usher.variants = (await response.clone().text())
+          .split('\n')
+          .filter((line) => line.startsWith('#EXT-X-STREAM-INF:'))
+          .map((line) => ({
+            height: Number(/RESOLUTION=\d+x(\d+)/.exec(line)?.[1] ?? 0),
+            bandwidth: Number(/[:,]BANDWIDTH=(\d+)/.exec(line)?.[1] ?? 0),
+          }))
+          .filter((variant) => variant.height > 0);
+      }
       const refresh = state.refresh;
       if (!refresh || url.host !== 'gql.twitch.tv' || !response.ok) return response;
       type User = { login?: string; stream?: { title?: string; previewImageURL?: string } | null };
@@ -307,24 +328,34 @@ test('a stream started now plays the preferred quality, its own session without 
       { timeout: 20_000 },
     )
     .toEqual(['embed fast_bread=false', 'popout fast_bread=true']);
-  // 480p from the first picture: the bar names the level, no "Automatisch"; the picture is no taller
-  // (a stream without 480p plays the next lower one).
+  // 480p from the first picture, as macOS picks it from the session's variants: the highest
+  // bandwidth up to 480p, else the smallest. The bar names that level, no "Automatisch", and the
+  // picture has its height.
   const stage = page.getByRole('region', { name: player.player });
   await stage.hover();
   const quality = page.getByTitle(player.quality);
+  // The bar shows once the stream's levels are known, so Twitch's answer has been read by then (the
+  // handler notes it before passing it on).
+  await expect(quality).toHaveText(/^\d{3,4}p/);
   await expect(quality).not.toContainText(player.auto);
-  const height = Number(/(\d{3,4})p/.exec((await quality.textContent()) ?? '')?.[1]);
-  expect(height).toBeGreaterThan(0);
-  expect(height).toBeLessThanOrEqual(480);
+  const variants = (await ushers())
+    .slice(before)
+    .find((usher) => usher.login === next && usher.type === 'embed')!.variants;
+  const widest = (list: typeof variants) =>
+    list.reduce<(typeof variants)[number] | null>(
+      (best, entry) => (!best || entry.bandwidth > best.bandwidth ? entry : best),
+      null,
+    );
+  const smallest = variants.reduce<(typeof variants)[number] | null>(
+    (best, entry) => (!best || entry.bandwidth < best.bandwidth ? entry : best),
+    null,
+  );
+  const expected = (widest(variants.filter((entry) => entry.height <= 480)) ?? smallest)?.height;
+  expect(expected, `the variants of ${next}'s session`).toBeGreaterThan(0);
+  expect(Number(/(\d{3,4})p/.exec((await quality.textContent()) ?? '')?.[1])).toBe(expected);
   await expect
-    .poll(
-      async () => {
-        const shown = await video().evaluate((element: HTMLVideoElement) => element.videoHeight);
-        return shown > 0 && shown <= 480;
-      },
-      { timeout: 20_000 },
-    )
-    .toBe(true);
+    .poll(() => video().evaluate((element: HTMLVideoElement) => element.videoHeight), { timeout: 20_000 })
+    .toBe(expected);
   // Back to the defaults for the steps after this one: the settings, and "Automatisch" from the bar's
   // own menu for the stream that plays (it keeps the quality it started with).
   await page.evaluate(() => window.lurk.settings.update({ player: { quality: 'auto', lowLatency: true } }));
