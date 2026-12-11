@@ -178,12 +178,13 @@ Built (stage 1, part 2):
 - **Chat** (part 4): 340 px beside the player for every live channel – also while it loads, beside
   an offline channel, on failure and in fullscreen; never beside a video (as on macOS: the chat,
   its bar button and "Bei Werbepausen Kanal wechseln" follow the target, not the stream, and stay
-  when a refresh says the stream ended). On `--surface` with a hairline on its left. Header "Chat", `#login` in `--text-tertiary` and the `--online` dot; rows 13 px with
-  the name bold in the user's colour (lifted on dark, darkened on light); emotes of Twitch, BTTV,
-  7TV and FFZ as 24 px images 7 px below the baseline, their name until loaded, still without
-  animation or with reduced motion; paused while the pointer is over it or keyboard focus is in it
-  (not after a mouse click), and the pill says which; footer "Nur lesen ·
-  anonym, ohne Konto". The bar's chat button and "Wiedergabe → Chat anzeigen" (⇧⌘K) switch it.
+  when a refresh says the stream ended). On `--surface` with a hairline on its left. Header
+  "Chat", `#login` in `--text-tertiary` and the `--online` dot; rows 13 px with the name bold in
+  the user's colour (lifted on dark, darkened on light); emotes of Twitch, BTTV, 7TV and FFZ as
+  24 px images 7 px below the baseline, their name until loaded, still without animation or with
+  reduced motion; paused while the pointer is over it or keyboard focus is in it (not after a mouse
+  click), and the pill says which; footer "Nur lesen · anonym, ohne Konto". The bar's chat button
+  and "Wiedergabe → Chat anzeigen" (⇧⌘K) switch it.
 - **Banners** bottom left (16 px in, 74 px up), 10 apart, top to bottom as on macOS: ads skipped,
   raid, the ad-break switch. The raid and the switch banner share `.action-banner` (the banner look
   with buttons).

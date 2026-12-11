@@ -211,49 +211,87 @@ test('fullscreen shows the cinema layout, Escape leaves it', async () => {
   await expect(page.locator('.info-strip')).toBeVisible();
 });
 
-test('the channel is asked again every minute, without a new session', async () => {
-  // As the macOS app: a minute after the start, then a minute after each answer. The tour marks the
-  // title in Twitch's answers about the playing channel and waits for one – or for the next, when
-  // Twitch fails the first (Lurk then changes nothing).
-  test.setTimeout(180_000);
+// The minute's question about the playing channel (as the macOS app: a minute after the start, then a
+// minute after each answer). One https handler – the only one in this file (D19), installed by the
+// first of the two steps and removed by the second – rewrites Twitch's answers to it, by a switch:
+// 'ended' says the stream ended, 'marker' gives the stream a marked title. Each step waits for the
+// next answer, under 80 s, within the file's 120 s per test; when Twitch fails that question, Lurk
+// rightly changes nothing and the step fails (run the tour again).
+type Refresh = { mode: 'ended' | 'marker'; title: string; rewritten: number };
+
+/** Sets the handler's switch; answers how many answers it has rewritten since. */
+const refreshSwitch = (changes: Partial<Refresh>) =>
+  app.evaluate((_electron, changes) => {
+    const state = (globalThis as unknown as { tourRefresh: Refresh }).tourRefresh;
+    Object.assign(state, changes);
+    return state.rewritten;
+  }, changes);
+
+test('a minute on, an answer that the stream ended leaves the chat and the bar', async () => {
+  const strip = page.locator('.info-strip');
+  const name = ((await strip.locator('.link').first().textContent()) ?? '').trim();
   const who = ((await page.locator('.chat-channel').textContent()) ?? '').trim().replace(/^#/, '');
-  const marker = `Lurk tour ${Date.now()}`;
-  await app.evaluate(
-    ({ net, session }, { login, title }) => {
-      const state = { rewritten: 0 };
-      (globalThis as unknown as { tourRefresh: typeof state }).tourRefresh = state;
-      session.defaultSession.protocol.handle('https', async (request) => {
-        const response = await net.fetch(request, { bypassCustomProtocolHandlers: true });
-        if (new URL(request.url).host !== 'gql.twitch.tv' || !response.ok) return response;
-        type User = { login?: string; stream?: { title?: string; previewImageURL?: string } | null };
-        const body = (await response
-          .clone()
-          .json()
-          .catch(() => null)) as { data?: { user?: User & { lastBroadcast?: unknown } } } | null;
-        const user = body?.data?.user;
-        // Only the player's question about a channel asks for the stream's preview and the last broadcast.
-        if (user?.login !== login || !user.stream?.previewImageURL || !('lastBroadcast' in user)) return response;
-        user.stream.title = title;
-        state.rewritten += 1;
-        return new Response(JSON.stringify(body), {
-          status: response.status,
-          headers: { 'Content-Type': 'application/json' },
-        });
+  await expect(strip.locator('.avatar')).toHaveClass(/avatar-live/);
+  await app.evaluate(({ net, session }, login) => {
+    const state: Refresh = { mode: 'ended', title: '', rewritten: 0 };
+    (globalThis as unknown as { tourRefresh: Refresh }).tourRefresh = state;
+    session.defaultSession.protocol.handle('https', async (request) => {
+      const response = await net.fetch(request, { bypassCustomProtocolHandlers: true });
+      if (new URL(request.url).host !== 'gql.twitch.tv' || !response.ok) return response;
+      type User = { login?: string; stream?: { title?: string; previewImageURL?: string } | null };
+      const body = (await response
+        .clone()
+        .json()
+        .catch(() => null)) as { data?: { user?: User & { lastBroadcast?: unknown } } } | null;
+      const user = body?.data?.user;
+      // Only the player's question about a channel asks for the stream's preview and the last broadcast.
+      if (user?.login !== login || !user.stream?.previewImageURL || !('lastBroadcast' in user)) return response;
+      if (state.mode === 'ended') user.stream = null;
+      else user.stream.title = state.title;
+      state.rewritten += 1;
+      return new Response(JSON.stringify(body), {
+        status: response.status,
+        headers: { 'Content-Type': 'application/json' },
       });
-    },
-    { login: who, title: marker },
+    });
+  }, who);
+  // The info strip follows the answer: no ring, no viewers, the channel's name as the title.
+  await expect(strip.locator('.avatar')).not.toHaveClass(/avatar-live/, { timeout: 80_000 });
+  await expect(strip.locator('.info-details')).toHaveCount(0);
+  await expect(page.locator('.info-title')).toHaveText(name);
+  // As the macOS app, the picture plays on until it ends: no new session (it would ask about the
+  // channel at once, and show it offline), no failure; the chat and the bar's chat button stay.
+  await page.waitForTimeout(3_000);
+  expect(await refreshSwitch({})).toBe(1);
+  const before = await video().evaluate((element: HTMLVideoElement) => element.currentTime);
+  await expect
+    .poll(() => video().evaluate((element: HTMLVideoElement) => element.currentTime), { timeout: 10_000 })
+    .toBeGreaterThan(before + 1);
+  await expect(page.getByRole('heading', { name: player.offline.replace('{{name}}', name), exact: true })).toHaveCount(
+    0,
   );
-  const rewritten = () =>
-    app.evaluate(() => (globalThis as unknown as { tourRefresh: { rewritten: number } }).tourRefresh.rewritten);
+  await expect(page.getByRole('button', { name: player.retry, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('complementary', { name: chat.title })).toBeVisible();
+  await page.mouse.move(5, 5);
+  await page.getByRole('region', { name: player.player }).hover();
+  await expect(page.getByRole('button', { name: chat.hide.split(' (')[0] })).toBeVisible();
+});
+
+test('the next minute brings the stream back with its new title, without a new session', async () => {
+  const strip = page.locator('.info-strip');
+  const marker = `Lurk tour ${Date.now()}`;
+  await refreshSwitch({ mode: 'marker', title: marker, rewritten: 0 });
   try {
-    await expect(page.locator('.info-title')).toHaveText(marker, { timeout: 135_000 });
-    // The same session plays on: no second question about the channel (a new session would ask at
-    // once), the picture runs, no failure.
+    await expect(page.locator('.info-title')).toHaveText(marker, { timeout: 80_000 });
+    // The ring and the viewers are back with the stream.
+    await expect(strip.locator('.avatar')).toHaveClass(/avatar-live/);
+    await expect(strip.locator('.info-details')).toBeVisible();
+    // The same session plays on: no second question about the channel, the picture runs, no failure.
     await page.waitForTimeout(3_000);
-    expect(await rewritten()).toBe(1);
+    expect(await refreshSwitch({})).toBe(1);
     const before = await video().evaluate((element: HTMLVideoElement) => element.currentTime);
     await expect
-      .poll(() => video().evaluate((element: HTMLVideoElement) => element.currentTime), { timeout: 15_000 })
+      .poll(() => video().evaluate((element: HTMLVideoElement) => element.currentTime), { timeout: 10_000 })
       .toBeGreaterThan(before + 1);
     await expect(page.getByRole('button', { name: player.retry, exact: true })).toHaveCount(0);
     await expect(page.getByRole('complementary', { name: chat.title })).toBeVisible();
@@ -289,14 +327,14 @@ test('the stage stays dark in light mode', async () => {
 });
 
 test('beside an offline channel the chat shows too, also in fullscreen', async () => {
-  // Up to three terms, each search asked again up to three times (as tour/subscriptions.spec.ts).
-  test.setTimeout(360_000);
+  // Two terms; a search Twitch fails is asked again (shown). Within the file's 120 s per test (D19):
+  // when Twitch fails again and again, the step fails and the tour is run again.
   const search = page.getByRole('combobox', { name: shell.search.label, exact: true });
   const row = front(page)
     .locator('.channel-row')
     .filter({ hasNot: page.locator('.live-badge') })
     .first();
-  for (const term of ['zzzlurktour', 'lurktour', 'lurk']) {
+  for (const term of ['zzzlurktour', 'lurk']) {
     await search.fill(term);
     await search.press('Enter');
     await expect(
@@ -309,11 +347,11 @@ test('beside an offline channel the chat shows too, also in fullscreen', async (
     await shown(
       page,
       front(page).getByRole('heading', { level: 2, name: new RegExp(browse.search.channelsSection) }),
-      15_000,
+      10_000,
     );
     if (await row.isVisible()) break;
   }
-  await expect(row).toBeVisible({ timeout: 15_000 });
+  await expect(row).toBeVisible({ timeout: 10_000 });
   const name = ((await row.locator('.tile-title').textContent()) ?? '').trim();
   // The system menu: the tour picks "Ansehen" (Playwright cannot click it). Only the row's menu is
   // answered; the app menu, rebuilt on a settings change meanwhile, passes through.
@@ -332,7 +370,7 @@ test('beside an offline channel the chat shows too, also in fullscreen', async (
   }, browse.menu.watch);
   await row.click({ button: 'right' });
   // The offline view; "Erneut versuchen" when Twitch fails the channel's question (a person asks again).
-  await shown(page, page.getByRole('heading', { name: player.offline.replace('{{name}}', name), exact: true }));
+  await shown(page, page.getByRole('heading', { name: player.offline.replace('{{name}}', name), exact: true }), 10_000);
   // As the macOS app: the chat stands beside every live channel, offline too; no bar without a stream.
   const panel = page.getByRole('complementary', { name: chat.title });
   await expect(panel).toBeVisible();
@@ -343,8 +381,9 @@ test('beside an offline channel the chat shows too, also in fullscreen', async (
   const details = await askAgain(() => page.evaluate((who) => window.lurk.twitch.channel(who), chatLogin));
   expect(details?.ref.displayName).toBe(name);
   await page.screenshot({ path: path.join(screenshots, 'player-offline-chat.png') });
-  // Fullscreen as the menu's "Vollbild" asks for it (Playwright's keys do not reach the system menu):
-  // the chat stays, and the badge names the channel with the live ring, as on macOS.
+  // Fullscreen through the bar button's IPC: beside an offline channel there is no bar, and
+  // Playwright's keys do not reach the system menu's "Vollbild". The chat stays, and the badge names
+  // the channel with the live ring, as on macOS.
   await page.evaluate(() => window.lurk.setFullScreen(true));
   await expect(page.locator('.window')).toHaveClass(/is-cinema/, { timeout: 10_000 });
   await page.getByRole('region', { name: player.player }).hover();
