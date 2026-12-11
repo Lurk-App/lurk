@@ -6,6 +6,10 @@ All notable changes to Lurk are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Lurk for macOS is built for Macs with an Apple chip only; Intel Macs are not supported.
+
 ### Fixed
 
 - The rows in "Live aus deinen Abos" did nothing: a click, and "Ansehen", "Kanal öffnen" and

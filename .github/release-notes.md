@@ -7,7 +7,6 @@
 | System                         | Datei / File                             |
 | ------------------------------ | ---------------------------------------- |
 | macOS, Apple-Chip / Apple chip | `Lurk-{{version}}-mac-arm64.dmg`         |
-| macOS, Intel                   | `Lurk-{{version}}-mac-x64.dmg`           |
 | Windows (x64)                  | `Lurk-{{version}}-win-x64.exe`           |
 | Linux (x64)                    | `Lurk-{{version}}-linux-x86_64.AppImage` |
 

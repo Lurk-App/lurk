@@ -1,5 +1,5 @@
-# Every push and pull request: the same checks on real macOS, Windows and Linux machines.
-# A pull request is merged only when all three are green (see CONTRIBUTING.md).
+# Every push and pull request: the same checks on real Windows and Linux machines. macOS is checked
+# on a Mac with an Apple chip before every merge (see CONTRIBUTING.md).
 name: CI
 
 on:
@@ -16,23 +16,14 @@ concurrency:
 
 jobs:
   check:
-    # The checks keep their names (main requires macos-latest, windows-latest and ubuntu-latest). The Mac
-    # job runs on GitHub's Intel Mac: its Apple-chip Macs had no machine free within 15 minutes in 15
-    # of 19 runs (December 2026), and the job was cancelled. Electron builds and tests the same there,
-    # the Apple-chip DMG included; only native fullscreen does not start there, and the tour skips
-    # that one step (tour/player.spec.ts, CONTRIBUTING.md).
-    name: ${{ matrix.check }}
+    # No Mac here: Lurk runs on Macs with an Apple chip only, and GitHub's had no machine free within
+    # 15 minutes in 15 of 19 runs (December 2026). Its Intel Macs are not a system Lurk supports.
+    name: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - check: macos-latest
-            runner: macos-26-intel
-          - check: windows-latest
-            runner: windows-latest
-          - check: ubuntu-latest
-            runner: ubuntu-latest
-    runs-on: ${{ matrix.runner }}
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

@@ -34,10 +34,9 @@ npm run tour
 `check` runs types, lint, formatting and the offline tests. `tour` builds the app and clicks
 through it; look at the screenshots in `tour/out/<system>/`.
 
-CI runs the same on macOS, Windows and Linux. **A pull request is merged only when all three are
-green.** One step needs a real Mac: GitHub's Mac in CI is an Intel machine that does not enter
-fullscreen, so the tour skips fullscreen there. A change to the player or the window is toured on a
-Mac before it is merged.
+CI runs the same on Windows and Linux. Lurk runs on Macs with an Apple chip only, and macOS is
+checked on such a Mac: `npm run check` and `npm run tour` before every merge. **A pull request is
+merged only when Windows and Linux are green on GitHub and both are green on the Mac.**
 
 ## Rules
 
@@ -115,11 +114,12 @@ GitHub Actions builds every release (`.github/workflows/release.yml`), never a p
    git push origin v0.1.0
    ```
 
-3. The workflow checks that the tag matches `package.json`, builds the files on macOS, Windows and
-   Linux, and creates a **draft** release with them, `SHA256SUMS.txt`, and the notes from
-   `.github/release-notes.md` followed by the version's changelog section. Versions before 1.0 are
-   marked as pre-releases.
-4. Read the draft, try the files on the systems you have, then publish it.
+3. The workflow checks that the tag matches `package.json`, builds the files on macOS (for Macs with
+   an Apple chip), Windows and Linux, and creates a **draft** release with them, `SHA256SUMS.txt`,
+   and the notes from `.github/release-notes.md` followed by the version's changelog section.
+   Versions before 1.0 are marked as pre-releases.
+4. Read the draft, try the files on the systems you have (the DMG always on a Mac with an Apple
+   chip), then publish it.
 
 The files are not signed yet; the notes explain the first start on each system.
 

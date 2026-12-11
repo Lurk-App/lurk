@@ -1,6 +1,6 @@
 # Lurk
 
-Twitch schauen ohne Konto und ohne Tracking – auf macOS, Windows und Linux.
+Twitch schauen ohne Konto und ohne Tracking – auf macOS (Apple-Chip), Windows und Linux.
 
 [English](README.md)
 
