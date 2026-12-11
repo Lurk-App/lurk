@@ -11,13 +11,26 @@
   color: var(--text);
 }
 
+/* The header row and the note under it; the hairline below both, as on macOS. */
+.chat-head {
+  border-bottom: 1px solid var(--hairline);
+}
+
 .chat-header {
   display: flex;
   align-items: center;
   gap: 6px;
   height: 40px;
   padding: 0 14px;
-  border-bottom: 1px solid var(--hairline);
+}
+
+/* During the ad-break switch: whose chat this is and who is on screen; wraps. */
+.chat-note {
+  margin: 0;
+  padding: 0 14px 8px;
+  font-size: var(--type-caption);
+  line-height: var(--line-height-text);
+  color: var(--text-secondary);
 }
 
 .chat-title {

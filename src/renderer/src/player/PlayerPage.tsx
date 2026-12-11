@@ -423,6 +423,9 @@ export function PlayerPage({
   const live = liveTarget && Boolean(channel?.stream);
   // The cinema badge: the channel in the picture (during the ad-break switch the one shown).
   const badge = channelInPicture(ref ? { channel: ref, title } : null, detour);
+  // As the macOS app (PlayerView.chatNote): during the ad-break switch the chat stays A's and says so.
+  const chatNote =
+    detour && ref ? t('chat:detourNote', { primary: ref.displayName, channel: detour.channel.displayName }) : null;
 
   async function showQualityMenu(event: MouseEvent<HTMLButtonElement>) {
     const entries: MenuEntry[] = [
@@ -695,6 +698,7 @@ export function PlayerPage({
           login={target.login}
           thirdPartyEmotes={settings.player.thirdPartyEmotes}
           animatedEmotes={settings.player.animatedEmotes}
+          note={chatNote}
         />
       ) : null}
     </div>

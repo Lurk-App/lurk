@@ -51,6 +51,7 @@ const api: LurkApi = {
     saveFilters: (text) => ipcRenderer.invoke(Channel.blockerSaveFilters, text),
     reset: () => ipcRenderer.invoke(Channel.blockerReset),
     record: (event) => void ipcRenderer.invoke(Channel.blockerRecord, event),
+    checkSocket: (url) => ipcRenderer.invoke(Channel.blockerCheckSocket, url),
   },
   follows: {
     phase: () => ipcRenderer.invoke(Channel.followsPhase),

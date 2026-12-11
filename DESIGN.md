@@ -179,12 +179,22 @@ Built (stage 1, part 2):
   an offline channel, on failure and in fullscreen; never beside a video (as on macOS: the chat,
   its bar button and "Bei Werbepausen Kanal wechseln" follow the target, not the stream, and stay
   when a refresh says the stream ended). On `--surface` with a hairline on its left. Header
-  "Chat", `#login` in `--text-tertiary` and the `--online` dot; rows 13 px with the name bold in
-  the user's colour (lifted on dark, darkened on light); emotes of Twitch, BTTV, 7TV and FFZ as
-  24 px images 7 px below the baseline, their name until loaded, still without animation or with
-  reduced motion; paused while the pointer is over it or keyboard focus is in it (not after a mouse
-  click), and the pill says which; footer "Nur lesen · anonym, ohne Konto". The bar's chat button
-  and "Wiedergabe → Chat anzeigen" (⇧⌘K) switch it.
+  "Chat", `#login` in `--text-tertiary` and the `--online` dot; during the ad-break switch a
+  caption line in `--text-secondary` under it, „Chat von A – im Bild gerade B“ (it wraps; the
+  hairline runs below both, as on macOS). Rows 13 px with the name bold in the user's colour
+  (lifted on dark, darkened on light); system lines (Twitch's notices and Lurk's own) italic in
+  `--text-secondary`; emotes of Twitch, BTTV, 7TV and FFZ as 24 px images 7 px below the baseline,
+  their name until loaded, still without animation or with reduced motion; paused while the
+  pointer is over it or keyboard focus is in it (not after a mouse click), and the pill says which;
+  footer "Nur lesen · anonym, ohne Konto". The bar's chat button and "Wiedergabe → Chat anzeigen"
+  (⇧⌘K) switch it.
+  - The ad blocker: before every connect the chat asks the blocker (while it is on: the built-in
+    list and the own filters), as on macOS. When a rule matches, the chat stops: the line
+    „Chat-Verbindung vom Werbeblocker gesperrt (‹rule›)“, no status in the header, no retry – also
+    not when the filters change or the blocker is switched off; each blocked attempt is counted and
+    logged once. It asks again when the chat is opened anew: a new player or the player back on
+    top, as on macOS, and – unlike macOS – the chat switched off and on. After a dropped
+    connection it tries again after 2, 4, 8, 16, then every 30 s (macOS: every 3 s).
 - **Banners** bottom left (16 px in, 74 px up), 10 apart, top to bottom as on macOS: ads skipped,
   raid, the ad-break switch. The raid and the switch banner share `.action-banner` (the banner look
   with buttons).
@@ -198,7 +208,8 @@ Built (stage 1, part 2):
   then does not switch again in that break – unlike macOS, which switches again) and the prominent
   "Bei B bleiben" (B opens in the player). With no clear channel and nothing skipped: `Megaphone`,
   "Werbepause bei A", "Kein Abo-Kanal ist gerade werbefrei live · noch ca. 23 s", no buttons. Info
-  strip, chat and history stay A's; only the picture and the cinema badge change.
+  strip, chat and history stay A's (the chat says so in its note); only the picture and the cinema
+  badge change.
 - **Watch time**: 5 s for every 5 s the picture actually plays (the channel on screen; never a clip,
   a hidden break, a pause, a stall or a preview), live and videos; kept in library.json.
 - **Settings "Wiedergabe"**: sections "Entdecken & Kategorien" (live preview), "Raids" and "Chat"

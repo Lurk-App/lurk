@@ -2,14 +2,17 @@
 // (one with watch time); the tour puts an ad break into the playing channel by rewriting Twitch's
 // playlists (installed through Playwright, everything else passed through – no hook in the app,
 // as in tour/adbreaks.spec.ts). It checks the switch with its banner and the return, "Zurück",
-// "Bei B bleiben", the "…" menu's switch, and the ranking in "Replay & Werbung". Needs network.
+// "Bei B bleiben", the "…" menu's switch, the chat's note while B shows, and the ranking in
+// "Replay & Werbung". Needs network.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import deChat from '../locales/de/chat.json' with { type: 'json' };
 import dePlayer from '../locales/de/player.json' with { type: 'json' };
 import deSettings from '../locales/de/settings.json' with { type: 'json' };
+import enChat from '../locales/en/chat.json' with { type: 'json' };
 import enPlayer from '../locales/en/player.json' with { type: 'json' };
 import enSettings from '../locales/en/settings.json' with { type: 'json' };
 import type { BrowseStream } from '../src/shared/browse';
@@ -21,6 +24,7 @@ let app: ElectronApplication;
 let page: Page;
 let dataDir: string;
 let player: typeof enPlayer;
+let chat: typeof enChat;
 let settingsText: typeof enSettings;
 /** The channel that plays first, and the two subscribed ones (the second with watch time). */
 let primary: { login: string; displayName: string };
@@ -206,6 +210,7 @@ test.beforeAll(async () => {
   await expect(page.getByRole('navigation')).toBeVisible();
   const language = await page.evaluate(() => document.documentElement.lang);
   player = language === 'de' ? dePlayer : enPlayer;
+  chat = language === 'de' ? deChat : enChat;
   settingsText = language === 'de' ? deSettings : enSettings;
   // A raid would replace the player mid-tour; raids are not what this tour checks.
   await page.evaluate(() => window.lurk.settings.update({ player: { muted: true, followRaids: false } }));
@@ -317,6 +322,7 @@ const detourTitle = (from: string, to: string) =>
   player.detourTitle.replace('{{primary}}', from).replace('{{channel}}', to);
 /** The start of every switch banner, whichever channel shows. */
 const detourPrefix = () => player.detourTitle.split('{{')[0]!;
+const chatNote = () => page.getByRole('complementary', { name: chat.title }).locator('.chat-note');
 
 test('the subscribed channels are read in the background while a stream plays', async () => {
   await playFromSearch(page, primary.login);
@@ -331,11 +337,17 @@ test('at a break the channel watched longest shows, and the player comes back by
   await planAd(primary.login, 40);
   await expect(banners()).toContainText(detourTitle(primary.displayName, favourite.displayName), { timeout: 45_000 });
   await expect(banners().getByRole('button', { name: player.detourReturn, exact: true })).toBeVisible();
+  // The chat stays A's and says so under its header (as on macOS). The shield is not touched here.
+  await expect(chatNote()).toHaveText(
+    chat.detourNote.replace('{{primary}}', primary.displayName).replace('{{channel}}', favourite.displayName),
+  );
+  await expect(page.getByRole('complementary', { name: chat.title })).toContainText(`#${primary.login}`);
   await page.screenshot({ path: path.join(screenshots, 'player-werbepausen-wechsel.png') });
   // Twitch's channel on screen is B's; the info strip stays A's.
   await expect(page.locator('.info-strip')).toContainText(primary.displayName);
-  // Back to A, not on to another channel.
+  // Back to A, not on to another channel; the note goes with the switch.
   await expect(banners()).not.toContainText(detourPrefix(), { timeout: 120_000 });
+  await expect(chatNote()).toHaveCount(0);
   const back = await currentTime();
   await expect.poll(currentTime, { timeout: 30_000 }).toBeGreaterThan(back + 1);
   await adOver();

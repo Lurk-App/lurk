@@ -85,6 +85,7 @@ export const Channel = {
   blockerSaveFilters: 'blocker:save-filters',
   blockerReset: 'blocker:reset',
   blockerRecord: 'blocker:record',
+  blockerCheckSocket: 'blocker:check-socket',
 } as const;
 
 export type Channel = (typeof Channel)[keyof typeof Channel];
@@ -200,6 +201,11 @@ export interface LurkApi {
     reset(): Promise<boolean>;
     /** The player: what it removed from a playlist or skipped. */
     record(event: BlockerEvent): void;
+    /**
+     * The chat, before it connects: the rule that blocks this WebSocket address, or null (blocker
+     * off, or no rule). A block is counted and logged.
+     */
+    checkSocket(url: string): Promise<string | null>;
   };
   /** The import window's own page only (the main process refuses every other sender). */
   follows: {

@@ -35,7 +35,7 @@ import {
   video,
   videos,
 } from './twitch';
-import { parseBlockerEvent } from '@shared/blocker';
+import { isSocketAddress, parseBlockerEvent } from '@shared/blocker';
 import { blocker } from './blocker';
 import { followsClientId, followsImport } from './followsImport';
 import { closeFollowsWindow, isFollowsPage, openFollowsWindow, openSettingsWindow } from './windows';
@@ -143,6 +143,10 @@ export function registerIpc(): void {
   handle(Channel.blockerRecord, (_event, value) => {
     const event = parseBlockerEvent(value);
     if (event) blocker.record(event);
+  });
+  handle(Channel.blockerCheckSocket, (_event, url) => {
+    if (!isSocketAddress(url)) throw new Error('Not a WebSocket address');
+    return blocker.checkSocket(url);
   });
   handle(Channel.blockerReset, async (event) => {
     const owner = BrowserWindow.fromWebContents(event.sender);

@@ -10,6 +10,11 @@ All notable changes to Lurk are listed here. The format follows
 
 - While a live stream plays, the player asks Twitch for the channel again every minute, as the
   macOS app does: title, category, viewers and uptime stay current without restarting the stream.
+- During the ad-break switch, a line under the chat's header says whose chat it is and which
+  channel is on screen, as in the macOS app.
+- When an ad-blocker rule matches the chat, the chat says so in a line with the rule and stops,
+  as in the macOS app, instead of trying to connect again and again; the blocked attempt is counted
+  and logged once.
 
 ### Changed
 
