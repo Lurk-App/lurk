@@ -186,7 +186,8 @@ export function PlayerPage({
       },
       onReattach: () => !cancelled && setReattaching(true),
       onDetour: (switched, until) => !cancelled && setDetour({ channel: switched.ref, title: switched.title, until }),
-      onDetourUpdate: (until) => !cancelled && setDetour((value) => (value ? { ...value, until } : value)),
+      onDetourUpdate: (until, title) =>
+        !cancelled && setDetour((value) => (value ? { ...value, title, until } : value)),
       onDetourEnd: () => !cancelled && setDetour(null),
       onNoAlternative: (active, until) => !cancelled && setNoAlternative(active ? { until } : null),
       onPlaying: () => {

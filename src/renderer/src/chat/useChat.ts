@@ -1,7 +1,8 @@
 // Anonymous, read-only Twitch chat over IRC/WebSocket (nick justinfan…), as the macOS app's
 // ChatClient: at most 250 messages, collected for 150 ms so busy chats do not slow the page down,
 // deletions applied, emotes of BTTV, 7TV and FFZ added once their lists have arrived. Every connect
-// asks the ad blocker first; a blocked chat says so in a line of its own and stops for good.
+// asks the ad blocker first; a blocked chat says so in a line of its own and stops until it is
+// opened anew.
 
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -143,7 +144,8 @@ export function useChat(login: string, thirdPartyEmotes: boolean): ChatState {
 
     // As the macOS app (ChatClient.connect): WebSockets are checked against the ad blocker's filters
     // before each connect. On a block the line says which rule, the header shows no status, and no
-    // retry follows – also not when the filters change; the chat checks again when it is opened anew.
+    // retry follows – also not when the filters change; the chat checks again when it is opened anew
+    // or its emote setting changes (both run this effect again).
     // Should the question fail, the chat connects as before.
     const connect = () => {
       setStatus('connecting');

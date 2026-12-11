@@ -32,7 +32,7 @@ import Hls, {
 } from 'hls.js';
 import { builtInFilterList, FilterEngine } from '@shared/filterEngine';
 import { HlsPruner, type PruneReport } from '@shared/hlsPruner';
-import { adStep, otherSourceIsClear, switchStep, type WatchedPlaylist } from '@shared/adBreaks';
+import { adStep, newerDetourTitle, otherSourceIsClear, switchStep, type WatchedPlaylist } from '@shared/adBreaks';
 import {
   edgeHasAd,
   parseMaster,
@@ -85,7 +85,8 @@ export interface EngineCallbacks {
   onReattach?(): void;
   /** The ad-break switch shows another subscribed channel (with its title); the break's expected end. */
   onDetour?(channel: AdSwitchCandidate, expectedEnd: number | null): void;
-  onDetourUpdate?(expectedEnd: number | null): void;
+  /** While it shows: the break's expected end, or the channel's title (asked again every minute), changed. */
+  onDetourUpdate?(expectedEnd: number | null, title: string): void;
   /** Back at the channel the viewer chose. */
   onDetourEnd?(): void;
   /** A break without a clear subscribed channel (`active` false once it is over). */
@@ -307,8 +308,8 @@ export class PlayerEngine {
   private candidates = new Map<string, Candidate>();
   private candidateTimer: number | undefined;
   private askedCandidates = false;
-  /** The channel the switch shows now. */
-  private showing: { ref: ChannelRef; until: number | null } | null = null;
+  /** The channel the switch shows now, with its newest title. */
+  private showing: { ref: ChannelRef; title: string; until: number | null } | null = null;
   /** While another channel shows: the playing source, read on. */
   private primaryWatcher: PlaylistWatcher | null = null;
   private noAlternative: { until: number | null } | null = null;
@@ -437,6 +438,12 @@ export class PlayerEngine {
       else old.watcher.stop();
     }
     this.candidates = next;
+    // The cinema badge follows the title of the channel in the picture.
+    const title = newerDetourTitle(this.showing, ranked);
+    if (this.showing && title !== null) {
+      this.showing.title = title;
+      this.callbacks.onDetourUpdate?.(this.showing.until, title);
+    }
   }
 
   /** The switch: another subscribed channel shows (a hidden break ends here, counted). */
@@ -453,7 +460,7 @@ export class PlayerEngine {
       this.watcher = null;
     }
     this.setNoAlternative(null);
-    this.showing = { ref: candidate.ref, until };
+    this.showing = { ref: candidate.ref, title: candidate.title, until };
     this.master = { url: candidate.session.url, text: candidate.session.text };
     this.rebuild(candidate.session.url);
     this.callbacks.onDetour?.({ ref: candidate.ref, title: candidate.title }, until);
@@ -535,7 +542,7 @@ export class PlayerEngine {
           const until = step.until ?? this.showing.until;
           if (until !== this.showing.until) {
             this.showing.until = until;
-            this.callbacks.onDetourUpdate?.(until);
+            this.callbacks.onDetourUpdate?.(until, this.showing.title);
           }
         }
         return this.showing !== null;

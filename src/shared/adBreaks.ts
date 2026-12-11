@@ -6,6 +6,7 @@
 //    real content again. (The ad-break switch to a subscribed channel comes with part 7c.)
 // Hidden only from the moment playback reaches the ad: what plays before it must not be lost.
 
+import type { AdSwitchCandidate } from './library';
 import { currentAdStart, edgeHasAd, estimatedAdEnd, isAdFree, type MediaPlaylist } from './m3u8';
 import type { ChannelRef } from './models';
 
@@ -178,4 +179,18 @@ export interface TitledChannel {
 export function channelInPicture(chosen: TitledChannel | null, detour: TitledChannel | null): TitledChannel | null {
   if (!detour) return chosen;
   return { channel: detour.channel, title: detour.title || detour.channel.displayName };
+}
+
+/**
+ * The newer title of the channel the ad-break switch shows, from the candidates asked again every
+ * minute; null when it is unchanged or the channel is no longer among them (it then keeps the title
+ * it had until the switch returns). The cinema badge follows it.
+ */
+export function newerDetourTitle(
+  showing: AdSwitchCandidate | null,
+  candidates: readonly AdSwitchCandidate[],
+): string | null {
+  if (!showing) return null;
+  const fresh = candidates.find((candidate) => candidate.ref.id === showing.ref.id);
+  return fresh && fresh.title !== showing.title ? fresh.title : null;
 }

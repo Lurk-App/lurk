@@ -23,7 +23,7 @@ All notable changes to Lurk are listed here. The format follows
   beside an offline channel and when the stream fails; it no longer appears late and narrows the
   picture mid-load.
 - In fullscreen, during the ad-break switch, the channel badge names the channel in the picture,
-  with that channel's own title; its ring shows for every live channel.
+  with that channel's own title, kept current while it shows; its ring shows for every live channel.
 - Raids are watched once the stream plays, as in the macOS app, no longer beside an offline
   channel. When an ad-blocker rule matches Twitch's raid connection, raids stop for that player
   without a word instead of being tried again every minute; the blocked attempt is counted and

@@ -162,6 +162,28 @@ describe('the watchdog', () => {
     watcher.stop();
   });
 
+  it('gives a new connection its own grace period, welcome or not', async () => {
+    const { watcher, sockets } = setup();
+    watcher.start();
+    sockets[0]!.on.message(welcome());
+    // Dead at the look at 50 s; the next connection opens 2 s later and Twitch never answers it.
+    await advance(50_000);
+    expect(sockets[0]!.closed).toBe(true);
+    await advance(2_000);
+    expect(sockets).toHaveLength(2);
+    // Quiet since it opened at 52 s (as the macOS app's connect), not since the old welcome at 0 s:
+    // the looks at 60 s and 90 s keep it (8 s and 38 s), the one at 100 s drops it (48 s > 45 s).
+    await advance(8_000);
+    expect(sockets[1]!.closed).toBe(false);
+    await advance(30_000);
+    expect(sockets[1]!.closed).toBe(false);
+    await advance(9_999);
+    expect(sockets[1]!.closed).toBe(false);
+    await advance(1);
+    expect(sockets[1]!.closed).toBe(true);
+    watcher.stop();
+  });
+
   it('counts the time asleep: after a jump of the clock it reconnects at the next look', async () => {
     const { watcher, sockets } = setup();
     watcher.start();

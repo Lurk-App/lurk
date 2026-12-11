@@ -161,7 +161,9 @@ Built (stage 1, part 2):
   - Fullscreen is the cinema layout: no sidebar, no title-bar row, no info strip; the channel badge
     top left while the bar shows (also beside an offline channel; its ring for every live channel,
     as on macOS). During the ad-break switch it names the channel in the picture with that
-    channel's own title – unlike macOS, which keeps A's title under B's name. Escape leaves it.
+    channel's own title, and follows it when the switch's minute-by-minute look at the subscribed
+    channels brings a new one – unlike macOS, which keeps A's title under B's name. Escape leaves
+    it.
   - While ads are skipped (part 7b): a popular clip of the channel (with the player's own controls;
     volume and mute are the stream's), or the preview image dimmed with a spinner, and the banner "Vorab-Werbung wird übersprungen" / "Werbung ausgeblendet"
     bottom left (16 px in, 74 px up) with what plays meanwhile and the time left. A mid-roll is
@@ -192,9 +194,12 @@ Built (stage 1, part 2):
     list and the own filters), as on macOS. When a rule matches, the chat stops: the line
     „Chat-Verbindung vom Werbeblocker gesperrt (‹rule›)“, no status in the header, no retry – also
     not when the filters change or the blocker is switched off; each blocked attempt is counted and
-    logged once. It asks again when the chat is opened anew: a new player or the player back on
-    top, as on macOS, and – unlike macOS – the chat switched off and on. After a dropped
-    connection it tries again after 2, 4, 8, 16, then every 30 s (macOS: every 3 s).
+    logged once. The header shows no status after any blocked attempt – unlike macOS, which keeps
+    its „Verbinde …“ spinner when a reconnect is blocked (and shows none only on a first connect).
+    It asks again when the chat is opened anew: a new player or the player back on top, as on
+    macOS, and – unlike macOS – the chat switched off and on, or the setting „Emotes von BTTV, 7TV
+    und FFZ anzeigen (Twitch)“ changed (both connect the chat anew). After a dropped connection it
+    tries again after 2, 4, 8, 16, then every 30 s (macOS: every 3 s).
 - **Banners** bottom left (16 px in, 74 px up), 10 apart, top to bottom as on macOS: ads skipped,
   raid, the ad-break switch. The raid and the switch banner share `.action-banner` (the banner look
   with buttons).

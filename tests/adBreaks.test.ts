@@ -3,6 +3,7 @@ import {
   adStep,
   candidateIsClear,
   channelInPicture,
+  newerDetourTitle,
   otherSourceIsClear,
   pickClipSlugs,
   switchStep,
@@ -283,5 +284,25 @@ describe('the cinema badge', () => {
       channel: b,
       title: 'B',
     });
+  });
+
+  it("follows the newest title of the channel in the picture, from the minute's candidates", () => {
+    const c = { id: '3', login: 'c', displayName: 'C', profileImageURL: null };
+    const showing = { ref: b, title: 'B plays' };
+    // B renamed its stream: the badge takes the new title.
+    expect(
+      newerDetourTitle(showing, [
+        { ref: c, title: 'C plays' },
+        { ref: b, title: 'B talks' },
+      ]),
+    ).toBe('B talks');
+    // Also when it drops its title (the badge then shows B's name).
+    expect(newerDetourTitle(showing, [{ ref: b, title: '' }])).toBe('');
+    // Unchanged, or B no longer among the candidates: the badge keeps what it has.
+    expect(newerDetourTitle(showing, [{ ref: b, title: 'B plays' }])).toBeNull();
+    expect(newerDetourTitle(showing, [{ ref: c, title: 'C plays' }])).toBeNull();
+    expect(newerDetourTitle(showing, [])).toBeNull();
+    // No switch: nothing to follow.
+    expect(newerDetourTitle(null, [{ ref: b, title: 'B talks' }])).toBeNull();
   });
 });
