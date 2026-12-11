@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, Hand, Palette, RotateCcw, ShieldCheck, ShieldHalf, SquarePlay } from 'lucide-react';
 import type { SettingsTab } from '@shared/ipc';
+import { qualityPreferences } from '@shared/quality';
 import type { PlayerSettings, PrivacySettings as PrivacyChoices, Settings } from '@shared/settings';
 import {
   accentPresetColors,
@@ -21,7 +22,7 @@ import {
 } from '@shared/theme';
 import { Icon, Intro, Segmented } from '../components';
 import { BlockerSettings } from './BlockerSettings';
-import { FormSection, ToggleRow } from './form';
+import { FormSection, PickerRow, ToggleRow } from './form';
 import { ReplaySettings } from './ReplaySettings';
 import { useRadioGroup } from '../components/useRadioGroup';
 import { useLibrary } from '../useLibrary';
@@ -221,12 +222,35 @@ function AppearanceSettings({ appearance }: { appearance: Appearance }) {
   );
 }
 
-/** "Wiedergabe": the chat and raid switches of the macOS app's playback settings. */
+/**
+ * "Wiedergabe", as the macOS app's playback settings: Video (preferred quality, low latency), live
+ * preview, raids, chat and notifications. Its "Anbieter" section arrives with Kick and YouTube.
+ */
 function PlaybackSettings({ player }: { player: PlayerSettings }) {
   const { t } = useTranslation('settings');
   const set = (patch: Partial<PlayerSettings>) => void window.lurk.settings.update({ player: patch });
   return (
     <div className="form">
+      <FormSection title={t('playback.videoSection')}>
+        <PickerRow
+          label={t('playback.quality.label')}
+          options={qualityPreferences}
+          value={player.quality}
+          // The heights as the macOS app names them ("720p").
+          title={(quality) =>
+            quality === 'auto' || quality === 'source' || quality === 'audio'
+              ? t(`playback.quality.${quality}`)
+              : `${quality}p`
+          }
+          onChange={(quality) => set({ quality })}
+        />
+        <ToggleRow
+          label={t('playback.lowLatency')}
+          note={t('playback.lowLatencyNote')}
+          checked={player.lowLatency}
+          onChange={(lowLatency) => set({ lowLatency })}
+        />
+      </FormSection>
       <FormSection title={t('playback.browseSection')}>
         <ToggleRow
           label={t('playback.hoverPreview')}

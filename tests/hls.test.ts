@@ -13,6 +13,7 @@ import {
   pickVariant,
 } from '@shared/m3u8';
 import { waitForPreroll } from '@shared/preroll';
+import { candidateQuality, pickQuality, qualityMaxHeight } from '@shared/quality';
 
 describe('M3U8 parser', () => {
   it('reads variants in the right order', () => {
@@ -32,6 +33,67 @@ https://example.com/720.m3u8`;
     expect(variants[0]!.height).toBe(1080);
     expect(pickVariant(variants, 720)?.name).toBe('720p60');
     expect(pickVariant(variants, 360)?.name).toBe('720p60');
+    // The macOS self-test's preference lines.
+    expect(pickQuality('720', variants)?.name).toBe('720p60');
+    expect(pickQuality('audio', variants)?.name).toBe('audio_only');
+  });
+});
+
+describe('preferred quality', () => {
+  const variants = parseMaster(
+    `#EXTM3U
+#EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID="chunked",NAME="1080p60 (source)",AUTOSELECT=YES,DEFAULT=YES
+#EXT-X-STREAM-INF:BANDWIDTH=8226154,RESOLUTION=1920x1080,CODECS="avc1.64002A,mp4a.40.2",VIDEO="chunked",FRAME-RATE=60.000
+https://example.com/source.m3u8
+#EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID="720p60",NAME="720p60",AUTOSELECT=YES,DEFAULT=YES
+#EXT-X-STREAM-INF:BANDWIDTH=3422999,RESOLUTION=1280x720,CODECS="avc1.4D401F,mp4a.40.2",VIDEO="720p60",FRAME-RATE=60.000
+https://example.com/720p60.m3u8
+#EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID="720p30",NAME="720p",AUTOSELECT=YES,DEFAULT=YES
+#EXT-X-STREAM-INF:BANDWIDTH=2373000,RESOLUTION=1280x720,CODECS="avc1.4D401F,mp4a.40.2",VIDEO="720p30",FRAME-RATE=30.000
+https://example.com/720p30.m3u8
+#EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID="480p30",NAME="480p",AUTOSELECT=YES,DEFAULT=YES
+#EXT-X-STREAM-INF:BANDWIDTH=1427999,RESOLUTION=852x480,CODECS="avc1.4D401F,mp4a.40.2",VIDEO="480p30",FRAME-RATE=30.000
+https://example.com/480p30.m3u8
+#EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID="audio_only",NAME="audio_only",AUTOSELECT=NO,DEFAULT=NO
+#EXT-X-STREAM-INF:BANDWIDTH=160000,CODECS="mp4a.40.2",VIDEO="audio_only"
+https://example.com/audio.m3u8`,
+    'https://example.com/master.m3u8',
+  );
+
+  it('picks a variant as the macOS app does', () => {
+    // Automatisch plays the adaptive master.
+    expect(pickQuality('auto', variants)).toBeNull();
+    expect(pickQuality('source', variants)?.isSource).toBe(true);
+    expect(pickQuality('1080', variants)?.name).toBe('1080p60');
+    // The highest bandwidth that fits: 720p60 before 720p30.
+    expect(pickQuality('720', variants)?.name).toBe('720p60');
+    expect(pickQuality('480', variants)?.name).toBe('480p');
+    // Nothing fits: the smallest video variant, never audio.
+    expect(pickQuality('360', variants)?.name).toBe('480p');
+    expect(pickQuality('160', variants)?.name).toBe('480p');
+    expect(pickQuality('audio', variants)?.url).toBe('https://example.com/audio.m3u8');
+  });
+
+  it('falls back like the macOS app when a variant is missing', () => {
+    const video = variants.filter((variant) => variant.name !== 'audio_only');
+    // No audio-only variant: the master plays.
+    expect(pickQuality('audio', video)).toBeNull();
+    // No source mark: the highest bandwidth.
+    expect(pickQuality('source', video.slice(1))?.name).toBe('720p60');
+    expect(pickQuality('720', [])).toBeNull();
+    expect(pickQuality('source', [])).toBeNull();
+  });
+
+  it('knows its picture height and what the ad-break switch plays', () => {
+    expect(qualityMaxHeight('auto')).toBeNull();
+    expect(qualityMaxHeight('source')).toBeNull();
+    expect(qualityMaxHeight('audio')).toBe(360);
+    expect(qualityMaxHeight('480')).toBe(480);
+    expect(qualityMaxHeight('160')).toBe(160);
+    expect(candidateQuality('auto')).toBe('720');
+    expect(candidateQuality('audio')).toBe('720');
+    expect(candidateQuality('source')).toBe('source');
+    expect(candidateQuality('480')).toBe('480');
   });
 });
 

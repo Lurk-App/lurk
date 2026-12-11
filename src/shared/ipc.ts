@@ -225,8 +225,11 @@ export interface LurkApi {
     channel(login: string): Promise<ChannelDetails | null>;
     video(id: string): Promise<VideoDetails | null>;
     top(count: number): Promise<LiveStream[]>;
-    /** The master playlist address of a new session. */
-    playback(target: PlayTarget, source?: PlaybackSource): Promise<string>;
+    /**
+     * The master playlist address of a new session. `lowLatency` false turns Twitch's low latency
+     * off – only the player's own live session follows the setting; everything else leaves it out.
+     */
+    playback(target: PlayTarget, source?: PlaybackSource, lowLatency?: boolean): Promise<string>;
     /** Popular clips of a channel, for ad breaks (asked once per channel while Lurk runs). */
     adClips(login: string): Promise<AdClip[]>;
     /** A clip's playable address, at most `maxHeight` high when the clip offers it. */

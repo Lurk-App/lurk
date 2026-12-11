@@ -1,7 +1,8 @@
 // Tour, part "player": plays the most watched live Twitch stream, opened through the search like a
-// user would, and an offline channel from the search's results; watches Lurk's real raid connection
-// (Twitch's Hermes) on the way – tour/raids.spec.ts plays Hermes itself. Needs network (as the GitHub
-// runners have). Screenshots in tour/out/<platform>/.
+// user would, then the next one with the Video settings changed, and an offline channel from the
+// search's results; watches Lurk's real raid connection (Twitch's Hermes) on the way –
+// tour/raids.spec.ts plays Hermes itself. Needs network (as the GitHub runners have). Screenshots in
+// tour/out/<platform>/.
 
 import {
   _electron as electron,
@@ -43,6 +44,16 @@ type Hermes = { socket: WebSocket; sent: string[]; received: string[] };
 const hermes: Hermes[] = [];
 const openHermes = () => hermes.filter((connection) => !connection.socket.isClosed());
 
+/**
+ * The minute's question about the playing channel, rewritten while set: 'ended' says the stream
+ * ended, 'marker' gives the stream a marked title.
+ */
+type Refresh = { login: string; mode: 'ended' | 'marker'; title: string; rewritten: number };
+/** Usher's playlist requests in order: the channel, Twitch's player_type, fast_bread. */
+type Usher = { login: string; type: string; fastBread: string | null };
+/** The state of the file's one https handler (D19), switched through app.evaluate. */
+type TourHttps = { ushers: Usher[]; refresh: Refresh | null };
+
 // One app for all steps: a failing step skips the rest instead of starting a fresh app.
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
 
@@ -72,6 +83,41 @@ test.beforeAll(async () => {
   login = top!.broadcaster.login;
   loginId = top!.broadcaster.id;
   second = next!.broadcaster.login;
+  // The file's one https handler (D19), everything passed through to Twitch: it notes usher's playlist
+  // requests, and rewrites Twitch's answers to the minute's question about the playing channel while
+  // a step switches that on.
+  await app.evaluate(({ net, session }) => {
+    const state: TourHttps = { ushers: [], refresh: null };
+    (globalThis as unknown as { tourHttps: TourHttps }).tourHttps = state;
+    session.defaultSession.protocol.handle('https', async (request) => {
+      const url = new URL(request.url);
+      if (url.host === 'usher.ttvnw.net') {
+        state.ushers.push({
+          login: /\/hls\/([^/]+)\.m3u8$/.exec(url.pathname)?.[1] ?? '',
+          type: /"player_type":"(\w+)"/.exec(url.searchParams.get('token') ?? '')?.[1] ?? '',
+          fastBread: url.searchParams.get('fast_bread'),
+        });
+      }
+      const response = await net.fetch(request, { bypassCustomProtocolHandlers: true });
+      const refresh = state.refresh;
+      if (!refresh || url.host !== 'gql.twitch.tv' || !response.ok) return response;
+      type User = { login?: string; stream?: { title?: string; previewImageURL?: string } | null };
+      const body = (await response
+        .clone()
+        .json()
+        .catch(() => null)) as { data?: { user?: User & { lastBroadcast?: unknown } } } | null;
+      const user = body?.data?.user;
+      // Only the player's question about a channel asks for the stream's preview and the last broadcast.
+      if (user?.login !== refresh.login || !user.stream?.previewImageURL || !('lastBroadcast' in user)) return response;
+      if (refresh.mode === 'ended') user.stream = null;
+      else user.stream.title = refresh.title;
+      refresh.rewritten += 1;
+      return new Response(JSON.stringify(body), {
+        status: response.status,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+  });
   mkdirSync(screenshots, { recursive: true });
 });
 
@@ -175,7 +221,7 @@ test('the chat toggle hides and shows the panel', async () => {
   await expect(page.getByRole('complementary', { name: chat.title })).toBeVisible();
 });
 
-test('the Wiedergabe tab switches third-party emotes', async () => {
+test('the Wiedergabe tab: the Video section, and third-party emotes', async () => {
   const [settings] = await Promise.all([
     app.waitForEvent('window'),
     page.evaluate(() => window.lurk.openSettings('playback')),
@@ -184,6 +230,51 @@ test('the Wiedergabe tab switches third-party emotes', async () => {
     'aria-selected',
     'true',
   );
+  // "Video" comes first, as on macOS (where only "Anbieter" stands before it).
+  const text = settingsText.playback;
+  await expect(settings.getByRole('tabpanel').getByRole('heading', { level: 2 }).first()).toHaveText(text.videoSection);
+  // "Bevorzugte Qualität": the label, then a button with the choice that opens a system menu.
+  const picker = settings.getByRole('button', { name: `${text.quality.label}: ${text.quality.auto}`, exact: true });
+  await expect(picker).toHaveText(text.quality.auto);
+  await expect(picker).toHaveAttribute('aria-haspopup', 'menu');
+  await expect(settings.locator('label', { hasText: text.quality.label })).toHaveAttribute(
+    'for',
+    (await picker.getAttribute('id'))!,
+  );
+  // The system menu: the tour picks "480p" (Playwright cannot click it) and keeps what it listed.
+  // Only the picker's menu is answered; the app menu, rebuilt on a settings change meanwhile, passes.
+  await app.evaluate(({ Menu }, label) => {
+    const original = Menu.buildFromTemplate;
+    Menu.buildFromTemplate = ((template: Electron.MenuItemConstructorOptions[]) => {
+      if (!template.some((entry) => entry.label === label)) return original(template);
+      Menu.buildFromTemplate = original;
+      (globalThis as unknown as { tourMenu: unknown }).tourMenu = template.map((entry) => ({
+        label: entry.label,
+        checked: entry.checked === true,
+      }));
+      return {
+        popup: (options: Electron.PopupOptions = {}) => {
+          (template.find((entry) => entry.label === label)?.click as (() => void) | undefined)?.();
+          options.callback?.();
+        },
+      } as unknown as Electron.Menu;
+    }) as typeof Menu.buildFromTemplate;
+  }, '480p');
+  await picker.click();
+  await expect.poll(() => page.evaluate(async () => (await window.lurk.settings.get()).player.quality)).toBe('480');
+  // Every choice of the macOS app, in its order, the chosen one checked.
+  expect(await app.evaluate(() => (globalThis as unknown as { tourMenu: unknown }).tourMenu)).toEqual(
+    [text.quality.auto, text.quality.source, '1080p', '720p', '480p', '360p', '160p', text.quality.audio].map(
+      (label, index) => ({ label, checked: index === 0 }),
+    ),
+  );
+  await expect(settings.getByRole('button', { name: `${text.quality.label}: 480p`, exact: true })).toHaveText('480p');
+  // "Niedrige Latenz bei Live-Streams": on, as on macOS, with the first sentence of its caption.
+  const latency = settings.getByRole('switch', { name: text.lowLatency });
+  await expect(latency).toBeChecked();
+  await expect(latency).toHaveAccessibleDescription(text.lowLatencyNote);
+  await latency.click();
+  await expect.poll(() => page.evaluate(async () => (await window.lurk.settings.get()).player.lowLatency)).toBe(false);
   const emotes = settings.getByRole('switch', { name: settingsText.playback.thirdPartyEmotes });
   await expect(emotes).toBeChecked();
   await emotes.click();
@@ -194,6 +285,66 @@ test('the Wiedergabe tab switches third-party emotes', async () => {
   await settings.waitForTimeout(300);
   await settings.screenshot({ path: path.join(screenshots, 'settings-playback.png') });
   await settings.close();
+});
+
+const ushers = () =>
+  app.evaluate(() => (globalThis as unknown as { tourHttps: TourHttps }).tourHttps.ushers) as Promise<Usher[]>;
+
+test('a stream started now plays the preferred quality, its own session without low latency', async () => {
+  // The other of the two channels: a new session reads the settings (a running one keeps its own).
+  const playing = ((await page.locator('.chat-channel').textContent()) ?? '').trim().replace(/^#/, '');
+  const next = playing === second ? login : second;
+  const before = (await ushers()).length;
+  await playFromSearch(page, next);
+  // As on macOS, only the player's own session follows the switch ("embed" while the blocker is on);
+  // its second source ("popout") still asks for low latency.
+  await expect
+    .poll(
+      async () => {
+        const asked = (await ushers()).slice(before).filter((usher) => usher.login === next);
+        return [...new Set(asked.map((usher) => `${usher.type} fast_bread=${usher.fastBread}`))].sort();
+      },
+      { timeout: 20_000 },
+    )
+    .toEqual(['embed fast_bread=false', 'popout fast_bread=true']);
+  // 480p from the first picture: the bar names the level, no "Automatisch"; the picture is no taller
+  // (a stream without 480p plays the next lower one).
+  const stage = page.getByRole('region', { name: player.player });
+  await stage.hover();
+  const quality = page.getByTitle(player.quality);
+  await expect(quality).not.toContainText(player.auto);
+  const height = Number(/(\d{3,4})p/.exec((await quality.textContent()) ?? '')?.[1]);
+  expect(height).toBeGreaterThan(0);
+  expect(height).toBeLessThanOrEqual(480);
+  await expect
+    .poll(
+      async () => {
+        const shown = await video().evaluate((element: HTMLVideoElement) => element.videoHeight);
+        return shown > 0 && shown <= 480;
+      },
+      { timeout: 20_000 },
+    )
+    .toBe(true);
+  // Back to the defaults for the steps after this one: the settings, and "Automatisch" from the bar's
+  // own menu for the stream that plays (it keeps the quality it started with).
+  await page.evaluate(() => window.lurk.settings.update({ player: { quality: 'auto', lowLatency: true } }));
+  await app.evaluate(({ Menu }, label) => {
+    const original = Menu.buildFromTemplate;
+    Menu.buildFromTemplate = ((template: Electron.MenuItemConstructorOptions[]) => {
+      if (!template.some((entry) => entry.label === label)) return original(template);
+      Menu.buildFromTemplate = original;
+      return {
+        popup: (options: Electron.PopupOptions = {}) => {
+          (template.find((entry) => entry.label === label)?.click as (() => void) | undefined)?.();
+          options.callback?.();
+        },
+      } as unknown as Electron.Menu;
+    }) as typeof Menu.buildFromTemplate;
+  }, player.auto);
+  await stage.hover();
+  await quality.click();
+  await expect(quality).toContainText(player.auto);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 });
 
 test('the bar shows quality and hides after a while', async () => {
@@ -246,17 +397,15 @@ test('fullscreen shows the cinema layout, Escape leaves it', async () => {
 });
 
 // The minute's question about the playing channel (as the macOS app: a minute after the start, then a
-// minute after each answer). One https handler – the only one in this file (D19), installed by the
-// first of the two steps and removed by the second – rewrites Twitch's answers to it, by a switch:
-// 'ended' says the stream ended, 'marker' gives the stream a marked title. Each step waits for the
-// next answer, under 80 s, within the file's 120 s per test; when Twitch fails that question, Lurk
+// minute after each answer). The file's one https handler (D19) rewrites Twitch's answers to it while
+// the first of the two steps switches that on, until the second switches it off. Each step waits for
+// the next answer, under 80 s, within the file's 120 s per test; when Twitch fails that question, Lurk
 // rightly changes nothing and the step fails (run the tour again).
-type Refresh = { mode: 'ended' | 'marker'; title: string; rewritten: number };
 
-/** Sets the handler's switch; answers how many answers it has rewritten since. */
+/** Sets the handler's refresh switch; answers how many answers it has rewritten since. */
 const refreshSwitch = (changes: Partial<Refresh>) =>
   app.evaluate((_electron, changes) => {
-    const state = (globalThis as unknown as { tourRefresh: Refresh }).tourRefresh;
+    const state = (globalThis as unknown as { tourHttps: TourHttps }).tourHttps.refresh!;
     Object.assign(state, changes);
     return state.rewritten;
   }, changes);
@@ -266,28 +415,13 @@ test('a minute on, an answer that the stream ended leaves the chat and the bar',
   const name = ((await strip.locator('.link').first().textContent()) ?? '').trim();
   const who = ((await page.locator('.chat-channel').textContent()) ?? '').trim().replace(/^#/, '');
   await expect(strip.locator('.avatar')).toHaveClass(/avatar-live/);
-  await app.evaluate(({ net, session }, login) => {
-    const state: Refresh = { mode: 'ended', title: '', rewritten: 0 };
-    (globalThis as unknown as { tourRefresh: Refresh }).tourRefresh = state;
-    session.defaultSession.protocol.handle('https', async (request) => {
-      const response = await net.fetch(request, { bypassCustomProtocolHandlers: true });
-      if (new URL(request.url).host !== 'gql.twitch.tv' || !response.ok) return response;
-      type User = { login?: string; stream?: { title?: string; previewImageURL?: string } | null };
-      const body = (await response
-        .clone()
-        .json()
-        .catch(() => null)) as { data?: { user?: User & { lastBroadcast?: unknown } } } | null;
-      const user = body?.data?.user;
-      // Only the player's question about a channel asks for the stream's preview and the last broadcast.
-      if (user?.login !== login || !user.stream?.previewImageURL || !('lastBroadcast' in user)) return response;
-      if (state.mode === 'ended') user.stream = null;
-      else user.stream.title = state.title;
-      state.rewritten += 1;
-      return new Response(JSON.stringify(body), {
-        status: response.status,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    });
+  await app.evaluate((_electron, login) => {
+    (globalThis as unknown as { tourHttps: TourHttps }).tourHttps.refresh = {
+      login,
+      mode: 'ended',
+      title: '',
+      rewritten: 0,
+    };
   }, who);
   // The info strip follows the answer: no ring, no viewers, the channel's name as the title.
   await expect(strip.locator('.avatar')).not.toHaveClass(/avatar-live/, { timeout: 80_000 });
@@ -332,7 +466,9 @@ test('the next minute brings the stream back with its new title, without a new s
     await expect(page.getByRole('button', { name: player.retry, exact: true })).toHaveCount(0);
     await expect(page.getByRole('complementary', { name: chat.title })).toBeVisible();
   } finally {
-    await app.evaluate(({ session }) => session.defaultSession.protocol.unhandle('https'));
+    await app.evaluate(() => {
+      (globalThis as unknown as { tourHttps: TourHttps }).tourHttps.refresh = null;
+    });
   }
 });
 

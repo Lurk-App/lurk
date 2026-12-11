@@ -39,6 +39,15 @@
     "reset": "Reset to default …"
   },
   "playback": {
+    "videoSection": "Video",
+    "quality": {
+      "label": "Preferred quality",
+      "auto": "Automatic",
+      "source": "Source (best quality)",
+      "audio": "Audio only"
+    },
+    "lowLatency": "Low latency for live streams",
+    "lowLatencyNote": "Less delay to the streamer, but buffers more readily on a weak connection.",
     "browseSection": "Browse & Categories",
     "hoverPreview": "Live preview when hovering over a tile",
     "hoverPreviewNote": "When the pointer rests on a live stream for a moment, the tile plays it muted in low quality. This uses some data. With “Reduce motion” turned on in the system, the still image stays.",

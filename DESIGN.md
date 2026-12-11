@@ -120,6 +120,10 @@ Built (stage 1, part 2):
 - **Settings window** (decided 2026-11-23: its own window on all three systems): 600 × 560, tabs
   on top (`tablist`), one grouped form per tab: sections on `--surface`, radius 10, hairlines
   between rows, titles 13 px semibold in `--text-secondary`, explanations 11 px below their control.
+  Rows (`settings/form.tsx`): `ToggleRow` (label left, switch right) and `PickerRow` (the macOS menu
+  Picker: label left, on the right the list pages' picker button with the chosen value and ⌃⌄ that
+  opens a system menu, the choice checked – the button is `MenuPickerButton`, shared with
+  `MenuButton`), each with its note below; the label belongs to its control.
   - **Anpassen:** appearance as a segmented radio group; seven round accent swatches (24 px, the
     selected with a ring and a check); "Eigene Farbe"; three tone previews (left light, right
     dark); "Auf Standard zurücksetzen …" with a system confirmation dialog. Every change applies
@@ -153,7 +157,9 @@ Built (stage 1, part 2):
   - The browser's own video controls at the bottom take the place of AVKit's; their fullscreen and
     download buttons are off.
   - Lurk's bar at the top right, 14 px in: a translucent dark capsule with quality (the system's
-    own menu: "Automatisch" and every variant), the chat switch (live), the ad blocker's shield,
+    own menu: "Automatisch" and every variant; a stream starts in the preferred quality of the
+    settings, read at its start as on macOS, and the bar then names that level – a choice here holds
+    for this stream only), the chat switch (live), the ad blocker's shield,
     "…" (Link kopieren, Auf twitch.tv öffnen; live also "Bei Werbepausen Kanal wechseln" with a
     check mark, at once) and fullscreen. It shows on mouse movement and hides
     2.5 s later (0.8 s after the pointer leaves), never while one of its menus or the shield's
@@ -229,9 +235,20 @@ Built (stage 1, part 2):
   badge change.
 - **Watch time**: 5 s for every 5 s the picture actually plays (the channel on screen; never a clip,
   a hidden break, a pause, a stall or a preview), live and videos; kept in library.json.
-- **Settings "Wiedergabe"**: sections "Entdecken & Kategorien" (live preview), "Raids" and "Chat"
-  with switches (label left, switch right, note below). An off switch has an edge in
+- **Settings "Wiedergabe"**: sections "Video", "Entdecken & Kategorien" (live preview), "Raids",
+  "Chat" and "Mitteilungen", as on macOS – whose "Anbieter" section before "Video" arrives with Kick
+  and YouTube. Switches: label left, switch right, note below. An off switch has an edge in
   `--text-tertiary`, so its track stands out from the group.
+  - "Video": "Bevorzugte Qualität" as a `PickerRow` with the macOS app's choices and raw values
+    (Automatisch, Quelle (beste Qualität), 1080p, 720p, 480p, 360p, 160p, Nur Audio; default
+    Automatisch) – a fixed height plays the best variant no taller, else the smallest. Until "Nur
+    Audio" plays from its own playlist, it starts the stream automatically, as macOS does when a
+    stream offers no audio-only variant. Then the switch "Niedrige Latenz bei Live-Streams" (on):
+    Twitch's `fast_bread` for the player's own live session; the second source, the ad-break
+    switch's channels and the tile previews always ask for low latency, and the player's buffering
+    stays as it is (as on macOS). Both apply from the next stream. Its note is only the first
+    sentence of the macOS caption („Weniger Verzögerung zum Streamer, puffert bei schwacher
+    Verbindung aber eher.“) – the sentence about Kick and YouTube follows with them.
 - **List pages** (part 5a: Entdecken, Kategorien, a category, the search's "Alle Ergebnisse"):
   - Header controls: sort and language as a name with a button that opens a system menu (the
     macOS menu picker: "⇅ Sortierung [Viele Zuschauer ⌃⌄]"), then refresh. Filters are kept in

@@ -15,6 +15,10 @@ All notable changes to Lurk are listed here. The format follows
 - When an ad-blocker rule matches the chat, the chat says so in a line with the rule and stops,
   as in the macOS app, instead of trying to connect again and again; the blocked attempt is counted
   and logged once.
+- Settings → Wiedergabe → Video, as in the macOS app: "Bevorzugte Qualität" (Automatisch, Quelle,
+  1080p down to 160p, Nur Audio), which a stream starts in, and "Niedrige Latenz bei Live-Streams"
+  (on), which can be turned off for the player's own live stream. Both apply from the next stream.
+  "Nur Audio" still plays the stream automatically for now.
 
 ### Changed
 

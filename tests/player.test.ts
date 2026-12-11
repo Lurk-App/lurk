@@ -21,6 +21,16 @@ describe('usher addresses', () => {
     const url = new URL(usherUrl({ kind: 'vod', id: '123' }, token));
     expect(url.pathname).toBe('/vod/123.m3u8');
     expect(url.searchParams.has('fast_bread')).toBe(false);
+    // Low latency off changes nothing for a video.
+    expect(new URL(usherUrl({ kind: 'vod', id: '123' }, token, () => 0.5, false)).searchParams.has('fast_bread')).toBe(
+      false,
+    );
+  });
+
+  it('turns low latency off for a live session, as the macOS app does with fast_bread=false', () => {
+    const live = { kind: 'live', login: 'gronkhtv' } as const;
+    expect(new URL(usherUrl(live, token, () => 0.5, false)).searchParams.get('fast_bread')).toBe('false');
+    expect(new URL(usherUrl(live, token, () => 0.5, true)).searchParams.get('fast_bread')).toBe('true');
   });
 
   it('lets only Twitch playlist hosts through the main process', () => {
@@ -45,6 +55,8 @@ describe('player settings', () => {
       hoverPreview: true,
       liveNotifications: false,
       adSwitch: true,
+      quality: 'auto',
+      lowLatency: true,
     });
     expect(normalizeSettings({ player: { volume: 7, muted: 'yes', showChat: false } }).player).toEqual({
       ...defaultSettings.player,
@@ -54,6 +66,24 @@ describe('player settings', () => {
     const quieter = applyPatch(defaultSettings, { player: { volume: 0.3 } });
     expect(quieter.player).toEqual({ ...defaultSettings.player, volume: 0.3 });
     expect(quieter.appearance).toEqual(defaultSettings.appearance);
+  });
+
+  it('keeps the preferred quality and low latency with the macOS raw values', () => {
+    // Unknown values fall back to the default ("auto", on).
+    expect(normalizeSettings({ player: { quality: 'bogus', lowLatency: 'no' } }).player).toEqual(
+      defaultSettings.player,
+    );
+    expect(normalizeSettings({ player: { quality: 720, lowLatency: 0 } }).player).toEqual(defaultSettings.player);
+    expect(normalizeSettings({ player: { quality: 'audio', lowLatency: false } }).player).toMatchObject({
+      quality: 'audio',
+      lowLatency: false,
+    });
+    for (const quality of ['auto', 'source', '1080', '720', '480', '360', '160', 'audio'])
+      expect(normalizeSettings({ player: { quality } }).player.quality).toBe(quality);
+    const lower = applyPatch(defaultSettings, { player: { quality: '480', lowLatency: false } });
+    expect(lower.player).toEqual({ ...defaultSettings.player, quality: '480', lowLatency: false });
+    // An invalid change keeps what was there.
+    expect(applyPatch(lower, { player: { quality: '4k' } }).player.quality).toBe('480');
   });
 });
 

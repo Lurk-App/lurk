@@ -35,6 +35,7 @@ import { HlsPruner, type PruneReport } from '@shared/hlsPruner';
 import { adStep, newerDetourTitle, otherSourceIsClear, switchStep, type WatchedPlaylist } from '@shared/adBreaks';
 import {
   edgeHasAd,
+  isAudioOnly,
   parseMaster,
   parseMedia,
   pickVariant,
@@ -42,6 +43,7 @@ import {
   type MediaPlaylist,
   type StreamVariant,
 } from '@shared/m3u8';
+import { pickQuality, type QualityPreference } from '@shared/quality';
 import type { AdSwitchCandidate } from '@shared/library';
 import type { ChannelRef, PlaybackSource, PlayTarget } from '@shared/models';
 import { waitForPreroll } from '@shared/preroll';
@@ -79,7 +81,7 @@ export interface EngineCallbacks {
   onAdCancel?(): void;
   /** The stream continues from the other Twitch session. */
   onSourceSwitch?(): void;
-  /** After a reload or a switch: the level the chosen quality now has (-1 automatic). */
+  /** At every attach (the start, a reload, a switch): the level of the chosen quality (-1 automatic). */
   onChosenLevel?(index: number): void;
   /** The stream is attached anew (a switch or a reload); `onPlaying` follows. */
   onReattach?(): void;
@@ -299,8 +301,17 @@ export class PlayerEngine {
   private raw: MediaPlaylist | null = null;
   private hiding: { since: number; until: number | null } | null = null;
   private adTimer: number | undefined;
-  /** The height the viewer chose; null for automatic. Kept across reloads and switches. */
+  /**
+   * The height the viewer chose (or, from the start, the preferred quality's); null for automatic.
+   * Kept across reloads and switches.
+   */
   private chosenHeight: number | null = null;
+  /**
+   * "Bevorzugte Qualität" as it was when the session started (as on macOS, a change applies from
+   * the next stream); it picks the level of the first attach only.
+   */
+  private quality: QualityPreference = 'auto';
+  private qualityApplied = false;
   /** The playing channel's id (the switch never shows it as a candidate). */
   private channelId: string | null = null;
   private adSwitch = false;
@@ -337,11 +348,15 @@ export class PlayerEngine {
     // recorded, which hls.js would otherwise treat as live and start at its end.
     if (this.isVideo) this.startPosition = options.startPosition ?? 0;
     // The own filters as they are now (a running stream keeps them, as on macOS); the ad-break
-    // switch as it is now, changed later through setAdSwitch.
+    // switch as it is now, changed later through setAdSwitch; the preferred quality and low latency
+    // as they are now (a preview keeps to its small variant and to low latency).
     const [settings, blocker] = await Promise.all([window.lurk.settings.get(), window.lurk.blocker.state()]);
     this.filters = settings.blocker.enabled ? new FilterEngine([builtInFilterList, blocker.user.text]) : null;
     this.adSwitch = settings.player.adSwitch;
-    const masterUrl = await window.lurk.twitch.playback(target);
+    const preview = this.options.preview === true;
+    this.quality = preview ? 'auto' : settings.player.quality;
+    this.qualityApplied = false;
+    const masterUrl = await window.lurk.twitch.playback(target, 'primary', preview || settings.player.lowLatency);
     if (this.destroyed) return;
     const answer = await playlistText(masterUrl);
     if (this.destroyed) return;
@@ -742,9 +757,21 @@ export class PlayerEngine {
         const index = hls.levels.findIndex((level) => level.bitrate === small?.bandwidth);
         if (index >= 0) hls.currentLevel = index;
       }
-      // After a reload or a switch the chosen quality stays: the level of that height here.
       let chosen = -1;
-      if (!preview && this.chosenHeight !== null) {
+      // The session's first picture: the preferred quality's variant, matched by bandwidth, kept as the
+      // chosen height from then on. "Nur Audio" has no level here (hls.js leaves audio-only variants
+      // out), so it plays automatically, as on macOS when a stream offers no audio-only variant.
+      const preferred = !preview && !this.qualityApplied ? pickQuality(this.quality, variants) : null;
+      this.qualityApplied = true;
+      if (preferred && !isAudioOnly(preferred)) {
+        chosen = hls.levels.findIndex((level) => level.bitrate === preferred.bandwidth);
+        if (chosen >= 0) {
+          hls.currentLevel = chosen;
+          this.chosenHeight = hls.levels[chosen]!.height || null;
+        }
+      }
+      // After a reload or a switch the chosen quality stays: the level of that height here.
+      if (!preview && chosen < 0 && this.chosenHeight !== null) {
         hls.levels.forEach((level, index) => {
           if (level.height === this.chosenHeight && (chosen < 0 || level.bitrate > hls.levels[chosen]!.bitrate))
             chosen = index;

@@ -147,7 +147,16 @@ const playerType = () => (settingsStore.get().blocker.enabled ? 'embed' : 'site'
  */
 const backupPlayerType = 'popout';
 
-export async function playbackUrl(target: PlayTarget, source: PlaybackSource = 'primary'): Promise<string> {
+/**
+ * The master playlist address of a new session. `lowLatency` (Twitch's fast_bread) is the setting
+ * "Niedrige Latenz bei Live-Streams" for the player's own live session only, as on macOS: the second
+ * source always asks for low latency, and so does every caller that leaves it out.
+ */
+export async function playbackUrl(
+  target: PlayTarget,
+  source: PlaybackSource = 'primary',
+  lowLatency = true,
+): Promise<string> {
   if (target.kind === 'live') {
     const data = await gql<{ streamPlaybackAccessToken?: PlaybackToken | null }>(
       `query($login: String!, $type: String!) {
@@ -156,7 +165,7 @@ export async function playbackUrl(target: PlayTarget, source: PlaybackSource = '
       { login: target.login.toLowerCase(), type: source === 'backup' ? backupPlayerType : playerType() },
     );
     if (!data.streamPlaybackAccessToken) throw new TwitchError('No session for this channel');
-    return usherUrl(target, data.streamPlaybackAccessToken);
+    return usherUrl(target, data.streamPlaybackAccessToken, Math.random, source === 'backup' || lowLatency);
   }
   const data = await gql<{ videoPlaybackAccessToken?: PlaybackToken | null }>(
     `query($id: ID!, $type: String!) {

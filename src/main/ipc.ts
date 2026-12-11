@@ -237,10 +237,17 @@ export function registerIpc(): void {
   handle(Channel.twitchChannel, (_event, login) => channel(requireLogin(login)));
   handle(Channel.twitchVideo, (_event, id) => video(requireId(id)));
   handle(Channel.twitchTop, (_event, count) => topStreams(typeof count === 'number' ? count : 1));
-  handle(Channel.twitchPlayback, (_event, target, source) => {
+  handle(Channel.twitchPlayback, (_event, target, source, lowLatency) => {
     const checked = requireTarget(target);
+    // Low latency: a boolean, or left out (on, as for every session but the player's own); only false
+    // turns it off, and never for the second source or a video.
+    if (lowLatency !== undefined && typeof lowLatency !== 'boolean') throw new Error('Invalid latency flag');
     // A second source exists for live channels only.
-    return playbackUrl(checked, source === 'backup' && checked.kind === 'live' ? 'backup' : 'primary');
+    return playbackUrl(
+      checked,
+      source === 'backup' && checked.kind === 'live' ? 'backup' : 'primary',
+      lowLatency !== false,
+    );
   });
   handle(Channel.twitchAdClips, (_event, login) => adClips(requireLogin(login)));
   handle(Channel.twitchClipSource, (_event, slug, maxHeight) => {
