@@ -116,12 +116,14 @@ export function PlayerPage({
   /** A break without a clear subscribed channel (shown while ads play as they are). */
   const [noAlternative, setNoAlternative] = useState<{ until: number | null } | null>(null);
   const showChat = settings?.player.showChat ?? true;
-  const raids = useRaids(
-    target.kind === 'live' ? (channel?.ref.id ?? null) : null,
-    settings?.player.followRaids ?? true,
-    (raidTarget) =>
-      // Like twitch.tv: the player switches to the raided channel.
-      open({ kind: 'play', target: { kind: 'live', login: raidTarget.login } }),
+  // As the macOS app (startLiveTools → startRaidWatch): raids are watched from the moment the live
+  // stream plays until the player leaves the channel (the page is mounted per target). "Erneut
+  // versuchen" keeps the watcher, and the minute's refresh never ends it, whatever it says about the
+  // stream: a raid ends the stream, and its start must still arrive. Not beside an offline channel.
+  const [raidChannel, setRaidChannel] = useState<string | null>(null);
+  const raids = useRaids(raidChannel, settings?.player.followRaids ?? true, (raidTarget) =>
+    // Like twitch.tv: the player switches to the raided channel.
+    open({ kind: 'play', target: { kind: 'live', login: raidTarget.login } }),
   );
   // "live seit" moves on.
   const [, tick] = useState(0);
@@ -251,6 +253,7 @@ export function PlayerPage({
           };
           await session.start(target, { channelId: details.ref.id });
           if (cancelled) return;
+          setRaidChannel(details.ref.id);
           // As the macOS app: once the stream plays, the channel is asked again every minute –
           // title, category, viewers and uptime follow without a new session; a failed question
           // changes nothing. An answer without a stream leaves the chat and the bar as they are.

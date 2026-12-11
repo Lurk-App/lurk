@@ -1,8 +1,16 @@
 // Tour, part "player": plays the most watched live Twitch stream, opened through the search like a
-// user would, and an offline channel from the search's results. Needs network (as the GitHub
+// user would, and an offline channel from the search's results; watches Lurk's real raid connection
+// (Twitch's Hermes) on the way – tour/raids.spec.ts plays Hermes itself. Needs network (as the GitHub
 // runners have). Screenshots in tour/out/<platform>/.
 
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import {
+  _electron as electron,
+  expect,
+  test,
+  type ElectronApplication,
+  type Page,
+  type WebSocket,
+} from '@playwright/test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -28,7 +36,12 @@ let browse: typeof enBrowse;
 let chat: typeof enChat;
 let settingsText: typeof enSettings;
 let login: string;
+let loginId: string;
 let second: string;
+/** Lurk's raid connections to Twitch's Hermes, as Chromium reports them, with their frames. */
+type Hermes = { socket: WebSocket; sent: string[]; received: string[] };
+const hermes: Hermes[] = [];
+const openHermes = () => hermes.filter((connection) => !connection.socket.isClosed());
 
 // One app for all steps: a failing step skips the rest instead of starting a fresh app.
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
@@ -37,6 +50,13 @@ test.beforeAll(async () => {
   dataDir = mkdtempSync(path.join(os.tmpdir(), 'lurk-tour-'));
   app = await electron.launch({ args: ['.'], env: { ...process.env, LURK_DATA_DIR: dataDir } });
   page = await app.firstWindow();
+  page.on('websocket', (socket) => {
+    if (!socket.url().startsWith('wss://hermes.twitch.tv/')) return;
+    const connection: Hermes = { socket, sent: [], received: [] };
+    socket.on('framesent', ({ payload }) => connection.sent.push(String(payload)));
+    socket.on('framereceived', ({ payload }) => connection.received.push(String(payload)));
+    hermes.push(connection);
+  });
   await expect(page.getByRole('navigation')).toBeVisible();
   const language = await page.evaluate(() => document.documentElement.lang);
   player = language === 'de' ? dePlayer : enPlayer;
@@ -50,6 +70,7 @@ test.beforeAll(async () => {
   // overall may chat in a language that uses few).
   const [top, next] = await searchableLiveStreams(page, 2);
   login = top!.broadcaster.login;
+  loginId = top!.broadcaster.id;
   second = next!.broadcaster.login;
   mkdirSync(screenshots, { recursive: true });
 });
@@ -103,6 +124,19 @@ test('a live channel from the search opens the player and plays', async () => {
     .toBeGreaterThan(2);
   await expect(page.locator('.info-strip')).toContainText(shell.search.viewers.split(' ')[1]!);
   expect(await page.title()).not.toBe('Lurk');
+  // Raids, as the macOS app's self-test "Raid-Ereignisse": once the stream plays, Lurk subscribes to
+  // the channel's raids, and Twitch confirms it.
+  await expect
+    .poll(
+      () =>
+        openHermes().some(
+          ({ sent, received }) =>
+            sent.some((frame) => frame.includes(`"topic":"raid.${loginId}"`)) &&
+            received.some((frame) => frame.includes('"subscribeResponse"') && frame.includes('"result":"ok"')),
+        ),
+      { timeout: 20_000 },
+    )
+    .toBe(true);
 });
 
 test('the chat connects, shows messages and emotes as images', async () => {
@@ -275,6 +309,8 @@ test('a minute on, an answer that the stream ended leaves the chat and the bar',
   await page.mouse.move(5, 5);
   await page.getByRole('region', { name: player.player }).hover();
   await expect(page.getByRole('button', { name: chat.hide.split(' (')[0] })).toBeVisible();
+  // Raids stay watched (decision D2): a raid ends the stream, and its start must still arrive.
+  await expect.poll(() => openHermes().length).toBe(1);
 });
 
 test('the next minute brings the stream back with its new title, without a new session', async () => {
@@ -368,6 +404,7 @@ test('beside an offline channel the chat shows too, also in fullscreen', async (
       } as unknown as Electron.Menu;
     }) as typeof Menu.buildFromTemplate;
   }, browse.menu.watch);
+  const hermesBefore = hermes.length;
   await row.click({ button: 'right' });
   // The offline view; "Erneut versuchen" when Twitch fails the channel's question (a person asks again).
   await shown(page, page.getByRole('heading', { name: player.offline.replace('{{name}}', name), exact: true }), 10_000);
@@ -393,5 +430,9 @@ test('beside an offline channel the chat shows too, also in fullscreen', async (
   await page.waitForTimeout(800);
   await page.keyboard.press('Escape');
   await expect(page.locator('.window')).not.toHaveClass(/is-cinema/, { timeout: 10_000 });
+  // Raids are watched once a stream plays (D2, as the macOS app): beside an offline channel, no
+  // connection opened, and the last player's is closed.
+  expect(hermes).toHaveLength(hermesBefore);
+  await expect.poll(() => openHermes().length).toBe(0);
   await page.getByRole('button', { name: shell.back, exact: true }).click();
 });

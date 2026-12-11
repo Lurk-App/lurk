@@ -24,9 +24,17 @@ All notable changes to Lurk are listed here. The format follows
   picture mid-load.
 - In fullscreen, during the ad-break switch, the channel badge names the channel in the picture,
   with that channel's own title; its ring shows for every live channel.
+- Raids are watched once the stream plays, as in the macOS app, no longer beside an offline
+  channel. When an ad-blocker rule matches Twitch's raid connection, raids stop for that player
+  without a word instead of being tried again every minute; the blocked attempt is counted and
+  logged once.
 
 ### Fixed
 
+- After sleep or a network change the raid connection could stay dead without a word, and a raid
+  was missed. As in the macOS app, Lurk now notices a connection that has gone quiet and connects
+  again, asks again when Twitch refuses the subscription, and follows Twitch's request to connect
+  anew at once.
 - The rows in "Live aus deinen Abos" did nothing: a click, and "Ansehen", "Kanal öffnen" and
   "Kategorie „…“ öffnen" in their menu, now open the player, the channel and the category again.
 

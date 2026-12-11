@@ -200,6 +200,18 @@ Built (stage 1, part 2):
   with buttons).
 - **Raid banner**: the group symbol in accent, the target's avatar, "Hierbleiben" and the prominent
   "Jetzt mitgehen" (`.button-primary`: accent fill, white label).
+  - Raids are watched from the moment the stream plays until the player leaves the channel, as on
+    macOS: not beside an offline channel; "Erneut versuchen" and the minute's refresh keep it,
+    whatever the refresh says about the stream (a raid ends the stream, and its start must still
+    arrive).
+  - The connection is watched, as on macOS, and shows nothing: without any sign of life for
+    3 × Twitch's keepalive (45 s by default) Lurk connects again – after sleep too, at the next
+    look (every 10 s); after a failure it waits 2, 4, 8, 16, 32, then 60 s; when Twitch asks, it
+    connects again at once. A refused subscription is asked again twice, 5 s apart; after the third
+    refusal the connection stays without one until it is next replaced.
+  - Unlike macOS, whose filter never sees this connection, the ad blocker is asked before every
+    connect, as for the chat: when a rule matches, raids stop for this player without a word; the
+    blocked attempt is counted and logged once.
 - **The ad-break switch** (part 7c, live only): during a break Lurk shows the subscribed channel
   watched longest that is ad-free live right now (three are read in the background) and comes back
   once the channel's last 20 s are ad-free. Order at a break: the second source, then the switch,
