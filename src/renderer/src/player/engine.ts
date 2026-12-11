@@ -42,6 +42,7 @@ import {
   type MediaPlaylist,
   type StreamVariant,
 } from '@shared/m3u8';
+import type { AdSwitchCandidate } from '@shared/library';
 import type { ChannelRef, PlaybackSource, PlayTarget } from '@shared/models';
 import { waitForPreroll } from '@shared/preroll';
 
@@ -82,8 +83,8 @@ export interface EngineCallbacks {
   onChosenLevel?(index: number): void;
   /** The stream is attached anew (a switch or a reload); `onPlaying` follows. */
   onReattach?(): void;
-  /** The ad-break switch shows another subscribed channel; the break's expected end. */
-  onDetour?(channel: ChannelRef, expectedEnd: number | null): void;
+  /** The ad-break switch shows another subscribed channel (with its title); the break's expected end. */
+  onDetour?(channel: AdSwitchCandidate, expectedEnd: number | null): void;
   onDetourUpdate?(expectedEnd: number | null): void;
   /** Back at the channel the viewer chose. */
   onDetourEnd?(): void;
@@ -270,6 +271,12 @@ interface Session {
   variants: StreamVariant[];
 }
 
+/** A subscribed channel the switch may show, read in the background in its own session. */
+interface Candidate extends AdSwitchCandidate {
+  session: Session;
+  watcher: PlaylistWatcher;
+}
+
 export class PlayerEngine {
   private hls: Hls | null = null;
   private destroyed = false;
@@ -297,7 +304,7 @@ export class PlayerEngine {
   private channelId: string | null = null;
   private adSwitch = false;
   /** The subscribed channels the switch may show, read in the background, in their order. */
-  private candidates = new Map<string, { ref: ChannelRef; session: Session; watcher: PlaylistWatcher }>();
+  private candidates = new Map<string, Candidate>();
   private candidateTimer: number | undefined;
   private askedCandidates = false;
   /** The channel the switch shows now. */
@@ -397,17 +404,18 @@ export class PlayerEngine {
   /** Asks for the candidates and reads the new ones in the background (their own sessions). */
   private async refreshCandidates(): Promise<void> {
     if (!this.adSwitch || !this.channelId || this.destroyed) return;
-    let refs: ChannelRef[];
+    let ranked: AdSwitchCandidate[];
     try {
-      refs = await window.lurk.subscriptions.adSwitchCandidates(this.channelId);
+      ranked = await window.lurk.subscriptions.adSwitchCandidates(this.channelId);
     } catch {
       return;
     }
-    const next = new Map<string, { ref: ChannelRef; session: Session; watcher: PlaylistWatcher }>();
-    for (const ref of refs) {
+    const next = new Map<string, Candidate>();
+    for (const { ref, title } of ranked) {
       const known = this.candidates.get(ref.id);
       if (known) {
-        next.set(ref.id, known);
+        // Its session stays; its title is the newest the live status knows.
+        next.set(ref.id, { ...known, title });
         continue;
       }
       try {
@@ -417,7 +425,7 @@ export class PlayerEngine {
         if (answer.status >= 300) continue;
         const session = { url, text: answer.text, variants: parseMaster(answer.text, url) };
         const variant = pickVariant(session.variants, this.chosenHeight ?? candidateHeight);
-        if (variant) next.set(ref.id, { ref, session, watcher: new PlaylistWatcher(variant.url).start() });
+        if (variant) next.set(ref.id, { ref, title, session, watcher: new PlaylistWatcher(variant.url).start() });
       } catch {
         // Not readable now: asked again in a minute.
       }
@@ -448,7 +456,7 @@ export class PlayerEngine {
     this.showing = { ref: candidate.ref, until };
     this.master = { url: candidate.session.url, text: candidate.session.text };
     this.rebuild(candidate.session.url);
-    this.callbacks.onDetour?.(candidate.ref, until);
+    this.callbacks.onDetour?.({ ref: candidate.ref, title: candidate.title }, until);
   }
 
   /** Back to the channel the viewer chose ("Zurück", or the break is over). */

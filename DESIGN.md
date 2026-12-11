@@ -159,7 +159,9 @@ Built (stage 1, part 2):
     2.5 s later (0.8 s after the pointer leaves), never while one of its menus or the shield's
     popover is open.
   - Fullscreen is the cinema layout: no sidebar, no title-bar row, no info strip; the channel badge
-    top left while the bar shows. Escape leaves it.
+    top left while the bar shows (also beside an offline channel; its ring for every live channel,
+    as on macOS). During the ad-break switch it names the channel in the picture with that
+    channel's own title – unlike macOS, which keeps A's title under B's name. Escape leaves it.
   - While ads are skipped (part 7b): a popular clip of the channel (with the player's own controls;
     volume and mute are the stream's), or the preview image dimmed with a spinner, and the banner "Vorab-Werbung wird übersprungen" / "Werbung ausgeblendet"
     bottom left (16 px in, 74 px up) with what plays meanwhile and the time left. A mid-roll is
@@ -168,10 +170,15 @@ Built (stage 1, part 2):
     while the first shows ads, the stream continues from it, with the toast "Werbepause umgangen –
     derselbe Stream läuft aus einer zweiten Quelle weiter" (bottom centre, 74 px up).
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
-    seit" (VODs: length, date, views). Offline: avatar 80, "ist gerade offline", "Vergangene
-    Übertragungen ansehen". Failures: the shared empty state with "Erneut versuchen".
-- **Chat** (part 4): 340 px beside the player (also in fullscreen), on `--surface` with a hairline
-  on its left. Header "Chat", `#login` in `--text-tertiary` and the `--online` dot; rows 13 px with
+    seit" (VODs: length, date, views); the avatar's ring follows the stream. While a stream plays,
+    title, category, viewers and uptime are asked again every 60 s, as on macOS, without restarting
+    the stream; a failed answer changes nothing and shows nothing. Offline: avatar 80, "ist gerade
+    offline", "Vergangene Übertragungen ansehen". Failures: the shared empty state with "Erneut
+    versuchen".
+- **Chat** (part 4): 340 px beside the player for every live channel – also while it loads, beside
+  an offline channel, on failure and in fullscreen; never beside a video (as on macOS: the chat,
+  its bar button and "Bei Werbepausen Kanal wechseln" follow the target, not the stream, and stay
+  when a refresh says the stream ended). On `--surface` with a hairline on its left. Header "Chat", `#login` in `--text-tertiary` and the `--online` dot; rows 13 px with
   the name bold in the user's colour (lifted on dark, darkened on light); emotes of Twitch, BTTV,
   7TV and FFZ as 24 px images 7 px below the baseline, their name until loaded, still without
   animation or with reduced motion; paused while the pointer is over it or keyboard focus is in it
@@ -190,7 +197,7 @@ Built (stage 1, part 2):
   then does not switch again in that break – unlike macOS, which switches again) and the prominent
   "Bei B bleiben" (B opens in the player). With no clear channel and nothing skipped: `Megaphone`,
   "Werbepause bei A", "Kein Abo-Kanal ist gerade werbefrei live · noch ca. 23 s", no buttons. Info
-  strip, chat and history stay A's; only the picture changes.
+  strip, chat and history stay A's; only the picture and the cinema badge change.
 - **Watch time**: 5 s for every 5 s the picture actually plays (the channel on screen; never a clip,
   a hidden break, a pause, a stall or a preview), live and videos; kept in library.json.
 - **Settings "Wiedergabe"**: sections "Entdecken & Kategorien" (live preview), "Raids" and "Chat"

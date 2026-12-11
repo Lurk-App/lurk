@@ -29,8 +29,9 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import { pickClipSlugs } from '@shared/adBreaks';
+import { channelInPicture, pickClipSlugs } from '@shared/adBreaks';
 import { emptyTotals, type BlockerTotals } from '@shared/blocker';
+import { refreshEvery } from '@shared/channelRefresh';
 import type { MenuEntry, Platform } from '@shared/ipc';
 import { twitchUrl } from '@shared/links';
 import { formatDuration, formatNumber, formatRelative, formatUptime } from '@shared/format';
@@ -110,8 +111,8 @@ export function PlayerPage({
   }, [clipsWanted]);
   /** A switch or reload attaches the stream anew: the project's spinner until it plays. */
   const [reattaching, setReattaching] = useState(false);
-  /** The ad-break switch shows another subscribed channel; the break's expected end. */
-  const [detour, setDetour] = useState<{ channel: ChannelRef; until: number | null } | null>(null);
+  /** The ad-break switch shows another subscribed channel (with its title); the break's expected end. */
+  const [detour, setDetour] = useState<{ channel: ChannelRef; title: string; until: number | null } | null>(null);
   /** A break without a clear subscribed channel (shown while ads play as they are). */
   const [noAlternative, setNoAlternative] = useState<{ until: number | null } | null>(null);
   const showChat = settings?.player.showChat ?? true;
@@ -137,6 +138,8 @@ export function PlayerPage({
     const element = video.current;
     if (!element) return;
     let cancelled = false;
+    // Ends the channel refresh with the session (a new target, "Erneut versuchen", leaving).
+    const refresh = new AbortController();
     setPhase('loading');
     setFailure(null);
     setLevels([]);
@@ -180,7 +183,7 @@ export function PlayerPage({
         });
       },
       onReattach: () => !cancelled && setReattaching(true),
-      onDetour: (switched, until) => !cancelled && setDetour({ channel: switched, until }),
+      onDetour: (switched, until) => !cancelled && setDetour({ channel: switched.ref, title: switched.title, until }),
       onDetourUpdate: (until) => !cancelled && setDetour((value) => (value ? { ...value, until } : value)),
       onDetourEnd: () => !cancelled && setDetour(null),
       onNoAlternative: (active, until) => !cancelled && setNoAlternative(active ? { until } : null),
@@ -247,6 +250,18 @@ export function PlayerPage({
             duration: null,
           };
           await session.start(target, { channelId: details.ref.id });
+          if (cancelled) return;
+          // As the macOS app: once the stream plays, the channel is asked again every minute –
+          // title, category, viewers and uptime follow without a new session; a failed question
+          // changes nothing. An answer without a stream leaves the chat and the bar as they are.
+          void refreshEvery({
+            load: () => window.lurk.twitch.channel(target.login),
+            apply: (fresh) => {
+              setChannel(fresh);
+              channelName.current = fresh.ref.displayName;
+            },
+            signal: refresh.signal,
+          });
         } else {
           const details = await window.lurk.twitch.video(target.id);
           if (cancelled) return;
@@ -275,6 +290,7 @@ export function PlayerPage({
     })();
     return () => {
       cancelled = true;
+      refresh.abort();
       session.destroy();
       engine.current = null;
     };
@@ -400,7 +416,13 @@ export function PlayerPage({
   }, [fullScreen]);
 
   const link = target.kind === 'live' ? twitchUrl({ kind: 'channel', login: target.login }) : twitchUrl(target);
-  const live = target.kind === 'live' && Boolean(channel?.stream);
+  // As the macOS app (PlayerModel.isLive): the chat, its button, the switch's "…" entry and the
+  // cinema badge's ring follow the target – also while loading, offline or failed, and when a
+  // refresh says the stream ended. Only the info strip's ring follows the stream.
+  const liveTarget = target.kind === 'live';
+  const live = liveTarget && Boolean(channel?.stream);
+  // The cinema badge: the channel in the picture (during the ad-break switch the one shown).
+  const badge = channelInPicture(ref ? { channel: ref, title } : null, detour);
 
   async function showQualityMenu(event: MouseEvent<HTMLButtonElement>) {
     const entries: MenuEntry[] = [
@@ -427,7 +449,9 @@ export function PlayerPage({
         [
           { type: 'item', id: 'copy', label: t('copyLink') },
           { type: 'item', id: 'open', label: t('openOnTwitch') },
-          ...(live ? [{ type: 'item' as const, id: 'adSwitch', label: t('adSwitchMenu'), checked: adSwitch }] : []),
+          ...(liveTarget
+            ? [{ type: 'item' as const, id: 'adSwitch', label: t('adSwitchMenu'), checked: adSwitch }]
+            : []),
         ],
         below(event.currentTarget),
       ),
@@ -561,7 +585,7 @@ export function PlayerPage({
                   <BarDivider />
                 </>
               ) : null}
-              {live ? (
+              {liveTarget ? (
                 <BarIcon
                   icon={MessagesSquare}
                   on={showChat}
@@ -596,13 +620,14 @@ export function PlayerPage({
             </div>
           ) : null}
 
-          {cinema && controls.visible && ref ? (
+          {cinema && controls.visible && badge ? (
             <div className="status-badges">
               <div className="channel-badge">
-                <Avatar url={ref.profileImageURL} size={34} live={live} />
+                {/* A new picture for each channel: one that failed to load stays the other's otherwise. */}
+                <Avatar key={badge.channel.id} url={badge.channel.profileImageURL} size={34} live={liveTarget} />
                 <span className="channel-badge-text">
-                  <span className="channel-badge-name">{ref.displayName}</span>
-                  <span className="channel-badge-title">{title}</span>
+                  <span className="channel-badge-name">{badge.channel.displayName}</span>
+                  <span className="channel-badge-title">{badge.title}</span>
                 </span>
               </div>
             </div>
@@ -663,8 +688,9 @@ export function PlayerPage({
           />
         )}
       </div>
-      {/* As the macOS app: only for live streams and while "Chat" is on – also in fullscreen. */}
-      {showChat && live && target.kind === 'live' && settings ? (
+      {/* As the macOS app: for every live target while "Chat" is on – while loading, beside an
+        offline channel, on failure, also in fullscreen; never beside a video. */}
+      {showChat && target.kind === 'live' && settings ? (
         <ChatPanel
           login={target.login}
           thirdPartyEmotes={settings.player.thirdPartyEmotes}

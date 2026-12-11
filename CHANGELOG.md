@@ -6,9 +6,19 @@ All notable changes to Lurk are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- While a live stream plays, the player asks Twitch for the channel again every minute, as the
+  macOS app does: title, category, viewers and uptime stay current without restarting the stream.
+
 ### Changed
 
 - Lurk for macOS is built for Macs with an Apple chip only; Intel Macs are not supported.
+- The chat stands beside every live channel, as in the macOS app: also while the stream loads,
+  beside an offline channel and when the stream fails; it no longer appears late and narrows the
+  picture mid-load.
+- In fullscreen, during the ad-break switch, the channel badge names the channel in the picture,
+  with that channel's own title; its ring shows for every live channel.
 
 ### Fixed
 

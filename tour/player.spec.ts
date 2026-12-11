@@ -1,19 +1,22 @@
 // Tour, part "player": plays the most watched live Twitch stream, opened through the search like a
-// user would. Needs network (as the GitHub runners have). Screenshots in tour/out/<platform>/.
+// user would, and an offline channel from the search's results. Needs network (as the GitHub
+// runners have). Screenshots in tour/out/<platform>/.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import deBrowse from '../locales/de/browse.json' with { type: 'json' };
 import deChat from '../locales/de/chat.json' with { type: 'json' };
 import dePlayer from '../locales/de/player.json' with { type: 'json' };
 import deSettings from '../locales/de/settings.json' with { type: 'json' };
 import deShell from '../locales/de/shell.json' with { type: 'json' };
+import enBrowse from '../locales/en/browse.json' with { type: 'json' };
 import enChat from '../locales/en/chat.json' with { type: 'json' };
 import enPlayer from '../locales/en/player.json' with { type: 'json' };
 import enSettings from '../locales/en/settings.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
-import { channelShown, playFromSearch, searchableLiveStreams } from './live';
+import { askAgain, channelShown, front, playFromSearch, searchableLiveStreams, shown } from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 let app: ElectronApplication;
@@ -21,6 +24,7 @@ let page: Page;
 let dataDir: string;
 let player: typeof enPlayer;
 let shell: typeof enShell;
+let browse: typeof enBrowse;
 let chat: typeof enChat;
 let settingsText: typeof enSettings;
 let login: string;
@@ -37,6 +41,7 @@ test.beforeAll(async () => {
   const language = await page.evaluate(() => document.documentElement.lang);
   player = language === 'de' ? dePlayer : enPlayer;
   shell = language === 'de' ? deShell : enShell;
+  browse = language === 'de' ? deBrowse : enBrowse;
   chat = language === 'de' ? deChat : enChat;
   settingsText = language === 'de' ? deSettings : enSettings;
   // Mute the tour; the player remembers volume and mute in the tour's own data folder.
@@ -189,15 +194,72 @@ test('the bar shows quality and hides after a while', async () => {
 
 test('fullscreen shows the cinema layout, Escape leaves it', async () => {
   const stage = page.getByRole('region', { name: player.player });
+  const name = ((await page.locator('.info-strip .link').first().textContent()) ?? '').trim();
   await stage.hover();
   await page.locator('.control-bar .bar-icon').last().click();
   await expect(page.locator('.window')).toHaveClass(/is-cinema/, { timeout: 10_000 });
   await expect(page.locator('.info-strip')).toHaveCount(0);
   await expect(page.getByRole('navigation')).toHaveCount(0);
+  // The channel badge top left while the bar shows: the channel with its live ring; the chat stays.
+  await stage.hover();
+  await expect(page.locator('.channel-badge-name')).toHaveText(name);
+  await expect(page.locator('.channel-badge .avatar')).toHaveClass(/avatar-live/);
+  await expect(page.getByRole('complementary', { name: chat.title })).toBeVisible();
   await page.waitForTimeout(800);
   await page.keyboard.press('Escape');
   await expect(page.locator('.window')).not.toHaveClass(/is-cinema/, { timeout: 10_000 });
   await expect(page.locator('.info-strip')).toBeVisible();
+});
+
+test('the channel is asked again every minute, without a new session', async () => {
+  // As the macOS app: a minute after the start, then a minute after each answer. The tour marks the
+  // title in Twitch's answers about the playing channel and waits for one – or for the next, when
+  // Twitch fails the first (Lurk then changes nothing).
+  test.setTimeout(180_000);
+  const who = ((await page.locator('.chat-channel').textContent()) ?? '').trim().replace(/^#/, '');
+  const marker = `Lurk tour ${Date.now()}`;
+  await app.evaluate(
+    ({ net, session }, { login, title }) => {
+      const state = { rewritten: 0 };
+      (globalThis as unknown as { tourRefresh: typeof state }).tourRefresh = state;
+      session.defaultSession.protocol.handle('https', async (request) => {
+        const response = await net.fetch(request, { bypassCustomProtocolHandlers: true });
+        if (new URL(request.url).host !== 'gql.twitch.tv' || !response.ok) return response;
+        type User = { login?: string; stream?: { title?: string; previewImageURL?: string } | null };
+        const body = (await response
+          .clone()
+          .json()
+          .catch(() => null)) as { data?: { user?: User & { lastBroadcast?: unknown } } } | null;
+        const user = body?.data?.user;
+        // Only the player's question about a channel asks for the stream's preview and the last broadcast.
+        if (user?.login !== login || !user.stream?.previewImageURL || !('lastBroadcast' in user)) return response;
+        user.stream.title = title;
+        state.rewritten += 1;
+        return new Response(JSON.stringify(body), {
+          status: response.status,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      });
+    },
+    { login: who, title: marker },
+  );
+  const rewritten = () =>
+    app.evaluate(() => (globalThis as unknown as { tourRefresh: { rewritten: number } }).tourRefresh.rewritten);
+  try {
+    await expect(page.locator('.info-title')).toHaveText(marker, { timeout: 135_000 });
+    // The same session plays on: no second question about the channel (a new session would ask at
+    // once), the picture runs, no failure.
+    await page.waitForTimeout(3_000);
+    expect(await rewritten()).toBe(1);
+    const before = await video().evaluate((element: HTMLVideoElement) => element.currentTime);
+    await expect
+      .poll(() => video().evaluate((element: HTMLVideoElement) => element.currentTime), { timeout: 15_000 })
+      .toBeGreaterThan(before + 1);
+    await expect(page.getByRole('button', { name: player.retry, exact: true })).toHaveCount(0);
+    await expect(page.getByRole('complementary', { name: chat.title })).toBeVisible();
+  } finally {
+    await app.evaluate(({ session }) => session.defaultSession.protocol.unhandle('https'));
+  }
 });
 
 test('the info strip leads to the channel page, Back returns to the player', async () => {
@@ -224,4 +286,73 @@ test('the stage stays dark in light mode', async () => {
   await page.waitForTimeout(500);
   await page.screenshot({ path: path.join(screenshots, 'player-light.png') });
   await page.evaluate(() => window.lurk.settings.update({ appearance: { mode: 'dark' } }));
+});
+
+test('beside an offline channel the chat shows too, also in fullscreen', async () => {
+  // Up to three terms, each search asked again up to three times (as tour/subscriptions.spec.ts).
+  test.setTimeout(360_000);
+  const search = page.getByRole('combobox', { name: shell.search.label, exact: true });
+  const row = front(page)
+    .locator('.channel-row')
+    .filter({ hasNot: page.locator('.live-badge') })
+    .first();
+  for (const term of ['zzzlurktour', 'lurktour', 'lurk']) {
+    await search.fill(term);
+    await search.press('Enter');
+    await expect(
+      front(page).getByRole('heading', {
+        level: 1,
+        name: browse.search.title.replace('{{term}}', term),
+        exact: true,
+      }),
+    ).toBeVisible();
+    await shown(
+      page,
+      front(page).getByRole('heading', { level: 2, name: new RegExp(browse.search.channelsSection) }),
+      15_000,
+    );
+    if (await row.isVisible()) break;
+  }
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  const name = ((await row.locator('.tile-title').textContent()) ?? '').trim();
+  // The system menu: the tour picks "Ansehen" (Playwright cannot click it). Only the row's menu is
+  // answered; the app menu, rebuilt on a settings change meanwhile, passes through.
+  await app.evaluate(({ Menu }, label) => {
+    const original = Menu.buildFromTemplate;
+    Menu.buildFromTemplate = ((template: Electron.MenuItemConstructorOptions[]) => {
+      if (!template.some((entry) => entry.label === label)) return original(template);
+      Menu.buildFromTemplate = original;
+      return {
+        popup: (options: Electron.PopupOptions = {}) => {
+          (template.find((entry) => entry.label === label)?.click as (() => void) | undefined)?.();
+          options.callback?.();
+        },
+      } as unknown as Electron.Menu;
+    }) as typeof Menu.buildFromTemplate;
+  }, browse.menu.watch);
+  await row.click({ button: 'right' });
+  // The offline view; "Erneut versuchen" when Twitch fails the channel's question (a person asks again).
+  await shown(page, page.getByRole('heading', { name: player.offline.replace('{{name}}', name), exact: true }));
+  // As the macOS app: the chat stands beside every live channel, offline too; no bar without a stream.
+  const panel = page.getByRole('complementary', { name: chat.title });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole('img', { name: chat.connected })).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('.control-bar')).toHaveCount(0);
+  // It is that channel's chat.
+  const chatLogin = ((await panel.locator('.chat-channel').textContent()) ?? '').trim().replace(/^#/, '');
+  const details = await askAgain(() => page.evaluate((who) => window.lurk.twitch.channel(who), chatLogin));
+  expect(details?.ref.displayName).toBe(name);
+  await page.screenshot({ path: path.join(screenshots, 'player-offline-chat.png') });
+  // Fullscreen as the menu's "Vollbild" asks for it (Playwright's keys do not reach the system menu):
+  // the chat stays, and the badge names the channel with the live ring, as on macOS.
+  await page.evaluate(() => window.lurk.setFullScreen(true));
+  await expect(page.locator('.window')).toHaveClass(/is-cinema/, { timeout: 10_000 });
+  await page.getByRole('region', { name: player.player }).hover();
+  await expect(page.locator('.channel-badge-name')).toHaveText(name);
+  await expect(page.locator('.channel-badge .avatar')).toHaveClass(/avatar-live/);
+  await expect(panel).toBeVisible();
+  await page.waitForTimeout(800);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.window')).not.toHaveClass(/is-cinema/, { timeout: 10_000 });
+  await page.getByRole('button', { name: shell.back, exact: true }).click();
 });

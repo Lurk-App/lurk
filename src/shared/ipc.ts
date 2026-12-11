@@ -6,7 +6,7 @@
 
 import type { Language } from './language';
 import type { CategoryWithTags, ContentType, BrowseStream, StreamLanguage, StreamSort } from './browse';
-import type { HistoryRecord, LibraryState } from './library';
+import type { AdSwitchCandidate, HistoryRecord, LibraryState } from './library';
 import type { BlockerEvent, BlockerState, FilterReport } from './blocker';
 import type { FollowsPhase } from './follows';
 import type { LiveState } from './subscriptions';
@@ -188,7 +188,7 @@ export interface LurkApi {
     /** "Von Twitch übernehmen …": opens the import window, or brings it to the front. */
     importFromTwitch(): void;
     /** The ad-break switch's candidates: subscribed channels live now, most watched first. */
-    adSwitchCandidates(excludingId: string): Promise<ChannelRef[]>;
+    adSwitchCandidates(excludingId: string): Promise<AdSwitchCandidate[]>;
   };
   /** The ad blocker: filters, log and totals (the switch is in settings). */
   blocker: {
