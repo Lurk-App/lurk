@@ -30,7 +30,7 @@ All notable changes to Lurk are listed here. The format follows
   picture mid-load.
 - During the ad-break switch the other channel plays in the quality it was read in, no longer in the
   one chosen in the bar or automatically, and the bar keeps naming the stream's own quality, as in
-  the macOS app.
+  the macOS app. A quality chosen in the bar meanwhile applies when the stream returns.
 - In fullscreen, during the ad-break switch, the channel badge names the channel in the picture,
   with that channel's own title, kept current while it shows; its ring shows for every live channel.
 - Raids are watched once the stream plays, as in the macOS app, no longer beside an offline

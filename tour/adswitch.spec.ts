@@ -365,7 +365,8 @@ test('the subscribed channels are read in the background while a stream plays', 
 });
 
 test('at a break the channel watched longest shows, and the player comes back by itself', async () => {
-  // A's smallest quality from the bar (the system menu; the tour picks its last entry). As on macOS,
+  // A's smallest quality from the bar (the system menu; the tour picks its last video level – the
+  // entries named by a height, never "Automatisch" or "Nur Audio", which comes last). As on macOS,
   // B still plays the variant it was read in, by the preference (720p for "Automatisch"), and A
   // comes back in its own.
   await app.evaluate(({ Menu }, auto) => {
@@ -373,10 +374,10 @@ test('at a break the channel watched longest shows, and the player comes back by
     Menu.buildFromTemplate = ((template: Electron.MenuItemConstructorOptions[]) => {
       if (template[0]?.label !== auto) return original(template);
       Menu.buildFromTemplate = original;
-      const items = template.filter((item) => item.type !== 'separator');
+      const levels = template.filter((item) => item.type !== 'separator' && /\d{3,4}p/.test(String(item.label ?? '')));
       return {
         popup: (options: Electron.PopupOptions = {}) => {
-          (items.at(-1)?.click as (() => void) | undefined)?.();
+          (levels.at(-1)?.click as (() => void) | undefined)?.();
           options.callback?.();
         },
       } as unknown as Electron.Menu;

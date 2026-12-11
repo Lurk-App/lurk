@@ -162,7 +162,10 @@ Built (stage 1, part 2):
     then names that level, "480p" alone; "Automatisch" adds the level that plays, "Automatisch ·
     720p60", where macOS says only "Auto". A choice here holds for this stream only. During the
     ad-break switch the bar keeps the stream's own quality, as on macOS; a choice made then applies
-    when the stream returns), the chat switch (live), the ad blocker's shield,
+    when the stream returns, and the other channel stays – unlike macOS, whose choice restarts the
+    switch: the stream comes back at once in the middle of its break, and the other channel may
+    show again seconds later, once read anew. Lurk spares that back and forth, as the choice is the
+    stream's, the one the bar names), the chat switch (live), the ad blocker's shield,
     "…" (Link kopieren, Auf twitch.tv öffnen; live also "Bei Werbepausen Kanal wechseln" with a
     check mark, at once) and fullscreen. It shows on mouse movement and hides
     2.5 s later (0.8 s after the pointer leaves), never while one of its menus or the shield's
@@ -175,12 +178,15 @@ Built (stage 1, part 2):
     it.
   - While ads are skipped (part 7b): a popular clip of the channel (with the player's own controls;
     volume and mute are the stream's; no taller than the preferred quality – up to 1080p for
-    "Automatisch" and "Quelle", 360p for "Nur Audio" –, as on macOS), or the preview image dimmed
+    "Automatisch" and "Quelle", 360p for "Nur Audio" –, as on macOS; a change of that setting while
+    a clip plays brings the next clip in the new height at once, where macOS lets the clip end), or
+    the preview image dimmed
     with a spinner, and the banner "Vorab-Werbung wird übersprungen" / "Werbung ausgeblendet"
     bottom left (16 px in, 74 px up) with what plays meanwhile and the time left. A mid-roll is
     hidden from the moment playback reaches it; the stream then continues at the live edge.
   - The second source (part 7b): a second Twitch session of the channel, read in the height of the
-    chosen quality (for "Automatisch" the tallest, as on macOS); when it is ad-free
+    chosen quality, also after a choice in the bar (for "Automatisch" the tallest, as on macOS);
+    when it is ad-free
     while the first shows ads, the stream continues from it, with the toast "Werbepause umgangen –
     derselbe Stream läuft aus einer zweiten Quelle weiter" (bottom centre, 74 px up).
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live

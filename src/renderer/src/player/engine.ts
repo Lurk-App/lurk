@@ -458,6 +458,7 @@ export class PlayerEngine {
         if (this.destroyed || !this.adSwitch) return;
         if (answer.status >= 300) continue;
         const session = { url, text: answer.text, variants: parseMaster(answer.text, url) };
+        // The preference alone, never this.chosenHeight: the bar's choice is the stream's own.
         const variant = warmVariant(preference, session.variants);
         if (variant)
           next.set(ref.id, { ref, title, session, variant, watcher: new PlaylistWatcher(variant.url).start() });
@@ -668,14 +669,16 @@ export class PlayerEngine {
     }
   }
 
-  /** Reads the source that does not play. */
-  private watchOther(): void {
-    this.watcher?.stop();
-    this.watcher = null;
+  /**
+   * Reads the source that does not play; with `changedOnly`, only when it is to be read in another
+   * variant now (a reader that stays keeps what it has read).
+   */
+  private watchOther(changedOnly = false): void {
     const other = this.sessions[this.source === 'primary' ? 'backup' : 'primary'];
-    if (!other || !this.watchesAds) return;
-    const variant = this.watchedVariant(other);
-    if (variant) this.watcher = new PlaylistWatcher(variant.url).start();
+    const variant = other && this.watchesAds ? this.watchedVariant(other) : null;
+    if (changedOnly && variant?.url === this.watcher?.url) return;
+    this.watcher?.stop();
+    this.watcher = variant ? new PlaylistWatcher(variant.url).start() : null;
   }
 
   /**
@@ -846,7 +849,8 @@ export class PlayerEngine {
 
   /**
    * The bar's choice, an index of the reported levels; -1 for automatic. While the ad-break switch
-   * shows another channel, it keeps its variant, and the choice applies when the stream returns.
+   * shows another channel, it keeps its variant, and the choice applies when the stream returns
+   * (unlike macOS, whose choice restarts the switch mid-break; see DESIGN.md).
    */
   setLevel(index: number) {
     if (!this.hls) return;
@@ -858,6 +862,8 @@ export class PlayerEngine {
     // nextLevel switches at the next fragment without flushing what is buffered.
     this.hls.nextLevel = index;
     if (index === -1) this.hls.currentLevel = -1;
+    // The other source follows the chosen height, as the macOS app's applyQuality opens it anew.
+    this.watchOther(true);
   }
 
   get autoLevelEnabled(): boolean {
