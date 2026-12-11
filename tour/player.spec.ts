@@ -181,6 +181,9 @@ test.afterAll(async () => {
 
 // The stream's video, never a clip that may play over it during ads.
 const video = () => page.locator('video.stage-video:not(.stage-clip)');
+/** Usher's playlist requests since beforeAll, as the https handler noted them. */
+const ushers = () =>
+  app.evaluate(() => (globalThis as unknown as { tourHttps: TourHttps }).tourHttps.ushers) as Promise<Usher[]>;
 
 test('a live channel from the search opens the player and plays', async () => {
   await playFromSearch(page, login);
@@ -191,6 +194,11 @@ test('a live channel from the search opens the player and plays', async () => {
     .toBeGreaterThan(2);
   await expect(page.locator('.info-strip')).toContainText(shell.search.viewers.split(' ')[1]!);
   expect(await page.title()).not.toBe('Lurk');
+  // Low latency is on by default, as on macOS: the player's own session ("embed" while the blocker
+  // is on) asks usher for fast_bread=true.
+  const own = (await ushers()).filter((usher) => usher.login === login && usher.type === 'embed');
+  expect(own.length, `usher requests of ${login}'s own session`).toBeGreaterThan(0);
+  expect([...new Set(own.map((usher) => usher.fastBread))]).toEqual(['true']);
   // Raids, as the macOS app's self-test "Raid-Ereignisse": once the stream plays, Lurk subscribes to
   // the channel's raids, and Twitch confirms it.
   await expect
@@ -307,9 +315,6 @@ test('the Wiedergabe tab: the Video section, and third-party emotes', async () =
   await settings.screenshot({ path: path.join(screenshots, 'settings-playback.png') });
   await settings.close();
 });
-
-const ushers = () =>
-  app.evaluate(() => (globalThis as unknown as { tourHttps: TourHttps }).tourHttps.ushers) as Promise<Usher[]>;
 
 test('a stream started now plays the preferred quality, its own session without low latency', async () => {
   // The other of the two channels: a new session reads the settings (a running one keeps its own).

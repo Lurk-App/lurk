@@ -84,6 +84,36 @@ https://example.com/audio.m3u8`,
     expect(pickQuality('source', [])).toBeNull();
   });
 
+  it("takes the marked source and the first of equals (Swift's first(where:), max(by:), min(by:))", () => {
+    const variant = (name: string, height: number, bandwidth: number, isSource = false) => ({
+      name,
+      isSource,
+      height,
+      bandwidth,
+      url: `https://example.com/${name}.m3u8`,
+    });
+    // "Quelle" is the marked variant, also when another one has the higher bandwidth.
+    const marked = [variant('wide', 720, 9_000_000), variant('source', 1080, 6_000_000, true)];
+    expect(pickQuality('source', marked)?.name).toBe('source');
+    expect(warmVariant('source', marked)?.name).toBe('source');
+    // Equal bandwidths: the first of them – up to a height, without a source mark, and the smallest
+    // when nothing fits.
+    const twins = [
+      variant('720-first', 720, 3_000_000),
+      variant('720-second', 720, 3_000_000),
+      variant('360-first', 360, 600_000),
+      variant('360-second', 360, 600_000),
+    ];
+    expect(pickQuality('720', twins)?.name).toBe('720-first');
+    expect(pickQuality('480', twins)?.name).toBe('360-first');
+    expect(pickQuality('source', twins)?.name).toBe('720-first');
+    expect(pickQuality('160', twins)?.name).toBe('360-first');
+    expect(warmVariant('auto', twins)?.name).toBe('720-first');
+    // The other session, equal in height and bandwidth: the first of them too.
+    expect(warmVariant('auto', twins, 720)?.name).toBe('720-first');
+    expect(warmVariant('160', twins, 480)?.name).toBe('360-first');
+  });
+
   it('knows its picture height and what the ad-break switch plays', () => {
     expect(qualityMaxHeight('auto')).toBeNull();
     expect(qualityMaxHeight('source')).toBeNull();

@@ -18,7 +18,7 @@ import type {
   VideoKind,
 } from '@shared/models';
 import { twitchWebClientId as clientId } from '@shared/twitchClient';
-import { isPlaylistHost, usherUrl, type PlaybackToken } from '@shared/usher';
+import { asksLowLatency, isPlaylistHost, usherUrl, type PlaybackToken } from '@shared/usher';
 import { settingsStore } from './settingsStore';
 
 const timeoutMs = 10_000;
@@ -150,12 +150,12 @@ const backupPlayerType = 'popout';
 /**
  * The master playlist address of a new session. `lowLatency` (Twitch's fast_bread) is the setting
  * "Niedrige Latenz bei Live-Streams" for the player's own live session only, as on macOS: the second
- * source always asks for low latency, and so does every caller that leaves it out.
+ * source always asks for low latency, and so does every caller that leaves it out (asksLowLatency).
  */
 export async function playbackUrl(
   target: PlayTarget,
   source: PlaybackSource = 'primary',
-  lowLatency = true,
+  lowLatency?: boolean,
 ): Promise<string> {
   if (target.kind === 'live') {
     const data = await gql<{ streamPlaybackAccessToken?: PlaybackToken | null }>(
@@ -165,7 +165,7 @@ export async function playbackUrl(
       { login: target.login.toLowerCase(), type: source === 'backup' ? backupPlayerType : playerType() },
     );
     if (!data.streamPlaybackAccessToken) throw new TwitchError('No session for this channel');
-    return usherUrl(target, data.streamPlaybackAccessToken, Math.random, source === 'backup' || lowLatency);
+    return usherUrl(target, data.streamPlaybackAccessToken, Math.random, asksLowLatency(source, lowLatency));
   }
   const data = await gql<{ videoPlaybackAccessToken?: PlaybackToken | null }>(
     `query($id: ID!, $type: String!) {

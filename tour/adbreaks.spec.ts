@@ -2,9 +2,9 @@
 // the tour puts one in: it answers the app's https requests itself (installed through Playwright,
 // everything passed through to Twitch) and marks the newest segments of a session's playlists as
 // an ad for a while – the way Twitch's stitched ads look. No hook in the app. It checks the second
-// source with its toast (while the first session plays), hiding a mid-roll with a clip, the dimmed
-// preview without clips, and that the shield's switch keeps the bar, the popover and the quality.
-// Needs network.
+// source with its toast (while the first session plays), hiding a mid-roll with a clip (kept when
+// the preferred quality changes), the dimmed preview without clips, and that the shield's switch
+// keeps the bar, the popover and the quality. Needs network.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -259,6 +259,30 @@ test('a mid-roll is hidden once it is reached, a clip plays, then the stream goe
   await expect(clip).toBeVisible();
   await expect(banners()).toContainText(player.clipDetail.split('{{')[0]!.trim());
   await page.screenshot({ path: path.join(screenshots, 'player-werbung-clip.png') });
+  // A change of the preferred quality applies from the next clip, as on macOS: the clip on screen
+  // stays – unless it ends or fails, or the break ends, meanwhile.
+  await page.locator('video.stage-clip').evaluate((element: HTMLVideoElement) => {
+    const watch = { element, over: false };
+    const over = () => {
+      watch.over = true;
+    };
+    element.addEventListener('ended', over);
+    element.addEventListener('error', over);
+    (window as unknown as { tourClip: typeof watch }).tourClip = watch;
+  });
+  await page.evaluate(() => window.lurk.settings.update({ player: { quality: '160' } }));
+  await page.waitForTimeout(4_000);
+  const outcome = await page.evaluate((title) => {
+    const { element, over } = (window as unknown as { tourClip: { element: HTMLVideoElement; over: boolean } })
+      .tourClip;
+    if (document.querySelector('video.stage-clip') === element) return 'kept';
+    if (over) return 'ended or failed meanwhile';
+    if (!(document.querySelector('.banners')?.textContent ?? '').includes(title)) return 'break over meanwhile';
+    return 'replaced';
+  }, player.midrollTitle);
+  test.info().annotations.push({ type: 'clip after the quality change', description: outcome });
+  expect(outcome, 'the clip on screen after a change of the preferred quality').not.toBe('replaced');
+  await page.evaluate(() => window.lurk.settings.update({ player: { quality: 'auto' } }));
   // After the break the stream goes on at the live edge, the clip and the banner go.
   await expect(banners()).not.toContainText(player.midrollTitle, { timeout: 90_000 });
   await expect(page.locator('.stage-clip')).toHaveCount(0);

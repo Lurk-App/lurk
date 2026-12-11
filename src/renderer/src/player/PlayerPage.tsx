@@ -1013,7 +1013,8 @@ const clipAttempts = 3;
  * A popular clip of the channel while ads are skipped (the macOS app's AdFiller): random among the
  * ten most viewed, none twice in a break until all were seen, each no taller than `maxHeight` where
  * the clip offers that. `next` when one ends, `drop` when it cannot play – the next is tried, and
- * after three failures the dimmed preview stays.
+ * after three failures the dimmed preview stays. `maxHeight` is read at each pick, as macOS reads
+ * the preferred quality: a change never replaces the clip that plays.
  */
 function useAdClip(
   login: string | null,
@@ -1024,6 +1025,8 @@ function useAdClip(
   const played = useRef(new Set<string>());
   const failures = useRef(0);
   const run = useRef(0);
+  const height = useRef(maxHeight);
+  height.current = maxHeight;
   const next = useCallback(() => {
     const current = ++run.current;
     if (!login) return;
@@ -1031,7 +1034,7 @@ function useAdClip(
       try {
         const clips = await window.lurk.twitch.adClips(login);
         for (const slug of pickClipSlugs(clips, played.current)) {
-          const url = await window.lurk.twitch.clipSource(slug, maxHeight);
+          const url = await window.lurk.twitch.clipSource(slug, height.current);
           if (current !== run.current) return;
           if (url) {
             played.current.add(slug);
@@ -1044,7 +1047,7 @@ function useAdClip(
       }
       if (current === run.current) setClip(null);
     })();
-  }, [login, maxHeight]);
+  }, [login]);
   const drop = useCallback(() => {
     failures.current += 1;
     if (failures.current < clipAttempts) {

@@ -1,6 +1,6 @@
 // Playlist addresses on usher.ttvnw.net, as the macOS app and the stage-0 prototype build them.
 
-import type { PlayTarget } from './models';
+import type { PlaybackSource, PlayTarget } from './models';
 
 export interface PlaybackToken {
   value: string;
@@ -14,6 +14,15 @@ function query(params: [string, string][]): string {
 /** A random player id, as Twitch's web player sends one. */
 export function playerSessionId(random: () => number = Math.random): string {
   return String(1_000_000 + Math.floor(random() * 9_000_000));
+}
+
+/**
+ * Whether a new live session asks usher for low latency (fast_bread), from the flag the renderer
+ * passes: left out it is on (every session but the player's own), only false turns it off ("Niedrige
+ * Latenz bei Live-Streams"), and the second source always asks for it – as on macOS.
+ */
+export function asksLowLatency(source: PlaybackSource, flag: boolean | undefined): boolean {
+  return source === 'backup' || flag !== false;
 }
 
 /**

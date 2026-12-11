@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatDuration, formatRelative, formatUptime } from '@shared/format';
 import { applyPatch, defaultSettings, normalizeSettings } from '@shared/settings';
-import { isPlaylistHost, usherUrl } from '@shared/usher';
+import { asksLowLatency, isPlaylistHost, usherUrl } from '@shared/usher';
 import { navigate, initialNavigation, type NavigationState } from '../src/renderer/src/shell/router';
 
 const token = { value: '{"a":1}', signature: 'abc' };
@@ -31,6 +31,17 @@ describe('usher addresses', () => {
     const live = { kind: 'live', login: 'gronkhtv' } as const;
     expect(new URL(usherUrl(live, token, () => 0.5, false)).searchParams.get('fast_bread')).toBe('false');
     expect(new URL(usherUrl(live, token, () => 0.5, true)).searchParams.get('fast_bread')).toBe('true');
+  });
+
+  it('asks for low latency unless the player turns it off for its own session', () => {
+    // A flag left out is on (every session but the player's own); only false turns it off.
+    expect(asksLowLatency('primary', undefined)).toBe(true);
+    expect(asksLowLatency('primary', true)).toBe(true);
+    expect(asksLowLatency('primary', false)).toBe(false);
+    // The second source always asks for it, as on macOS.
+    expect(asksLowLatency('backup', undefined)).toBe(true);
+    expect(asksLowLatency('backup', true)).toBe(true);
+    expect(asksLowLatency('backup', false)).toBe(true);
   });
 
   it('lets only Twitch playlist hosts through the main process', () => {

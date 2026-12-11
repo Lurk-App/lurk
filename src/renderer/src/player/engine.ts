@@ -444,8 +444,11 @@ export class PlayerEngine {
     } catch {
       return;
     }
+    // Destroyed or switched off while asking: nothing is read, kept or reported.
+    if (this.destroyed || !this.adSwitch) return;
     const next = new Map<string, Candidate>();
     for (const { ref, title } of ranked) {
+      if (this.destroyed || !this.adSwitch) break;
       const known = this.candidates.get(ref.id);
       if (known) {
         // Its session stays; its title is the newest the live status knows.
@@ -455,7 +458,7 @@ export class PlayerEngine {
       try {
         const url = await window.lurk.twitch.playback({ kind: 'live', login: ref.login });
         const answer = await playlistText(url);
-        if (this.destroyed || !this.adSwitch) return;
+        if (this.destroyed || !this.adSwitch) break;
         if (answer.status >= 300) continue;
         const session = { url, text: answer.text, variants: parseMaster(answer.text, url) };
         // The preference alone, never this.chosenHeight: the bar's choice is the stream's own.
@@ -465,6 +468,12 @@ export class PlayerEngine {
       } catch {
         // Not readable now: asked again in a minute.
       }
+    }
+    if (this.destroyed || !this.adSwitch) {
+      // Destroyed or switched off meanwhile: the readers this round started stop with the rest (the
+      // known ones were stopped then), and nothing is reported.
+      for (const entry of next.values()) entry.watcher.stop();
+      return;
     }
     for (const [id, old] of this.candidates) {
       if (next.has(id)) continue;
