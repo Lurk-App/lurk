@@ -2,8 +2,8 @@
 // (one with watch time); the tour puts an ad break into the playing channel by rewriting Twitch's
 // playlists (installed through Playwright, everything else passed through – no hook in the app,
 // as in tour/adbreaks.spec.ts). It checks the switch with its banner and the return, the quality B
-// plays in, "Zurück", "Bei B bleiben", the "…" menu's switch, the chat's note while B shows, and the
-// ranking in "Replay & Werbung". Needs network.
+// plays in, the shield's switch while B shows, "Zurück", "Bei B bleiben", the "…" menu's switch, the
+// chat's note while B shows, and the ranking in "Replay & Werbung". Needs network.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -268,17 +268,24 @@ test.beforeAll(async () => {
       }
       const planned = state.end > Date.now() && owner === state.login;
       if (!planned) return new Response(text, { status: 200, headers });
+      // A break is planned in live time. A channel with a broadcast delay dates its segments that
+      // much earlier (xQc: 46 s behind, 2026-12-12; the others 3-4 s): its segments count by when
+      // they reach the live edge, or its break would never come while planned. Up to 10 s behind
+      // counts as none, so a channel without a delay is marked as before.
+      const dates = text.split('\n').filter((line) => line.startsWith('#EXT-X-PROGRAM-DATE-TIME:'));
+      const edge = dates.length > 0 ? Date.parse(dates.at(-1)!.slice(25)) : Number.NaN;
+      const delay = Number.isNaN(edge) ? 0 : Math.max(0, Date.now() - edge - 10_000);
       let date = 0;
       const out: string[] = [];
       for (const line of text.split('\n')) {
-        if (line.startsWith('#EXT-X-PROGRAM-DATE-TIME:')) date = Date.parse(line.slice(25));
+        if (line.startsWith('#EXT-X-PROGRAM-DATE-TIME:')) date = Date.parse(line.slice(25)) + delay;
         if (line.startsWith('#EXTINF:') && date >= state.start && date < state.end) {
           out.push(line.replace(/,.*$/, ',Amazon|tour'));
           continue;
         }
         out.push(line);
         if (line.startsWith('#EXT-X-MEDIA-SEQUENCE:')) {
-          const at = new Date(state.start).toISOString();
+          const at = new Date(state.start - delay).toISOString();
           const seconds = (state.end - state.start) / 1000;
           // Its own id per break, as Twitch's markers have; the start gap is what keeps breaks apart.
           out.push(
@@ -400,7 +407,7 @@ test('at a break the channel watched longest shows, and the player comes back by
   await expect.poll(videoHeight, { timeout: 30_000, message: `${favourite.displayName} at ${height}p` }).toBe(height);
   await expect(quality).toHaveText(chosen);
   await expect(banners().getByRole('button', { name: player.detourReturn, exact: true })).toBeVisible();
-  // The chat stays A's and says so under its header (as on macOS). The shield is not touched here.
+  // The chat stays A's and says so under its header (as on macOS). The shield comes in the next step.
   await expect(chatNote()).toHaveText(
     chat.detourNote.replace('{{primary}}', primary.displayName).replace('{{channel}}', favourite.displayName),
   );
@@ -416,6 +423,40 @@ test('at a break the channel watched longest shows, and the player comes back by
   // A in the quality chosen for it.
   await expect.poll(videoHeight, { timeout: 30_000 }).toBe(chosenHeight);
   await expect(quality).toHaveText(chosen);
+  await adOver();
+});
+
+test('the shield while B shows plays B again and keeps it, with the chat note', async () => {
+  await favouriteClear();
+  await planAd(primary.login, 60);
+  // B: favourite, or `other` when Twitch's own ad reached favourite meanwhile (see "Bei B bleiben").
+  await expect(banners()).toContainText(detourPrefix(), { timeout: 45_000 });
+  const banner = ((await banners().locator('.banner-title').first().textContent()) ?? '').trim();
+  const note = ((await chatNote().textContent()) ?? '').trim();
+  expect(note, 'the chat note while B shows').not.toBe('');
+  const videoSource = () => video().evaluate((element: HTMLVideoElement) => element.currentSrc);
+  await page.getByRole('region', { name: player.player }).hover();
+  await page.getByRole('button', { name: player.blocker.name, exact: true }).click();
+  const popover = page.getByRole('dialog', { name: player.blocker.name });
+  // Off, then on again: each time B plays anew from its session, with or without the filter (as the
+  // macOS app's setAdBlock shows the detour again); the switch, its banner and the note stay.
+  for (const detail of [player.blocker.offDetail, player.blocker.onDetail]) {
+    const before = await videoSource();
+    await popover.getByRole('switch', { name: player.blocker.name }).click();
+    await expect(popover).toContainText(detail);
+    await expect.poll(videoSource, { timeout: 30_000 }).not.toBe(before);
+    const started = await currentTime();
+    await expect.poll(currentTime, { timeout: 30_000 }).toBeGreaterThan(started + 1);
+    await expect(banners().locator('.banner-title').first()).toHaveText(banner);
+    await expect(chatNote()).toHaveText(note);
+    await expect(page.locator('.info-strip')).toContainText(primary.displayName);
+  }
+  await page.keyboard.press('Escape');
+  // Back to A once the break is over; the note goes with the switch.
+  await expect(banners()).not.toContainText(detourPrefix(), { timeout: 120_000 });
+  await expect(chatNote()).toHaveCount(0);
+  const back = await currentTime();
+  await expect.poll(currentTime, { timeout: 30_000 }).toBeGreaterThan(back + 1);
   await adOver();
 });
 

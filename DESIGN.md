@@ -180,41 +180,61 @@ Built (stage 1, part 2):
     applies from the next clip), or the preview image dimmed with a spinner, and the banner
     "Vorab-Werbung wird übersprungen" / "Werbung ausgeblendet" bottom left (16 px in, 74 px up) with
     what plays meanwhile and the time left. A mid-roll is hidden from the moment playback reaches
-    it; the stream then continues at the live edge.
+    it; the stream then continues at the live edge. Meanwhile the stream stays paused whatever starts
+    it – a key on its controls, the picture-in-picture window, the system's media keys – and is out
+    of the Tab order and the accessibility tree (`inert`) under the clip or the preview; on macOS
+    the stream is removed meanwhile, so nothing can resume it either. A stream focused when the
+    break begins keeps the focus (Chromium has no focus fixup for `inert`), and its keys still reach
+    it; a start from them is paused again like any other (where the focus goes then: part 9a's
+    keyboard step).
   - The second source (part 7b): a second Twitch session of the channel, read in the height of the
     chosen quality, also after a choice in the bar (for "Automatisch" the tallest, as on macOS);
     when it is ad-free while the first shows ads, the stream continues from it, with the toast
     "Werbepause umgangen – derselbe Stream läuft aus einer zweiten Quelle weiter" (bottom centre,
     74 px up).
   - When playback fails (part 9a, `shared/playbackFailure.ts`): a playlist or segment without an
-    answer is asked again like one with a server error (hls.js would give up on it at once); a
-    fatal network failure is started again twice in 30 s (after 1 s, then 3 s), a media failure
-    recovered twice in 10 s (the second time with the other audio codec). What is left runs the
-    macOS app's ladder: a break at the first source's live edge (blocker on, no other channel
-    shown) is hidden, as if playback had reached it, and the stream plays anew when it is over; on
-    the second source, back to the first, silently; while the filter prunes, the filter counts as
-    failed – what plays starts again unfiltered (the macOS app's blockerFailed), and stays so for
-    this channel across "Erneut versuchen" and the shield's switch, while hiding and the second
-    source go on; on another channel of the ad-break switch, back to the stream; otherwise the
-    error screen. At most four new starts after failures in 60 s, then the error screen. A filtered
-    playlist with nothing but ads (a fresh filter at a break) is asked again every 1.5 s for up to
-    12 s before hls.js gets it, as the macOS app's gateway waits. A live playlist whose last
-    segment does not change for 30 s while the picture should move counts as a failure – AVPlayer's
-    rule, which hls.js lacks (it would wait for ever); measured on Twitch's playlist as sent, so a
-    break the filter removes never trips it, and not while paused, hidden, ended or after the
-    window was throttled. Unlike macOS: the second source is dropped before a break is hidden after
-    a failure, and opens again only with a new choice in the bar or the shield (the macOS app can
-    switch back to it and loop); a break hidden after a failure ends in the error screen once its
-    first source, read on, can no longer be read for 10 s or gets no new segment for 30 s (the
-    stall rule by its reads alone, as hls.js has stopped; the macOS app stays hidden for ever); a
-    channel of the switch that failed is left out for the rest of that break (the macOS app may
-    pick it again), and while another channel shows, its failure never blames the second source.
+    answer is asked again like one with a server error (hls.js would give up on it at once); a fatal
+    network failure is started again twice in 30 s (after 1 s, then 3 s), a media failure recovered
+    twice in 10 s (the second time with the other audio codec). What is left runs the macOS app's
+    ladder: a break at the first source's live edge (blocker on, no other channel shown) is hidden,
+    as if playback had reached it, and the stream plays anew when it is over; on the second source,
+    back to the first, silently; while the filter prunes, the filter counts as failed – what plays
+    starts again unfiltered (the macOS app's blockerFailed), and stays so for this channel across
+    "Erneut versuchen" and the shield's switch, while hiding and the second source go on; the error
+    toast „Werbeblocker konnte diesen Stream nicht filtern – er läuft ungefiltert.“ says so (bottom
+    centre like the second source's, the warning symbol in `--warning`, 7 s, once per player and
+    channel, not in the blocker's log – as on macOS; it stays on the stage's own toast when the
+    window gets a toast host of its own); on another channel of the ad-break switch, back to the
+    stream; otherwise the error screen. At most four new starts after failures in 60 s, then the
+    error screen. A filtered playlist with nothing but ads (a fresh filter at a break) is asked
+    again every 1.5 s for up to 12 s before hls.js gets it, as the macOS app's gateway waits. A live
+    playlist whose last segment does not change for 30 s while the picture should move counts as a
+    failure – AVPlayer's rule, which hls.js lacks (it would wait for ever); measured on Twitch's
+    playlist as sent, so a break the filter removes never trips it, and not while paused, hidden,
+    ended or after the window was throttled. Unlike macOS: the second source is dropped before a
+    break is hidden after a failure, and opens again only with a new choice in the bar or the shield
+    (the macOS app can switch back to it and loop); a break hidden after a failure ends in the error
+    screen once its first source, read on, can no longer be read for 10 s or gets no new segment for
+    30 s (the stall rule by its reads alone, as hls.js has stopped; the macOS app stays hidden for
+    ever); a channel of the switch that failed is left out for the rest of that break (the macOS app
+    may pick it again), and while another channel shows, its failure never blames the second source.
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
     seit" (VODs: length, date, views); the avatar's ring follows the stream. While a stream plays,
     title, category, viewers and uptime are asked again every 60 s, as on macOS, without restarting
     the stream; a failed answer changes nothing and shows nothing. Offline: avatar 80, "ist gerade
-    offline", "Vergangene Übertragungen ansehen". Failures: the shared empty state with "Erneut
-    versuchen".
+    offline", "Vergangene Übertragungen ansehen" – also for a live channel whose playlist Twitch no
+    longer has (404: the stream ended since the channel was asked), as on macOS. Failures: the
+    shared empty state, „Der Stream ließ sich nicht laden“ with "Erneut versuchen"; under the title
+    what Twitch answered, in the macOS app's words: „Dieser Inhalt ist nur für Abonnenten oder in
+    deiner Region nicht verfügbar.“ (403), „Twitch antwortete mit HTTP 500.“ (another status),
+    „Twitch meldet: …“ (Twitch's own message), „Unerwartete Antwort von Twitch.“ (an answer Lurk
+    cannot read), „Diesen Kanal oder dieses Video gibt es nicht (mehr).“ (none, or no session for
+    it). The main process and the engine report these as data, the page words them. Unlike macOS,
+    which shows the message alone under a yellow triangle: the title stays above it; and a failure
+    of the picture itself – or a request without any answer – names no cause, only the title and
+    "Erneut versuchen" (the macOS app shows AVPlayer's or the system's message, or „Der Stream konnte
+    nicht abgespielt werden.“, which says what the title says; hls.js's error names mean nothing to
+    a person).
 - **Chat** (part 4): 340 px beside the player for every live channel – also while it loads, beside
   an offline channel, on failure and in fullscreen; never beside a video (as on macOS: the chat,
   its bar button and "Bei Werbepausen Kanal wechseln" follow the target, not the stream, and stay
@@ -266,7 +286,9 @@ Built (stage 1, part 2):
   "Bei B bleiben" (B opens in the player). With no clear channel and nothing skipped: `Megaphone`,
   "Werbepause bei A", "Kein Abo-Kanal ist gerade werbefrei live · noch ca. 23 s", no buttons. Info
   strip, chat and history stay A's (the chat says so in its note); only the picture and the cinema
-  badge change.
+  badge change. The shield's switch keeps B: B plays again, with or without the filter, and the
+  banner and the chat's note stay (as on macOS). The blocker's log names the channel whose
+  playlist the filter pruned – B while it shows, as on macOS.
 - **Watch time**: 5 s for every 5 s the picture actually plays (the channel on screen; never a clip,
   a hidden break, a pause, a stall or a preview), live and videos; kept in library.json.
 - **Settings "Wiedergabe"**: sections "Video", "Entdecken & Kategorien" (live preview), "Raids",

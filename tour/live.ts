@@ -99,12 +99,18 @@ export async function channelShown(page: Page): Promise<void> {
   await shown(page, front(page).locator('.art-head'));
 }
 
-/**
- * Plays a live channel from the sidebar search, until the picture runs. Twitch's search now and then
- * answers without channels (CI, 2026-11-24), and Lurk keeps an answer for its term; the tour then
- * types the channel's twitch.tv link and plays it from the channel page, as a person would.
- */
+/** Plays a live channel from the sidebar search (openFromSearch), until the picture runs. */
 export async function playFromSearch(page: Page, login: string): Promise<void> {
+  await openFromSearch(page, login);
+  await playing(page, 2);
+}
+
+/**
+ * Opens a live channel's player from the sidebar search. Twitch's search now and then answers
+ * without channels (CI, 2026-11-24), and Lurk keeps an answer for its term; the tour then types the
+ * channel's twitch.tv link and plays it from the channel page, as a person would.
+ */
+export async function openFromSearch(page: Page, login: string): Promise<void> {
   const de = await german(page);
   const shell = de ? deShell : enShell;
   const browse = de ? deBrowse : enBrowse;
@@ -131,7 +137,6 @@ export async function playFromSearch(page: Page, login: string): Promise<void> {
     await channelShown(page);
     await front(page).getByRole('button', { name: browse.channel.watchNow, exact: true }).click();
   }
-  await playing(page, 2);
 }
 
 /**

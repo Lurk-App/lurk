@@ -17,6 +17,7 @@ import type {
   VideoDetails,
   VideoKind,
 } from '@shared/models';
+import { LoadError } from '@shared/loadFailure';
 import { twitchWebClientId as clientId } from '@shared/twitchClient';
 import { asksLowLatency, isPlaylistHost, usherUrl, type PlaybackToken } from '@shared/usher';
 import { settingsStore } from './settingsStore';
@@ -29,6 +30,7 @@ const fields = {
     stream { id title viewersCount game { id name displayName } }`,
 };
 
+/** A request the main process refuses (not Twitch's answer; never shown as a cause). */
 export class TwitchError extends Error {}
 
 /** For the other Twitch modules of the main process (lists.ts). */
@@ -36,6 +38,10 @@ export function gqlQuery<T>(query: string, variables: Record<string, unknown>): 
   return gql<T>(query, variables);
 }
 
+/**
+ * A GraphQL query. What Twitch answered instead of data is thrown as a LoadError (the macOS app's
+ * TwitchError), which the page translates; no connection or a timeout stays the system's error.
+ */
 async function gql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
   const response = await net.fetch('https://gql.twitch.tv/gql', {
     method: 'POST',
@@ -43,12 +49,17 @@ async function gql<T>(query: string, variables: Record<string, unknown>): Promis
     body: JSON.stringify({ query, variables }),
     signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!response.ok) throw new TwitchError(`HTTP ${response.status}`);
-  const body = (await response.json()) as { data?: T; errors?: { message?: string }[] };
+  if (!response.ok) throw new LoadError({ kind: 'http', code: response.status });
+  let body: { data?: T; errors?: { message?: string }[] } | null;
+  try {
+    body = (await response.json()) as typeof body;
+  } catch {
+    throw new LoadError({ kind: 'invalidResponse' });
+  }
   // Do not swallow errors: Twitch answers null, and the list would silently be empty.
-  const message = body.errors?.[0]?.message;
-  if (message) throw new TwitchError(message);
-  if (!body.data) throw new TwitchError('Empty answer');
+  const message = body?.errors?.[0]?.message;
+  if (message) throw new LoadError({ kind: 'graphQL', message });
+  if (!body?.data) throw new LoadError({ kind: 'invalidResponse' });
   return body.data;
 }
 
@@ -164,7 +175,8 @@ export async function playbackUrl(
       }`,
       { login: target.login.toLowerCase(), type: source === 'backup' ? backupPlayerType : playerType() },
     );
-    if (!data.streamPlaybackAccessToken) throw new TwitchError('No session for this channel');
+    // No session for the channel: the macOS app's notFound.
+    if (!data.streamPlaybackAccessToken) throw new LoadError({ kind: 'notFound' });
     return usherUrl(target, data.streamPlaybackAccessToken, Math.random, asksLowLatency(source, lowLatency));
   }
   const data = await gql<{ videoPlaybackAccessToken?: PlaybackToken | null }>(
@@ -173,7 +185,7 @@ export async function playbackUrl(
     }`,
     { id: target.id, type: playerType() },
   );
-  if (!data.videoPlaybackAccessToken) throw new TwitchError('No session for this video');
+  if (!data.videoPlaybackAccessToken) throw new LoadError({ kind: 'notFound' });
   return usherUrl(target, data.videoPlaybackAccessToken);
 }
 
@@ -264,7 +276,7 @@ export async function fetchPlaylist(url: string): Promise<{ status: number; text
   if (!isPlaylistHost(url)) throw new TwitchError('Not a playlist host');
   const response = await net.fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
   const text = await response.text();
-  if (text.length > 2_000_000) throw new TwitchError('Playlist too large');
+  if (text.length > 2_000_000) throw new LoadError({ kind: 'invalidResponse' });
   return { status: response.status, text };
 }
 
@@ -277,7 +289,7 @@ export async function fetchSegment(url: string): Promise<{ status: number; data:
   const response = await net.fetch(url, { signal: AbortSignal.timeout(timeoutMs * 3) });
   if (!response.ok) return { status: response.status, data: null };
   const data = new Uint8Array(await response.arrayBuffer());
-  if (data.byteLength > 64_000_000) throw new TwitchError('Segment too large');
+  if (data.byteLength > 64_000_000) throw new LoadError({ kind: 'invalidResponse' });
   return { status: response.status, data };
 }
 

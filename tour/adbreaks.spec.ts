@@ -5,7 +5,8 @@
 // source with its toast (while the first session plays), hiding a mid-roll with a clip (kept when
 // the preferred quality changes), the dimmed preview without clips, and that the shield's switch
 // keeps the bar, the popover and the quality. Then it spoils the playlists' answers the same way
-// (none, the same answer over and over, nothing but ads) and checks how Lurk gets over a failure.
+// (none, the same answer over and over, nothing but ads) and checks how Lurk gets over a failure,
+// and answers new sessions with Twitch's refusals (403, 500, 404) to check what the player says.
 // Needs network.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
@@ -13,14 +14,17 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import dePlayer from '../locales/de/player.json' with { type: 'json' };
+import deShell from '../locales/de/shell.json' with { type: 'json' };
 import enPlayer from '../locales/en/player.json' with { type: 'json' };
-import { playFromSearch, searchableLiveStreams } from './live';
+import enShell from '../locales/en/shell.json' with { type: 'json' };
+import { openFromSearch, playFromSearch, searchableLiveStreams } from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 let app: ElectronApplication;
 let page: Page;
 let dataDir: string;
 let player: typeof enPlayer;
+let shell: typeof enShell;
 let login: string;
 
 interface TourAds {
@@ -40,6 +44,13 @@ interface TourAds {
   /** player_type → when Lurk last read one of its playlists (ms since epoch). */
   readAt: Record<string, number>;
   fault: TourFault;
+  /**
+   * The status Twitch's playlist service (usher) answers new sessions with instead of their master
+   * playlist, opening none; 0 passes them through.
+   */
+  usher: number;
+  /** What Twitch's GraphQL interface answers instead of passing through (the channel query too); null passes. */
+  gql: { status: number; body: string } | null;
 }
 
 /** A failure put into the media playlists of the channel's sessions – Lurk's background reads too. */
@@ -95,6 +106,20 @@ async function setFault(kind: TourFault['kind'], sessions: TourFault['sessions']
   );
 }
 
+/** Twitch's refusal of the next sessions (a status), or 0 for none. */
+async function setUsher(status: number): Promise<void> {
+  await app.evaluate((_electron, next) => {
+    (globalThis as unknown as { tourAds: TourAds }).tourAds.usher = next;
+  }, status);
+}
+
+/** Twitch's GraphQL answer from now on, or null to pass through. */
+async function setGql(answer: TourAds['gql']): Promise<void> {
+  await app.evaluate((_electron, next) => {
+    (globalThis as unknown as { tourAds: TourAds }).tourAds.gql = next;
+  }, answer);
+}
+
 /** An ad at the live edge, for `seconds` from now. */
 async function planAd(sessions: TourAds['sessions'], seconds: number): Promise<void> {
   await app.evaluate(
@@ -116,6 +141,7 @@ test.beforeAll(async () => {
   await expect(page.getByRole('navigation')).toBeVisible();
   const language = await page.evaluate(() => document.documentElement.lang);
   player = language === 'de' ? dePlayer : enPlayer;
+  shell = language === 'de' ? deShell : enShell;
   // A raid would replace the player mid-tour; raids are not what this tour checks.
   await page.evaluate(() => window.lurk.settings.update({ player: { muted: true, followRaids: false } }));
   const [top] = await searchableLiveStreams(page);
@@ -133,6 +159,8 @@ test.beforeAll(async () => {
       twitchAd: {},
       readAt: {},
       fault: { kind: 'none', sessions: 'all', pending: [], frozen: {}, asked: [] },
+      usher: 0,
+      gql: null,
     };
     (globalThis as unknown as { tourAds: TourAds }).tourAds = state;
     const plain = (url: string) => url.split('?')[0]!;
@@ -148,6 +176,13 @@ test.beforeAll(async () => {
         fault.pending = fault.pending.filter((pending) => pending !== type);
         fault.asked.push({ url: plain(request.url), type, at: asked, spoiled: true });
         return Response.error();
+      }
+      if (url.host === 'usher.ttvnw.net' && state.usher !== 0) return new Response('', { status: state.usher });
+      if (url.host === 'gql.twitch.tv' && state.gql) {
+        return new Response(state.gql.body, {
+          status: state.gql.status,
+          headers: { 'Content-Type': 'application/json' },
+        });
       }
       const response = await net.fetch(request, { bypassCustomProtocolHandlers: true });
       const isPlaylist = url.pathname.endsWith('.m3u8');
@@ -318,6 +353,43 @@ test('a mid-roll is hidden once it is reached, a clip plays, then the stream goe
   await expect(clip).toBeVisible();
   await expect(banners()).toContainText(player.clipDetail.split('{{')[0]!.trim());
   await page.screenshot({ path: path.join(screenshots, 'player-werbung-clip.png') });
+  // The hidden stream cannot be started meanwhile (part 9a): it is out of the Tab order (inert), and
+  // a start from elsewhere – a key on it, the picture-in-picture window, the system's media keys – is
+  // paused again at once.
+  await expect(video()).toHaveAttribute('inert');
+  const hidden = () =>
+    banners()
+      .textContent()
+      .then((text) => (text ?? '').includes(player.midrollTitle));
+  await page.locator('video.stage-clip').focus();
+  await page.keyboard.press('Shift+Tab');
+  const reached = await video().evaluate((element) => document.activeElement === element);
+  expect(await hidden(), 'the break still hidden after Shift+Tab').toBe(true);
+  expect(reached, 'Shift+Tab from the clip on the hidden stream').toBe(false);
+  // Chromium leaves the focus on a video that was focused when the break began (no focus fixup for
+  // `inert`), and its keys still reach it; focus() stands in for that. Space on it, then play() as
+  // the picture-in-picture window and the media keys call it: each start is paused again.
+  await video().evaluate((element: HTMLVideoElement) => {
+    const starts = { count: 0 };
+    element.addEventListener('play', () => starts.count++);
+    (window as unknown as { tourStarts: typeof starts }).tourStarts = starts;
+    element.focus();
+  });
+  const starts = () => page.evaluate(() => (window as unknown as { tourStarts: { count: number } }).tourStarts.count);
+  const paused = () => video().evaluate((element: HTMLVideoElement) => element.paused);
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(500);
+  const afterSpace = { starts: await starts(), paused: await paused(), hidden: await hidden() };
+  test.info().annotations.push({ type: 'Space on the hidden stream', description: JSON.stringify(afterSpace) });
+  expect(afterSpace.hidden, 'the break still hidden after Space').toBe(true);
+  expect(afterSpace.paused, 'the hidden stream after Space').toBe(true);
+  await video().evaluate((element: HTMLVideoElement) => element.play().catch(() => undefined));
+  await page.waitForTimeout(500);
+  const afterPlay = { starts: await starts(), paused: await paused(), hidden: await hidden() };
+  expect(afterPlay.hidden, 'the break still hidden after play()').toBe(true);
+  expect(afterPlay.starts, 'play() started the hidden stream').toBeGreaterThan(afterSpace.starts);
+  expect(afterPlay.paused, 'the hidden stream after play()').toBe(true);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   // A change of the preferred quality applies from the next clip, as on macOS: the clip on screen
   // stays – unless it ends or fails, or the break ends, meanwhile.
   await page.locator('video.stage-clip').evaluate((element: HTMLVideoElement) => {
@@ -563,11 +635,16 @@ test('a failure while the filter prunes plays the stream on unfiltered', async (
   // Its playlist stops growing: after 30 s Lurk counts that as a failure (AVPlayer's rule), and while
   // the filter prunes, as on macOS, as the filter's – the stream starts again, unfiltered.
   await setFault('frozen', 'embed');
-  await expect.poll(videoSource, { timeout: 90_000 }).not.toBe(before);
+  // As on macOS, a warning says so (7 s, with the warning symbol).
+  await expect(page.getByRole('status').filter({ hasText: player.blockerFailed })).toBeVisible({ timeout: 90_000 });
+  await expect(page.locator('.toast.is-visible .toast-icon.is-error')).toBeVisible();
+  await page.screenshot({ path: path.join(screenshots, 'player-ungefiltert.png') });
+  await expect.poll(videoSource, { timeout: 30_000 }).not.toBe(before);
   await setFault('none');
   const restarted = await currentTime();
   await expect.poll(currentTime, { timeout: 60_000 }).toBeGreaterThan(restarted + 1);
   await expect(page.getByText(player.failedTitle)).toHaveCount(0);
+  await expect(page.locator('.toast.is-visible')).toHaveCount(0, { timeout: 10_000 });
 });
 
 test('unfiltered stays so after the shield: a break is hidden, none of its segments removed', async () => {
@@ -584,7 +661,34 @@ test('unfiltered stays so after the shield: a break is hidden, none of its segme
   expect(after.adSegments).toBe(totals.adSegments);
 });
 
-test('a live playlist that stops growing ends in the error screen after 30 s; "Erneut versuchen" plays again', async () => {
+/** The error screen's line under its title. */
+const errorText = () => page.getByRole('region', { name: player.player }).locator('.empty-state-text');
+
+/**
+ * "Erneut versuchen" with Twitch's refusal set, until the error screen names `text`. Twitch's own
+ * refusal of the channel query ("service error") or no answer is asked again, as a person would – up
+ * to three times.
+ */
+async function errorNames(text: string): Promise<void> {
+  const twitchSays = player.twitchSays.split('{{')[0]!;
+  for (let attempt = 1; ; attempt++) {
+    await page.getByRole('button', { name: player.retry }).click();
+    const named = await expect(errorText())
+      .toHaveText(text, { timeout: 30_000 })
+      .then(() => true)
+      .catch(() => false);
+    if (named) return;
+    const said =
+      (await errorText()
+        .textContent({ timeout: 1_000 })
+        .catch(() => null)) ?? '';
+    if (attempt >= 3 || (said !== '' && !said.startsWith(twitchSays))) {
+      await expect(errorText(), 'the error screen').toHaveText(text);
+    }
+  }
+}
+
+test('a live playlist that stops growing ends in the error screen after 30 s; a session Twitch refuses names its answer; "Erneut versuchen" plays again', async () => {
   test.setTimeout(300_000);
   await twitchAdsOver();
   const frozenAt = await setFault('frozen');
@@ -598,8 +702,24 @@ test('a live playlist that stops growing ends in the error screen after 30 s; "E
   await expect(failed).toBeVisible({ timeout: 90_000 });
   const shownAt = await app.evaluate(() => Date.now());
   expect(shownAt - frozenAt).toBeGreaterThanOrEqual(26_000);
+  // A playback failure names no cause: the title and "Erneut versuchen" alone (part 9a).
+  await expect(errorText()).toHaveCount(0);
   await page.screenshot({ path: path.join(screenshots, 'player-fehler.png') });
   await setFault('none');
+  // A new session that Twitch refuses: the error screen names its answer, in the macOS app's words –
+  // the playlist service's in the page itself, the GraphQL interface's through the main process.
+  await setUsher(403);
+  await errorNames(player.restricted);
+  await setUsher(500);
+  await errorNames(player.httpError.replace('{{code}}', '500'));
+  await expect(failed).toBeVisible();
+  await page.screenshot({ path: path.join(screenshots, 'player-fehler-http.png') });
+  await setUsher(0);
+  await setGql({ status: 502, body: '' });
+  await errorNames(player.httpError.replace('{{code}}', '502'));
+  await setGql({ status: 200, body: JSON.stringify({ errors: [{ message: 'tour refusal' }] }) });
+  await errorNames(player.twitchSays.replace('{{message}}', 'tour refusal'));
+  await setGql(null);
   await page.getByRole('button', { name: player.retry }).click();
   await expect(failed).toHaveCount(0);
   await expect.poll(currentTime, { timeout: 90_000 }).toBeGreaterThan(2);
@@ -613,4 +733,21 @@ test('after "Erneut versuchen" the channel stays unfiltered', async () => {
   await expect(banners()).toContainText(player.midrollTitle, { timeout: 40_000 });
   await expect(banners()).not.toContainText(player.midrollTitle, { timeout: 90_000 });
   expect((await blockerTotals()).adSegments).toBe(totals.adSegments);
+});
+
+test('a stream that ended since its channel was asked shows the offline panel', async () => {
+  test.setTimeout(120_000);
+  // A new player of the channel (the one on screen leaves with the section), whose session Twitch's
+  // playlist service no longer has (404): the channel query still says live, as when a stream ends
+  // in between. As on macOS, the offline panel shows, not an error.
+  await page.getByRole('navigation').getByRole('button', { name: shell.nav.subscriptions, exact: true }).click();
+  await expect(page.getByRole('region', { name: player.player })).toHaveCount(0);
+  await setUsher(404);
+  await openFromSearch(page, login);
+  const [before, after] = player.offline.split('{{name}}') as [string, string];
+  await expect(page.locator('.offline-title')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.offline-title')).toContainText(after.trim() || before.trim());
+  await expect(page.getByText(player.failedTitle)).toHaveCount(0);
+  await page.screenshot({ path: path.join(screenshots, 'player-offline-404.png') });
+  await setUsher(0);
 });

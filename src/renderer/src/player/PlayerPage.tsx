@@ -35,6 +35,7 @@ import { refreshEvery } from '@shared/channelRefresh';
 import type { MenuEntry, Platform } from '@shared/ipc';
 import { twitchUrl } from '@shared/links';
 import { formatDuration, formatNumber, formatRelative, formatUptime } from '@shared/format';
+import { failureText, LoadError, readFailure, type LoadFailure } from '@shared/loadFailure';
 import { qualityMaxHeight } from '@shared/quality';
 import type { HistoryRecord } from '@shared/library';
 import type { ChannelDetails, ChannelRef, GameRef, PlayTarget, VideoDetails } from '@shared/models';
@@ -81,7 +82,8 @@ export function PlayerPage({
   const engine = useRef<PlayerEngine | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [phase, setPhase] = useState<Phase>('loading');
-  const [failure, setFailure] = useState<string | null>(null);
+  /** Why the stream could not be loaded (what Twitch answered); null for a failure with no cause to name. */
+  const [failure, setFailure] = useState<LoadFailure | null>(null);
   const [channel, setChannel] = useState<ChannelDetails | null>(null);
   const [vod, setVod] = useState<VideoDetails | null>(null);
   const [prerollEnd, setPrerollEnd] = useState<number | null>(null);
@@ -183,11 +185,12 @@ export function PlayerPage({
         window.lurk.blocker.record({ kind: 'skipEnd', channel: channelName.current || 'Stream', seconds });
         setBlocked((value) => ({ ...value, seconds: value.seconds + seconds }));
       },
-      onPrune: (report) => {
+      onPrune: (report, onScreen) => {
         if (cancelled) return;
         window.lurk.blocker.record({
           kind: 'prune',
-          channel: channelName.current || 'Stream',
+          // The channel whose playlist it was: during the ad-break switch the one on screen (as on macOS).
+          channel: onScreen?.displayName ?? (channelName.current || 'Stream'),
           segments: report.removedSegments,
           seconds: report.removedSeconds,
           rule: [...report.rules].sort()[0] ?? 'm3u-prune',
@@ -233,14 +236,17 @@ export function PlayerPage({
         setBlocked((value) => ({ ...value, breaks: value.breaks + 1 }));
         toast.show({ text: t('sourceSwitched') });
       },
-      onFatal: (message) => {
+      // A playback failure names no cause: hls.js's is nothing a person can act on, and the title says it.
+      onFatal: () => {
         if (cancelled) return;
-        setFailure(message);
+        setFailure(null);
         setPhase('failed');
       },
+      // As the macOS app: once per player and channel, as a warning; the stream restarts unfiltered.
       onFilterFailed: () => {
         if (cancelled) return;
         unfiltered.current.on = true;
+        toast.show({ text: t('blockerFailed'), error: true });
       },
     });
     engine.current = session;
@@ -250,7 +256,7 @@ export function PlayerPage({
           const details = await window.lurk.twitch.channel(target.login);
           if (cancelled) return;
           setChannel(details);
-          if (!details) throw new Error(t('notFound'));
+          if (!details) throw new LoadError({ kind: 'notFound' });
           channelName.current = details.ref.displayName;
           if (!details.stream) {
             setPhase('offline');
@@ -283,7 +289,7 @@ export function PlayerPage({
           const details = await window.lurk.twitch.video(target.id);
           if (cancelled) return;
           setVod(details);
-          if (!details) throw new Error(t('notFound'));
+          if (!details) throw new LoadError({ kind: 'notFound' });
           channelName.current = details.owner?.displayName ?? '';
           historyRecord = {
             target,
@@ -301,7 +307,14 @@ export function PlayerPage({
         }
       } catch (error) {
         if (cancelled) return;
-        setFailure(error instanceof Error ? error.message : String(error));
+        // What Twitch answered, as the macOS app maps it: a live channel's playlist gone (it ended
+        // since the channel was asked) is the offline panel; the rest names its cause, if any.
+        const reason = readFailure(error);
+        if (reason?.kind === 'offline') {
+          setPhase('offline');
+          return;
+        }
+        setFailure(reason);
         setPhase('failed');
       }
     })();
@@ -491,6 +504,7 @@ export function PlayerPage({
         ? levelLabel(shown, t)
         : t('auto');
   const shortcut = fullScreenShortcut[platform];
+  const failureLine = failure ? failureText(failure) : null;
   /** Ads are being skipped: the pre-roll wait or a hidden mid-roll. */
   const skipping = phase === 'preroll' || (phase === 'playing' && adHide !== null);
   // Once a clip played in this break, the next one takes its place without the preview in between.
@@ -511,6 +525,9 @@ export function PlayerPage({
           <video
             ref={video}
             className={`stage-video${phase === 'playing' && !reattaching ? ' is-visible' : ''}`}
+            // While ads are skipped the clip or the dimmed preview covers it: out of the Tab order and
+            // the accessibility tree, so its controls cannot start the hidden stream.
+            inert={skipping}
             controls
             controlsList="nodownload nofullscreen noremoteplayback"
             playsInline
@@ -571,7 +588,8 @@ export function PlayerPage({
               <EmptyState
                 icon={TriangleExclamationPoint}
                 title={t('failedTitle')}
-                text={failure ?? undefined}
+                // The cause Twitch answered, as the macOS app words it; none for a playback failure.
+                text={failureLine ? t(failureLine.key, failureLine.values ?? {}) : undefined}
                 action={{ label: t('retry'), onClick: () => setAttempt((value) => value + 1) }}
               />
             </div>
@@ -626,8 +644,9 @@ export function PlayerPage({
                   else controls.unpin();
                 }}
                 onToggle={(enabled) => {
-                  // Takes effect at once: the same Twitch session plays again, with or without the
-                  // filter – bar, popover and quality stay (as the macOS app's setAdBlock).
+                  // Takes effect at once: what is on screen plays again from its session, with or
+                  // without the filter – bar, popover and quality stay, and so does the channel the
+                  // ad-break switch shows, with the chat's note (as the macOS app's setAdBlock).
                   void window.lurk.settings.update({ blocker: { enabled } }).then(() => engine.current?.reload());
                 }}
               />

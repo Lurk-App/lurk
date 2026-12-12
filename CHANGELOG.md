@@ -21,6 +21,8 @@ All notable changes to Lurk are listed here. The format follows
   "Nur Audio" still plays the stream automatically for now.
 - The preferred quality also applies to the channel the ad-break switch shows (720p for
   "Automatisch" and "Nur Audio") and to the channel's clips during skipped ads, as in the macOS app.
+- When the ad filter fails and the stream plays on unfiltered, a warning says so for 7 s, as in the
+  macOS app.
 
 ### Changed
 
@@ -45,6 +47,14 @@ All notable changes to Lurk are listed here. The format follows
   used again until the quality or the shield changes, a channel of the ad-break switch that failed
   is not shown again in that break, and a break hidden after a failure whose stream can no longer
   be read, or stops growing, ends in the error screen instead of staying hidden.
+- The error screen says what Twitch answered, in the macOS app's words – content for subscribers
+  only or not in this region, an HTTP status, Twitch's own message, an unexpected answer – instead of
+  a technical English message; when the picture itself fails, it shows the title and "Erneut
+  versuchen" alone. A live channel whose stream ended between asking for the channel and opening its
+  playlist shows the offline panel instead of "HTTP 404", as in the macOS app.
+- Switching the ad blocker while the ad-break switch shows another channel keeps that channel and
+  plays it again, as in the macOS app, instead of going back to the chosen channel; the chat's note
+  stays.
 
 ### Fixed
 
@@ -59,6 +69,11 @@ All notable changes to Lurk are listed here. The format follows
   again, restarts are limited, and what is left follows the failure order above.
 - At a break with the ad filter on, a playlist with nothing but ads could stop the stream; Lurk now
   waits up to 12 s for content, as the macOS app does.
+- During a hidden ad break the stream could be started from the keyboard, the picture-in-picture
+  window or the system's media keys, and the ad played under the preview; it now stays paused, as in
+  the macOS app.
+- During the ad-break switch the ad blocker's log named the chosen channel for ads removed from the
+  other channel's stream; it now names the channel on screen, as the macOS app does.
 
 ## [0.1.0] - 2026-11-24
 
