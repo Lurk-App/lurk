@@ -104,9 +104,11 @@ export interface AppInfo {
 }
 
 /**
- * Menu and keyboard commands the main window acts on. 'escape' (Escape in fullscreen) and 'tab' (Tab):
- * the main process hears these keys also where the page does not – the video's own controls keep
- * their keys from it.
+ * Menu and keyboard commands the main window acts on. 'escape' (every Escape while the main window
+ * is in fullscreen) and 'tab' (every plain Tab in the main window: no Shift, Ctrl, Cmd or Alt) come
+ * from the main process, which hears these keys also where the page does not – the video's own
+ * controls keep their keys from it. Only the player acts on them, and only while the focus is in
+ * those controls; the other listeners ignore them.
  */
 export type AppCommand = 'toggle-sidebar' | 'go-back' | 'focus-search' | 'refresh' | 'escape' | 'tab';
 export const appCommands: readonly AppCommand[] = [

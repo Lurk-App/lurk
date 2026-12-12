@@ -79,15 +79,18 @@ export function createMainWindow(): BrowserWindow {
   window.on('enter-full-screen', () => window.webContents.send(Channel.fullScreenChanged, true));
   window.on('leave-full-screen', () => window.webContents.send(Channel.fullScreenChanged, false));
   // The player's keys from the video's own controls: Chromium keeps them from the page (measured,
-  // Electron 45). So Escape in fullscreen (it leaves fullscreen) and Tab (it keeps the player's bar
-  // open, so Tab out of those controls reaches it) are passed on; the page acts on them only where it
-  // could not hear them itself.
+  // Electron 45). So every Escape while this window is in fullscreen (it leaves fullscreen) and
+  // every plain Tab in this window – without Shift, Ctrl, Cmd or Alt – are passed on as they are
+  // pressed, wherever the focus is. The player acts on them only while the focus is in the video's
+  // own controls, where it cannot hear them itself; Tab keeps its bar open there, so the next Tab
+  // out of them reaches it. Shift+Tab is not passed on: it leads away from the bar, which comes
+  // after the video. The page's other command listeners ignore both.
   window.webContents.on('before-input-event', (_event, input) => {
     if (input.type !== 'keyDown') return;
     if (input.key === 'Escape' && window.isFullScreen()) {
       window.webContents.send(Channel.command, 'escape' satisfies AppCommand);
     }
-    if (input.key === 'Tab' && !input.control && !input.meta && !input.alt) {
+    if (input.key === 'Tab' && !input.shift && !input.control && !input.meta && !input.alt) {
       window.webContents.send(Channel.command, 'tab' satisfies AppCommand);
     }
   });

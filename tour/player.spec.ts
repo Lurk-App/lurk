@@ -529,6 +529,9 @@ test('the bar shows quality and hides after a while', async () => {
 /** Whether `locator`'s element has the page's focus (a video also while one of its own controls has it). */
 const hasFocus = (locator: ReturnType<Page['locator']>) =>
   locator.evaluate((element) => document.activeElement === element);
+/** Whether the page's focus is in the player's stage – the picture, its own controls or the bar. */
+const focusInStage = () =>
+  page.evaluate(() => document.querySelector('.stage')?.contains(document.activeElement) === true);
 /**
  * Tab as real input from the main process, as a person presses it: the main process passes it on
  * from the video's own controls, which keep their keys from the page. Playwright's keys do not pass it.
@@ -574,6 +577,9 @@ test("by keyboard: the picture has a name and a ring, Tab reaches the bar throug
   while (presses < 15 && !(await hasFocus(quality))) {
     await page.keyboard.press('Tab');
     presses += 1;
+    // Straight on to the bar: Tab that passed a hidden bar, left the stage and came round the
+    // window into it again would reach the bar all the same.
+    expect(await focusInStage(), `the focus in the stage after Tab ${presses}`).toBe(true);
   }
   test
     .info()
@@ -617,6 +623,10 @@ test("by keyboard: the picture has a name and a ring, Tab reaches the bar throug
   while (tabs < 15 && !(await hasFocus(quality))) {
     await realTab();
     tabs += 1;
+    // Every Tab stays in the stage: one that left it and came round the window into it again – as a
+    // key the page hears, which keeps the bar open by itself – would pass without the main
+    // process's Tab.
+    expect(await focusInStage(), `the focus in the stage after real Tab ${tabs}`).toBe(true);
   }
   test
     .info()

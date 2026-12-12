@@ -48,6 +48,7 @@ import { SubscribeButton } from '../components/SubscribeButton';
 import type { Route } from '../shell/router';
 import { ChatPanel } from '../chat/ChatPanel';
 import { useSettings } from '../useSettings';
+import { barPin, isKeyboardFocus, type PinChange } from './barPin';
 import { PlayerEngine, type QualityLevel } from './engine';
 import { movesPictureFocus, pictureHolder, type PictureFocus } from './pictureFocus';
 import { useRaids, type PendingRaid } from './useRaids';
@@ -463,10 +464,12 @@ export function PlayerPage({
     };
   }, [fullScreen]);
 
-  // Tab in the video's own controls never reaches the page either: the main process passes it on. It
-  // keeps the bar open – at once, not at React's next render –, so a later Tab out of them reaches it.
-  // (The page gets it after Chromium may already have moved the focus: from the controls' last one,
-  // with the bar hidden, that first Tab can still pass the bar.)
+  // Tab in the video's own controls never reaches the page either: the main process passes every
+  // plain Tab of the window on (not Shift+Tab, which leads away from the bar), and only one while
+  // the focus is in those controls counts here. It keeps the bar open – at once, not at React's
+  // next render –, so a later Tab out of them reaches it. (The page gets it after Chromium may
+  // already have moved the focus: from the controls' last one, with the bar hidden, that first Tab
+  // can still pass the bar.)
   const { pin: pinBar, reveal: revealBar } = controls;
   useEffect(
     () =>
@@ -641,12 +644,13 @@ export function PlayerPage({
           // the next Tab reaches it also from the video's own controls, where no key reaches the page.
           onKeyDown={(event) => {
             controls.reveal();
-            if (event.key === 'Tab') controls.pin();
+            controls.follow(barPin({ kind: 'key', key: event.key }));
           }}
           // A mouse press in the picture lets it hide again, as for the mouse (not in the shield's
           // popover, which keeps it open).
           onPointerDown={(event) => {
-            if (!blockerOpen && event.currentTarget.contains(event.target as Node)) controls.unpin();
+            const inStage = event.currentTarget.contains(event.target as Node);
+            controls.follow(barPin({ kind: 'pointerDown', inStage, blockerOpen }));
           }}
           onFocus={(event) => {
             // Focus entering the stage shows the bar – not when the picture changed under it.
@@ -655,12 +659,14 @@ export function PlayerPage({
             // while they have it: their keys never reach the page (measured), so this is what lets Tab
             // reach the bar from them. Mouse focus lets it hide again – also a click in the video's own
             // controls, of which the page sees only the focus.
-            if (keyboardFocus(event.target, keyTurn.current)) controls.pin();
-            else if (!blockerOpen && event.currentTarget.contains(event.target)) controls.unpin();
+            const keyboard = keyboardFocus(event.target, keyTurn.current);
+            const inStage = event.currentTarget.contains(event.target);
+            controls.follow(barPin({ kind: 'focus', keyboard, inStage, blockerOpen }));
           }}
           onBlur={(event) => {
             // Focus moving into the shield's popover keeps the bar open.
-            if (!blockerOpen && !event.currentTarget.contains(event.relatedTarget)) controls.unpin();
+            const toStage = event.currentTarget.contains(event.relatedTarget);
+            controls.follow(barPin({ kind: 'blur', toStage, blockerOpen }));
           }}
           aria-label={t('player')}
           role="region"
@@ -782,9 +788,9 @@ export function PlayerPage({
                 stream={blocked}
                 onOpenChange={(open) => {
                   setBlockerOpen(open);
-                  if (open) controls.pin();
                   // Closed with Escape, the focus is back on the shield: keyboard focus keeps it open.
-                  else if (!keyboardFocusIn(stage.current)) controls.unpin();
+                  const keyboardFocusInStage = keyboardFocusIn(stage.current);
+                  controls.follow(barPin({ kind: 'blocker', open, keyboardFocusInStage }));
                 }}
                 onToggle={(enabled) => {
                   // Takes effect at once: what is on screen plays again from its session, with or
@@ -914,7 +920,11 @@ function inOwnControls(element: Element | null): boolean {
  * own controls took the focus during a key (the video itself does not match then, measured).
  */
 function keyboardFocus(target: Element, keyTurn: boolean): boolean {
-  return target.matches(':focus-visible') || (keyTurn && inOwnControls(target));
+  return isKeyboardFocus({
+    focusVisible: target.matches(':focus-visible'),
+    ownControls: inOwnControls(target),
+    keyTurn,
+  });
 }
 
 /** The page's focus is in `container` and matches :focus-visible (keyboard focus). */
@@ -955,14 +965,20 @@ function useBarVisibility() {
     return () => window.clearTimeout(timer.current);
   }, [schedule]);
 
+  const unpin = () => {
+    pinned.current = false;
+    schedule(hideAfterMs);
+  };
+
   return {
     visible,
     reveal,
     leave: () => schedule(hideAfterLeaveMs),
     pin,
-    unpin: () => {
-      pinned.current = false;
-      schedule(hideAfterMs);
+    /** What barPin decided for an input in the stage. */
+    follow: (change: PinChange) => {
+      if (change === 'pin') pin();
+      else if (change === 'unpin') unpin();
     },
     async withMenu<T>(show: () => Promise<T>): Promise<T> {
       // A menu opened from the keyboard: focus stays on its button, so the earlier pin stays too.

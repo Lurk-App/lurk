@@ -1,8 +1,8 @@
 // Live channels for the tour, chosen before the steps, the ways a person asks Twitch again, and the
-// player bar's quality menu. Twitch's answers differ by region and moment (on GitHub's machines the search sometimes lists a big
-// live channel as offline, and a channel, a list or a video now and then answers "service error" or
-// times out); the steps are about Lurk, not about Twitch. Each helper still fails when Lurk itself
-// shows nothing, the wrong thing, or no way to ask again.
+// player bar's quality menu. Twitch's answers differ by region and moment (on GitHub's machines the
+// search sometimes lists a big live channel as offline, and a channel, a list or a video now and
+// then answers "service error" or times out); the steps are about Lurk, not about Twitch. Each
+// helper still fails when Lurk itself shows nothing, the wrong thing, or no way to ask again.
 
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import deBrowse from '../locales/de/browse.json' with { type: 'json' };

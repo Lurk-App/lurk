@@ -601,15 +601,27 @@ const switchedSince = async (mark: number) =>
     (entry) => entry.detail.kind === 'switch' && entry.id > mark,
   );
 
-/** Until the second source is read and has no ad of Twitch's, so the stream goes on from it at the break. */
+/**
+ * Until the second source is read and has no ad of Twitch's, so the stream goes on from it at the
+ * break. Lurk reads it within 30 s; Twitch's own ads on it are waited out as in twitchAdsOver – a
+ * second session opened anew can start with a pre-roll of several ads (two, over 30 s, read by Lurk
+ * every second meanwhile; 2026-12-12).
+ */
 async function secondSourceReady(): Promise<void> {
+  await expect
+    .poll(async () => Date.now() - ((await ads()).readAt['popout'] ?? 0) < 5_000, {
+      timeout: 30_000,
+      message: 'the second source to be read',
+    })
+    .toBe(true);
+  test.setTimeout(test.info().timeout + 180_000);
   await expect
     .poll(
       async () => {
         const { readAt, twitchAd } = await ads();
         return Date.now() - (readAt['popout'] ?? 0) < 5_000 && twitchAd['popout'] === false;
       },
-      { timeout: 30_000, message: 'the second source to be read, without an ad' },
+      { timeout: 180_000, message: "the second source to be read, without Twitch's own ad" },
     )
     .toBe(true);
 }
@@ -1010,9 +1022,12 @@ test('a break hidden after a failure whose stream can no longer be read ends in 
   await planAd('all', 60);
   await goneWhileHidden();
   // From now on the first source's playlists get no answer: read on in the background, it can no
-  // longer be read. After 10 s the break ends in the error screen (unlike macOS, which stays hidden):
-  // a playback failure, so the title and "Erneut versuchen" alone (D9). Without the failure before,
-  // hls.js would only be started again and again, and the break stay hidden.
+  // longer be read. After 10 s the break ends in the error screen (unlike macOS, which stays
+  // hidden): a playback failure, so the title and "Erneut versuchen" alone (D9). Without the
+  // failure before, hls.js would still be loading the hidden stream: its requests would go
+  // unanswered too, it would ask them again, be started again twice in 30 s, and only its next
+  // failure would keep the break hidden after a failure – which this rule would then end in the
+  // error screen as well, only later, so the 10 s could not be checked here.
   const lostAt = await setFault('lost', 'embed');
   const failed = page.getByText(player.failedTitle);
   await expect(failed).toBeVisible({ timeout: 30_000 });

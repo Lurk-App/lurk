@@ -2,8 +2,9 @@
 // (one with watch time); the tour puts an ad break into the playing channel by rewriting Twitch's
 // playlists (installed through Playwright, everything else passed through – no hook in the app,
 // as in tour/adbreaks.spec.ts). It checks the switch with its banner and the return, the quality B
-// plays in, the shield's switch while B shows, "Zurück", "Bei B bleiben", the "…" menu's switch, the
-// chat's note while B shows, and the ranking in "Replay & Werbung". Needs network.
+// plays in, the shield's switch while B shows, "Nur Audio" chosen while B shows, "Zurück", "Bei B
+// bleiben", the "…" menu's switch, the chat's note while B shows, and the ranking in "Replay &
+// Werbung". Needs network.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -17,7 +18,7 @@ import enPlayer from '../locales/en/player.json' with { type: 'json' };
 import enSettings from '../locales/en/settings.json' with { type: 'json' };
 import type { BrowseStream } from '../src/shared/browse';
 import type { ChannelRef } from '../src/shared/models';
-import { askAgain, liveStreams, playFromSearch, playing, searchableLiveStreams } from './live';
+import { askAgain, chooseQuality, liveStreams, playFromSearch, playing, searchableLiveStreams } from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 let app: ElectronApplication;
@@ -56,6 +57,10 @@ interface TourAds {
   twitchAdAt: Record<string, number>;
   /** Channel → the video variants of its newest session (audio only has no height). */
   variants: Record<string, { height: number; bandwidth: number }[]>;
+  /** Each session's audio-only playlist (usher's audio_only variant, without query) → channel. */
+  audioOf: Record<string, string>;
+  /** Channel → how often Lurk asked for one of its sessions' audio-only playlists. */
+  audioReads: Record<string, number>;
 }
 
 test.describe.configure({ mode: 'serial', timeout: 240_000 });
@@ -230,6 +235,8 @@ test.beforeAll(async () => {
       ended: {},
       twitchAdAt: {},
       variants: {},
+      audioOf: {},
+      audioReads: {},
     };
     (globalThis as unknown as { tourAds: TourAds }).tourAds = state;
     const plain = (url: string) => url.split('?')[0]!;
@@ -238,6 +245,8 @@ test.beforeAll(async () => {
       // Lurk asks for the channel's session, whether or not Twitch answers.
       const owner = state.channelOf[plain(request.url)];
       if (owner) state.askedAt[owner] = Date.now();
+      const audioOwner = state.audioOf[plain(request.url)];
+      if (audioOwner) state.audioReads[audioOwner] = (state.audioReads[audioOwner] ?? 0) + 1;
       const response = await net.fetch(request, { bypassCustomProtocolHandlers: true });
       if (!url.pathname.endsWith('.m3u8') || !response.ok) return response;
       const text = await response.text();
@@ -246,7 +255,11 @@ test.beforeAll(async () => {
       if (url.host === 'usher.ttvnw.net' && channel) {
         state.opened.push(channel);
         state.answeredAt[channel] = Date.now();
-        for (const line of text.split('\n')) if (line.startsWith('https://')) state.channelOf[plain(line)] = channel;
+        const rows = text.split('\n');
+        for (const line of rows) if (line.startsWith('https://')) state.channelOf[plain(line)] = channel;
+        // Twitch's audio-only variant: the address on the line after its stream info.
+        const audio = rows.findIndex((line) => line.startsWith('#EXT-X-STREAM-INF:') && line.includes('"audio_only"'));
+        if (audio >= 0 && rows[audio + 1]?.startsWith('https://')) state.audioOf[plain(rows[audio + 1]!)] = channel;
         state.variants[channel] = text
           .split('\n')
           .filter((line) => line.startsWith('#EXT-X-STREAM-INF:'))
@@ -336,6 +349,14 @@ test.afterAll(async () => {
 const video = () => page.locator('video.stage-video:not(.stage-clip)');
 const currentTime = () => video().evaluate((element: HTMLVideoElement) => element.currentTime);
 const videoHeight = () => video().evaluate((element: HTMLVideoElement) => element.videoHeight);
+/** The stream's video: what it plays, its picture's height, its time, its frames since attached. */
+const media = () =>
+  video().evaluate((element: HTMLVideoElement) => ({
+    source: element.currentSrc,
+    height: element.videoHeight,
+    time: element.currentTime,
+    frames: element.getVideoPlaybackQuality().totalVideoFrames,
+  }));
 
 /**
  * The picture's height of the variant `login`'s background session plays under "Automatisch", as the
@@ -512,6 +533,56 @@ test('the shield while B shows plays B again and keeps it, with the chat note', 
   await expect(chatNote()).toHaveCount(0);
   const back = await currentTime();
   await expect.poll(currentTime, { timeout: 30_000 }).toBeGreaterThan(back + 1);
+  await adOver();
+});
+
+test('"Nur Audio" chosen while B shows: B plays on with its picture, and A returns with sound alone', async () => {
+  await favouriteClear();
+  await planAd(primary.login, 40);
+  await expect(banners()).toContainText(detourPrefix(), { timeout: 45_000 });
+  const banner = ((await banners().locator('.banner-title').first().textContent()) ?? '').trim();
+  const quality = page.getByTitle(player.quality);
+  await page.getByRole('region', { name: player.player }).hover();
+  // A's level chosen in the bar earlier in this tour, chosen again at the end for the later steps.
+  const shown = ((await quality.textContent()) ?? '').trim();
+  const chosen = shown.startsWith(player.auto) ? player.auto : shown;
+  const before = await media();
+  const reads = (await ads()).audioReads[primary.login] ?? 0;
+  await chooseQuality(app, page, player.audioOnly);
+  // The bar says so at once; B stays on screen, as it was attached, with its picture moving (a
+  // choice during the switch applies when the stream returns, unlike macOS – DESIGN.md).
+  await page.getByRole('region', { name: player.player }).hover();
+  await expect(quality).toHaveText(player.audioOnly);
+  await expect(banners().locator('.banner-title').first()).toHaveText(banner);
+  await expect.poll(async () => (await media()).frames, { timeout: 10_000 }).toBeGreaterThan(before.frames);
+  const during = await media();
+  expect(during.source, `${banner}: B, not attached anew`).toBe(before.source);
+  expect(during.height, `${banner}: B's picture`).toBeGreaterThan(0);
+  expect(during.time).toBeGreaterThan(before.time);
+  expect(
+    (await ads()).audioReads[primary.login] ?? 0,
+    `${primary.displayName}'s audio-only playlist while B shows`,
+  ).toBe(reads);
+  // Back to A once its break is over: the first source's audio-only playlist, read again and again,
+  // the time moving, and no picture – not a single frame since it was attached.
+  await expect(banners()).not.toContainText(detourPrefix(), { timeout: 120_000 });
+  await expect
+    .poll(async () => (await ads()).audioReads[primary.login] ?? 0, {
+      timeout: 20_000,
+      message: `reads of ${primary.displayName}'s audio-only playlist`,
+    })
+    .toBeGreaterThan(reads + 1);
+  const start = await media();
+  await expect.poll(async () => (await media()).time, { timeout: 20_000 }).toBeGreaterThan(start.time + 2);
+  const now = await media();
+  expect(now.source, 'A attached anew').not.toBe(before.source);
+  expect({ height: now.height, frames: now.frames }).toEqual({ height: 0, frames: 0 });
+  await page.getByRole('region', { name: player.player }).hover();
+  await expect(quality).toHaveText(player.audioOnly);
+  // The picture again, in the level chosen before.
+  await chooseQuality(app, page, chosen);
+  await expect(quality).toContainText(chosen);
+  await expect.poll(videoHeight, { timeout: 30_000 }).toBeGreaterThan(0);
   await adOver();
 });
 

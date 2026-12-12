@@ -507,7 +507,8 @@ export class PlayerEngine {
   /**
    * "Nur Audio" was chosen in the bar while the second source played the picture: the stream goes
    * back to its first source as soon as that source's live edge is clear (returnForAudio). Ends once
-   * the first source plays again.
+   * the first source plays again, or when the ad-break switch shows another channel meanwhile – it
+   * returns to the first source then (show).
    */
   private audioReturn = false;
   /**
@@ -732,7 +733,16 @@ export class PlayerEngine {
     if (!candidate) return;
     if (this.hiding) this.resume(false);
     if (!this.showing) {
-      // The playing source is read on, to know when to return; the second source waits.
+      // "Nur Audio" was chosen while the second source played, which waited for the first source's
+      // break to end (returnForAudio): the switch returns to the first source, with sound alone, as
+      // when it is chosen while the switch shows (returnToFirstSourceLater) – not to the second
+      // source's picture and then once more to the first.
+      if (this.audioReturn && this.sessions.primary) {
+        this.audioReturn = false;
+        this.source = 'primary';
+      }
+      // The source the stream returns to (the one that plays, but for that) is read on, to know
+      // when to return; the other waits.
       const playing = this.sessions[this.source];
       const variant = playing ? this.watchedVariant(playing) : null;
       this.primaryWatcher = variant ? new PlaylistWatcher(variant.url).start() : null;

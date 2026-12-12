@@ -3,6 +3,7 @@ import { formatDuration, formatRelative, formatUptime } from '@shared/format';
 import { applyPatch, defaultSettings, normalizeSettings } from '@shared/settings';
 import { asksLowLatency, isPlaylistHost, usherUrl } from '@shared/usher';
 import { navigate, initialNavigation, type NavigationState } from '../src/renderer/src/shell/router';
+import { barPin, isKeyboardFocus } from '../src/renderer/src/player/barPin';
 import { movesPictureFocus, pictureHolder } from '../src/renderer/src/player/pictureFocus';
 
 const token = { value: '{"a":1}', signature: 'abc' };
@@ -174,5 +175,60 @@ describe('keyboard focus in the picture', () => {
     // The bar, a banner, the chat, the sidebar: the focus stays where the person put it.
     expect(movesPictureFocus('elsewhere', 'stage')).toBe(false);
     expect(movesPictureFocus('elsewhere', 'stream')).toBe(false);
+  });
+});
+
+describe("the player bar's pin", () => {
+  it("counts focus in the video's own controls as the keyboard's only while a key is handled", () => {
+    expect(isKeyboardFocus({ focusVisible: true, ownControls: false, keyTurn: false })).toBe(true);
+    // Tab into the video's own controls: the video does not match :focus-visible then.
+    expect(isKeyboardFocus({ focusVisible: false, ownControls: true, keyTurn: true })).toBe(true);
+    // A mouse click into them after an earlier key: the page sees only the focus (step 8's check).
+    expect(isKeyboardFocus({ focusVisible: false, ownControls: true, keyTurn: false })).toBe(false);
+    // A mouse click on the video or a button during a key turn is still no keyboard focus.
+    expect(isKeyboardFocus({ focusVisible: false, ownControls: false, keyTurn: true })).toBe(false);
+  });
+
+  it('pins for keyboard focus anywhere and for Tab, not for other keys', () => {
+    for (const inStage of [true, false]) {
+      for (const blockerOpen of [true, false]) {
+        expect(barPin({ kind: 'focus', keyboard: true, inStage, blockerOpen })).toBe('pin');
+      }
+    }
+    expect(barPin({ kind: 'key', key: 'Tab' })).toBe('pin');
+    expect(barPin({ kind: 'key', key: ' ' })).toBe('keep');
+    expect(barPin({ kind: 'key', key: 'ArrowLeft' })).toBe('keep');
+  });
+
+  it('lets the bar hide again after a mouse press or mouse focus in the stage, also after a keyboard pin', () => {
+    // Step 8's check: after a keyboard pin, a click in the picture left the bar on screen.
+    expect(barPin({ kind: 'pointerDown', inStage: true, blockerOpen: false })).toBe('unpin');
+    expect(barPin({ kind: 'focus', keyboard: false, inStage: true, blockerOpen: false })).toBe('unpin');
+    // A mouse click into the video's own controls after an earlier key: mouse focus as well.
+    const keyboard = isKeyboardFocus({ focusVisible: false, ownControls: true, keyTurn: false });
+    expect(barPin({ kind: 'focus', keyboard, inStage: true, blockerOpen: false })).toBe('unpin');
+  });
+
+  it("keeps the pin for the mouse while the shield's popover is open, and inside it", () => {
+    expect(barPin({ kind: 'pointerDown', inStage: true, blockerOpen: true })).toBe('keep');
+    expect(barPin({ kind: 'focus', keyboard: false, inStage: true, blockerOpen: true })).toBe('keep');
+    // The popover is a portal: its events pass through the stage, its elements lie outside it.
+    expect(barPin({ kind: 'pointerDown', inStage: false, blockerOpen: false })).toBe('keep');
+    expect(barPin({ kind: 'focus', keyboard: false, inStage: false, blockerOpen: false })).toBe('keep');
+  });
+
+  it('unpins when the focus leaves the stage, not for another element in it or for the popover', () => {
+    expect(barPin({ kind: 'blur', toStage: false, blockerOpen: false })).toBe('unpin');
+    expect(barPin({ kind: 'blur', toStage: true, blockerOpen: false })).toBe('keep');
+    expect(barPin({ kind: 'blur', toStage: false, blockerOpen: true })).toBe('keep');
+  });
+
+  it("pins while the shield's popover is open, and keeps the pin when it closes onto keyboard focus", () => {
+    expect(barPin({ kind: 'blocker', open: true, keyboardFocusInStage: false })).toBe('pin');
+    // Closed with Escape, the keyboard focus is back on the shield (step 8's check: it hid 2.5 s
+    // later).
+    expect(barPin({ kind: 'blocker', open: false, keyboardFocusInStage: true })).toBe('keep');
+    // Closed by a click elsewhere: the bar hides on its timer.
+    expect(barPin({ kind: 'blocker', open: false, keyboardFocusInStage: false })).toBe('unpin');
   });
 });

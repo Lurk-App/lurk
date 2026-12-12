@@ -53,12 +53,13 @@ All notable changes to Lurk are listed here. The format follows
   that has begun, goes back from the second source to the first, plays on without the ad filter
   (for that channel, also after "Erneut versuchen" and the shield's switch), comes back from the
   ad-break switch's channel, and only then shows the error. A stream whose playlist stops growing
-  for 30 s counts as failed; the macOS app gives up after about 9 s, but Lurk keeps playing from
-  what it has loaded meanwhile, so a short hiccup at Twitch does not stop the stream or blame the ad
-  filter. Unlike macOS, a second source that failed is not used again until the quality or the
-  shield changes, a channel of the ad-break switch that failed is not shown again in that break,
-  and a break hidden after a failure whose stream can no longer be read, or stops growing, ends in
-  the error screen instead of staying hidden.
+  for 30 s counts as failed; the macOS app gives up after about 9 s, but Lurk waits longer, so that
+  a short hiccup at Twitch is not taken for a failure, which while the ad filter is on would blame
+  the filter (the picture still stops once what was loaded has played, until Twitch sends more).
+  Unlike macOS, a second source that failed is not used again until the quality or the shield
+  changes, a channel of the ad-break switch that failed is not shown again in that break, and a
+  break hidden after a failure whose stream can no longer be read, or stops growing, ends in the
+  error screen instead of staying hidden.
 - The error screen says what Twitch answered, in the macOS app's words – content for subscribers
   only or not in this region, an HTTP status, Twitch's own message, an unexpected answer – or, when
   Twitch did not answer, to check the internet connection, as the lists say, instead of a technical

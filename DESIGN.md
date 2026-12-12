@@ -160,10 +160,10 @@ Built (stage 1, part 2):
   - By keyboard (part 9a): the video's keys are Chromium's own, where macOS has AVKit's; Lurk adds
     no single-key shortcuts, as the macOS app adds none. On the focused video Space plays and
     pauses, ←/→ seek, ↑/↓ change the volume (measured on macOS); while one of its own controls has
-    the focus, Chromium keeps the keys – and the mouse's clicks – from the page. A live channel's
-    video is named „Stream von <Kanal>“ for screen readers – the channel in the picture, during the
-    ad-break switch the other one; a past broadcast's is "Video", as the page calls it elsewhere.
-    AVPlayerView gets a name from the system.
+    the focus, Chromium keeps the keys – and the mouse's clicks – from the page (measured on
+    macOS). A live channel's video is named „Stream von <Kanal>“ for screen readers – the channel in
+    the picture, during the ad-break switch the other one; a past broadcast's is "Video", as the
+    page calls it elsewhere. AVPlayerView gets a name from the system.
     Keyboard focus on the picture draws the focus ring inside its edge, as the stage clips anything
     outside. Keyboard focus in the picture follows it: when a hidden break begins, to the clip while
     one plays, else to the stage (its ring drawn over the preview); to the next clip when one ends;
@@ -187,14 +187,15 @@ Built (stage 1, part 2):
     never while keyboard focus is in the stage: keyboard focus keeps the bar open – on the bar, a
     banner, the video or its own controls, which stay as long as they have it, too –, and so does
     Tab pressed in the stage. In the video's own controls, whose keys never reach the page, the main
-    process passes Tab on; so Tab reaches the bar from them, also after a mouse click into them.
-    When Chromium hides those controls while the video plays (3 s after the mouse stops), it takes
-    their focus to the page's body; the next Tab goes on from the video, and the bar shows for it.
-    A mouse click in the stage lets the bar hide again – not one in the video's own controls while
-    they already have the focus, of which the page sees nothing. The one Tab the bar can still miss:
-    the first after a mouse click on the controls' last one, once the bar has hidden – the page hears
-    it only while Chromium may already be moving the focus on. Unlike macOS, where the bar shows on
-    hover only and only Full Keyboard Access reaches it while it shows.
+    process passes Tab on (Tab alone: Shift+Tab leads away from the bar, which comes after the
+    video); so Tab reaches the bar from them, also after a mouse click into them. When Chromium
+    hides those controls while the video plays (3 s after the mouse stops), it takes their focus to
+    the page's body (measured on macOS); the next Tab goes on from the video, and the bar shows for
+    it. A mouse click in the stage lets the bar hide again – not one in the video's own controls
+    while they already have the focus, of which the page sees nothing. The one Tab the bar can still
+    miss: the first after a mouse click on the controls' last one, once the bar has hidden – the
+    page hears it only while Chromium may already be moving the focus on. Unlike macOS, where the
+    bar shows on hover only and only Full Keyboard Access reaches it while it shows.
   - "Nur Audio" (part 9a; from the bar, or from the start as the preferred quality) plays the
     stream's audio-only playlist – hls.js leaves it out of a master's levels, so Lurk hands it the
     playlist itself – and the bar says "Nur Audio". The stage stays black under the bar and the
@@ -208,8 +209,11 @@ Built (stage 1, part 2):
     the first source is still in the break the second source was avoiding, the picture plays on
     until that break is over, and then the sound alone – macOS goes back at once and opens the
     second source anew, so that break shows for a moment until it is hidden. Chosen while the
-    ad-break switch shows another channel, the stream returns to its first source, with sound alone.
-    A stream without an audio-only variant plays automatically, as on macOS.
+    ad-break switch shows another channel, the stream returns to its first source, with sound alone;
+    so it does when the switch begins while the picture still waits for that break to end (the
+    second source reached a break of its own): the switch returns once the first source is clear,
+    straight to the sound alone, without the second source's picture in between. A stream without
+    an audio-only variant plays automatically, as on macOS.
   - Fullscreen is the cinema layout: no sidebar, no title-bar row, no info strip; the channel badge
     top left while the bar shows (also beside an offline channel; its ring for every live channel,
     as on macOS). During the ad-break switch it names the channel in the picture with that
@@ -233,10 +237,9 @@ Built (stage 1, part 2):
     on the `inert` stream, whose keys would still reach it.
   - The second source (part 7b): a second Twitch session of the channel, read in the height of the
     chosen quality, also after a choice in the bar (for "Automatisch" and "Nur Audio" the tallest,
-    as on macOS);
-    when it is ad-free while the first shows ads, the stream continues from it, with the toast
-    "Werbepause umgangen – derselbe Stream läuft aus einer zweiten Quelle weiter" (bottom centre,
-    74 px up).
+    as on macOS); when it is ad-free while the first shows ads, the stream continues from it, with
+    the toast "Werbepause umgangen – derselbe Stream läuft aus einer zweiten Quelle weiter" (bottom
+    centre, 74 px up).
   - When playback fails (part 9a, `shared/playbackFailure.ts`): a playlist or segment without an
     answer is asked again like one with a server error (hls.js would give up on it at once); a fatal
     network failure is started again twice in 30 s (after 1 s, then 3 s), a media failure recovered
