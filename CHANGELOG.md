@@ -72,8 +72,8 @@ All notable changes to Lurk are listed here. The format follows
 - Picture-in-picture, from the video's own controls, is the stream's alone: the channel's clip during
   a hidden ad break no longer offers it, and the window keeps the stream's paused picture meanwhile
   (the macOS app shows the clip there). The window stays open while Lurk changes what plays – the
-  ad blocker's switch, the quality, "Nur Audio", the ad-break switch, a hidden ad break, "Erneut
-  versuchen".
+  ad blocker's switch, the quality, "Nur Audio" (the window keeps the last picture while the sound
+  plays on), the ad-break switch, a hidden ad break, "Erneut versuchen".
 
 ### Fixed
 

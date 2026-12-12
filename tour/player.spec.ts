@@ -1,8 +1,8 @@
 // Tour, part "player": plays the most watched live Twitch stream, opened through the search like a
-// user would, then the next one with the Video settings changed, picture-in-picture, and an offline
-// channel from the search's results; watches Lurk's real raid connection (Twitch's Hermes) on the
-// way – tour/raids.spec.ts plays Hermes itself. Needs network (as the GitHub runners have).
-// Screenshots in tour/out/<platform>/.
+// user would, then the next one with the Video settings changed, an offline channel from the
+// search's results, and picture-in-picture last; watches Lurk's real raid connection (Twitch's
+// Hermes) on the way – tour/raids.spec.ts plays Hermes itself. Needs network (as the GitHub runners
+// have). Screenshots in tour/out/<platform>/.
 
 import {
   _electron as electron,
@@ -34,7 +34,6 @@ import {
   leavePictureInPicture,
   pictureInPicture,
   playFromSearch,
-  playing,
   searchableLiveStreams,
   shown,
 } from './live';
@@ -883,50 +882,6 @@ test('the stage stays dark in light mode', async () => {
   await page.evaluate(() => window.lurk.settings.update({ appearance: { mode: 'dark' } }));
 });
 
-test('picture-in-picture from the video: the shield keeps it, another channel and "Zurück" end it', async () => {
-  // Through the video's own controls (Chromium's button, as AVKit's on macOS); Lurk's bar has none.
-  const stage = page.getByRole('region', { name: player.player });
-  const source = () => video().evaluate((element: HTMLVideoElement) => element.currentSrc);
-  const time = () => video().evaluate((element: HTMLVideoElement) => element.currentTime);
-  try {
-    // "Zurück" from the channel page two steps ago opened the player anew: its picture first.
-    await playing(page, 2);
-    await enterPictureInPicture(page);
-    // The shield's switch attaches the stream anew to the same video, off and on: the window stays,
-    // without leaving it for a moment, and the stream plays on in it.
-    await stage.hover();
-    await page.getByRole('button', { name: player.blocker.name, exact: true }).click();
-    const popover = page.getByRole('dialog', { name: player.blocker.name });
-    const shield = popover.getByRole('switch', { name: player.blocker.name });
-    for (const detail of [player.blocker.offDetail, player.blocker.onDetail]) {
-      const before = await source();
-      await shield.click();
-      await expect(popover).toContainText(detail);
-      await expect.poll(source, { timeout: 30_000 }).not.toBe(before);
-      const start = await time();
-      await expect.poll(time, { timeout: 20_000 }).toBeGreaterThan(start + 1);
-      expect(await pictureInPicture(page), `picture-in-picture after "${detail}"`).toEqual({
-        stream: true,
-        open: true,
-        left: 0,
-      });
-    }
-    await page.keyboard.press('Escape');
-    await expect(popover).toBeHidden();
-    // Another channel takes the player's place: the window closes with the stream it showed.
-    const current = ((await page.locator('.chat-channel').textContent()) ?? '').trim().replace(/^#/, '');
-    await playFromSearch(page, current === second ? login : second);
-    await expect.poll(() => pictureInPicture(page)).toEqual({ stream: false, open: false, left: 1 });
-    // "Zurück" leaves the player: the window closes too.
-    await enterPictureInPicture(page);
-    await page.getByRole('button', { name: shell.back, exact: true }).click();
-    await expect(stage).toHaveCount(0);
-    await expect.poll(() => pictureInPicture(page)).toEqual({ stream: false, open: false, left: 1 });
-  } finally {
-    await leavePictureInPicture(page);
-  }
-});
-
 test('beside an offline channel the chat shows too, also in fullscreen', async () => {
   // Two terms; a search Twitch fails is asked again (shown). Within the file's 120 s per test (D19):
   // when Twitch fails again and again, the step fails and the tour is run again.
@@ -1000,4 +955,51 @@ test('beside an offline channel the chat shows too, also in fullscreen', async (
   expect(hermes).toHaveLength(hermesBefore);
   await expect.poll(() => openHermes().length).toBe(0);
   await page.getByRole('button', { name: shell.back, exact: true }).click();
+});
+
+test('picture-in-picture from the video: the shield keeps it, another channel and "Zurück" end it', async () => {
+  // Last in the file: where Chromium refuses picture-in-picture (Linux under xvfb and Windows run
+  // this on CI only), this step fails with Chromium's words and no other step is skipped for it.
+  // Through the video's own controls (Chromium's button, as AVKit's on macOS); Lurk's bar has none.
+  const stage = page.getByRole('region', { name: player.player });
+  const source = () => video().evaluate((element: HTMLVideoElement) => element.currentSrc);
+  const time = () => video().evaluate((element: HTMLVideoElement) => element.currentTime);
+  try {
+    await playFromSearch(page, login);
+    await enterPictureInPicture(page);
+    // The shield's switch attaches the stream anew to the same video, off and on: the window stays,
+    // without leaving it for a moment, and the stream plays on in it. Timed from the new attach's
+    // picture: it starts at 0 and jumps to the live edge before a frame plays.
+    await stage.hover();
+    await page.getByRole('button', { name: player.blocker.name, exact: true }).click();
+    const popover = page.getByRole('dialog', { name: player.blocker.name });
+    const shield = popover.getByRole('switch', { name: player.blocker.name });
+    for (const detail of [player.blocker.offDetail, player.blocker.onDetail]) {
+      const before = await source();
+      await shield.click();
+      await expect(popover).toContainText(detail);
+      await expect.poll(source, { timeout: 30_000 }).not.toBe(before);
+      await expect(video()).toHaveClass(/is-visible/, { timeout: 30_000 });
+      await expect.poll(time, { timeout: 10_000 }).toBeGreaterThan(0);
+      const start = await time();
+      await expect.poll(time, { timeout: 20_000 }).toBeGreaterThan(start + 1);
+      expect(await pictureInPicture(page), `picture-in-picture after "${detail}"`).toEqual({
+        stream: true,
+        open: true,
+        left: 0,
+      });
+    }
+    await page.keyboard.press('Escape');
+    await expect(popover).toBeHidden();
+    // Another channel takes the player's place: the window closes with the stream it showed.
+    await playFromSearch(page, second);
+    await expect.poll(() => pictureInPicture(page)).toEqual({ stream: false, open: false, left: 1 });
+    // "Zurück" leaves the player: the window closes too.
+    await enterPictureInPicture(page);
+    await page.getByRole('button', { name: shell.back, exact: true }).click();
+    await expect(stage).toHaveCount(0);
+    await expect.poll(() => pictureInPicture(page)).toEqual({ stream: false, open: false, left: 1 });
+  } finally {
+    await leavePictureInPicture(page);
+  }
 });

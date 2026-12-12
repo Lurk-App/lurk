@@ -533,6 +533,10 @@ test('a mid-roll is hidden once it is reached, a clip plays, then the stream goe
   // After the break the stream goes on at the live edge, the clip and the banner go.
   await expect(banners()).not.toContainText(player.midrollTitle, { timeout: 90_000 });
   await expect(page.locator('.stage-clip')).toHaveCount(0);
+  // Timed from the stream's picture: when the break ends with the second source taking over, that
+  // source is attached anew, starts at 0 and jumps to its live edge before a frame plays.
+  await expect(video()).toHaveClass(/is-visible/, { timeout: 30_000 });
+  await expect.poll(currentTime, { timeout: 10_000 }).toBeGreaterThan(0);
   const resumed = await currentTime();
   await expect.poll(currentTime, { timeout: 20_000 }).toBeGreaterThan(resumed + 1);
   // The stream plays on in its picture-in-picture window, which it never left.
