@@ -44,7 +44,7 @@ All notable changes to Lurk are listed here. The format follows
   for 30 s counts as failed, as in the macOS app. Unlike macOS, a second source that failed is not
   used again until the quality or the shield changes, a channel of the ad-break switch that failed
   is not shown again in that break, and a break hidden after a failure whose stream can no longer
-  be read ends in the error screen instead of staying hidden.
+  be read, or stops growing, ends in the error screen instead of staying hidden.
 
 ### Fixed
 

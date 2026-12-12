@@ -5,7 +5,8 @@
 // source with its toast (while the first session plays), hiding a mid-roll with a clip (kept when
 // the preferred quality changes), the dimmed preview without clips, and that the shield's switch
 // keeps the bar, the popover and the quality. Then it spoils the playlists' answers the same way
-// (none, the same answer over and over) and checks how Lurk gets over a failure. Needs network.
+// (none, the same answer over and over, nothing but ads) and checks how Lurk gets over a failure.
+// Needs network.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -45,17 +46,19 @@ interface TourAds {
 interface TourFault {
   /**
    * 'unanswered': each session's next request gets no answer; 'frozen': each playlist repeats its
-   * first answer since then, until switched off. (A 404 for each playlist once is no failure for
-   * hls.js: when every variant has failed, it asks the playing one again – and gets an answer.)
+   * first answer since then, until switched off; 'adsOnly': every segment of every answer carries an
+   * ad title, so a filter that starts afresh leaves nothing of the playlist. (A 404 for each playlist
+   * once is no failure for hls.js: when every variant has failed, it asks the playing one again –
+   * and gets an answer.)
    */
-  kind: 'none' | 'unanswered' | 'frozen';
-  sessions: 'all' | 'embed';
+  kind: 'none' | 'unanswered' | 'frozen' | 'adsOnly';
+  sessions: 'all' | 'embed' | 'popout';
   /** 'unanswered': the sessions whose next request still goes unanswered. */
   pending: string[];
   /** 'frozen': playlist (without query) → the answer it repeats. */
   frozen: Record<string, string>;
-  /** Every request of a playlist it applies to: when it was asked, and whether it was spoiled. */
-  asked: { url: string; at: number; spoiled: boolean }[];
+  /** Every request of a playlist it applies to: its session, when it was asked, and whether it was spoiled. */
+  asked: { url: string; type: string; at: number; spoiled: boolean }[];
 }
 
 test.describe.configure({ mode: 'serial', timeout: 180_000 });
@@ -80,7 +83,6 @@ async function afterPreviousBreak(): Promise<void> {
   if (wait > 0) await page.waitForTimeout(wait);
 }
 
-/** An ad at the live edge, for `seconds` from now. */
 /** Sets a failure from now on (or none); returns when, in the main process's clock. */
 async function setFault(kind: TourFault['kind'], sessions: TourFault['sessions'] = 'all'): Promise<number> {
   return app.evaluate(
@@ -93,6 +95,7 @@ async function setFault(kind: TourFault['kind'], sessions: TourFault['sessions']
   );
 }
 
+/** An ad at the live edge, for `seconds` from now. */
 async function planAd(sessions: TourAds['sessions'], seconds: number): Promise<void> {
   await app.evaluate(
     (_electron, { sessions: which, length, lead }) => {
@@ -143,7 +146,7 @@ test.beforeAll(async () => {
         type !== undefined && fault.kind !== 'none' && (fault.sessions === 'all' || fault.sessions === type);
       if (faulty && fault.kind === 'unanswered' && fault.pending.includes(type)) {
         fault.pending = fault.pending.filter((pending) => pending !== type);
-        fault.asked.push({ url: plain(request.url), at: asked, spoiled: true });
+        fault.asked.push({ url: plain(request.url), type, at: asked, spoiled: true });
         return Response.error();
       }
       const response = await net.fetch(request, { bypassCustomProtocolHandlers: true });
@@ -167,10 +170,17 @@ test.beforeAll(async () => {
       }
       if (faulty && fault.kind === 'frozen') {
         fault.frozen[plain(request.url)] ??= text;
-        fault.asked.push({ url: plain(request.url), at: asked, spoiled: true });
+        fault.asked.push({ url: plain(request.url), type, at: asked, spoiled: true });
         return new Response(fault.frozen[plain(request.url)], { status: 200, headers });
       }
-      if (faulty) fault.asked.push({ url: plain(request.url), at: asked, spoiled: false });
+      if (faulty && fault.kind === 'adsOnly') {
+        fault.asked.push({ url: plain(request.url), type, at: asked, spoiled: true });
+        const marked = text
+          .split('\n')
+          .map((line) => (line.startsWith('#EXTINF:') ? line.replace(/,.*$/, ',Amazon|tour') : line));
+        return new Response(marked.join('\n'), { status: 200, headers });
+      }
+      if (faulty) fault.asked.push({ url: plain(request.url), type, at: asked, spoiled: false });
       const now = Date.now();
       const planned = state.end > now && (state.sessions === 'all' || type === state.sessions);
       if (!planned) return new Response(text, { status: 200, headers });
@@ -445,6 +455,103 @@ test('a playlist request without an answer is asked again, and the stream plays 
   const now = await currentTime();
   await expect.poll(currentTime, { timeout: 20_000 }).toBeGreaterThan(now + 1);
   await expect(page.getByText(player.failedTitle)).toHaveCount(0);
+});
+
+test('when the second source fails, the stream goes back to the first, and the second stays closed', async () => {
+  test.setTimeout(420_000);
+  // The first session plays (the shield's switch starts it anew), and the second source opens anew.
+  await shieldOffAndOn();
+  await twitchAdsOver();
+  // The second source is read and has no ad of Twitch's, so the stream goes on from it at the break.
+  await expect
+    .poll(
+      async () => {
+        const { readAt, twitchAd } = await ads();
+        return Date.now() - (readAt['popout'] ?? 0) < 5_000 && twitchAd['popout'] === false;
+      },
+      { timeout: 30_000, message: 'the second source to be read, without an ad' },
+    )
+    .toBe(true);
+  const first = await videoSource();
+  await planAd('embed', 30);
+  await expect(page.getByRole('status').filter({ hasText: player.sourceSwitched })).toBeVisible({ timeout: 30_000 });
+  await expect.poll(videoSource).not.toBe(first);
+  const second = await videoSource();
+  // Once the break is over, the first source's edge is ad-free, so the ladder hides nothing.
+  await expect.poll(async () => (await ads()).end < Date.now(), { timeout: 60_000 }).toBe(true);
+  const sessions = (await ads()).ushers.filter((type) => type === 'popout').length;
+  // The second source's playlist stops growing: after 30 s a failure, and the stream plays from the
+  // first source again – silently, as on macOS.
+  await setFault('frozen', 'popout');
+  await expect.poll(videoSource, { timeout: 90_000 }).not.toBe(second);
+  const back = await app.evaluate(() => Date.now());
+  await setFault('none');
+  const restarted = await currentTime();
+  await expect.poll(currentTime, { timeout: 60_000 }).toBeGreaterThan(restarted + 1);
+  await expect(page.getByText(player.failedTitle)).toHaveCount(0);
+  // Unlike macOS, the second source stays closed (DESIGN.md): no new session, and the old one is no
+  // longer read (its reader would ask every 3 s).
+  await page.waitForTimeout(30_000);
+  const { ushers, readAt } = await ads();
+  expect(ushers.filter((type) => type === 'popout').length).toBe(sessions);
+  expect(readAt['popout'] ?? 0).toBeLessThan(back + 5_000);
+  await expect(page.getByText(player.failedTitle)).toHaveCount(0);
+});
+
+test('a filter that starts afresh at a break asks again every 1.5 s until there is content', async () => {
+  test.setTimeout(300_000);
+  await twitchAdsOver();
+  const totals = await blockerTotals();
+  await page.getByRole('region', { name: player.player }).hover();
+  await page.getByRole('button', { name: player.blocker.name, exact: true }).click();
+  const popover = page.getByRole('dialog', { name: player.blocker.name });
+  const toggle = popover.getByRole('switch', { name: player.blocker.name });
+  const filtered = await videoSource();
+  await toggle.click();
+  await expect(popover).toContainText(player.blocker.offDetail);
+  await expect.poll(videoSource, { timeout: 30_000 }).not.toBe(filtered);
+  // From now on every segment of both sessions is an ad: switched on again, the filter starts afresh
+  // and leaves nothing of the playlist (the second source has nothing to switch to either).
+  await setFault('adsOnly');
+  const unfiltered = await videoSource();
+  const on = await app.evaluate(() => Date.now());
+  await toggle.click();
+  await expect(popover).toContainText(player.blocker.onDetail);
+  await expect.poll(videoSource, { timeout: 30_000 }).not.toBe(unfiltered);
+  const waiting = await videoSource();
+  await page.keyboard.press('Escape');
+  // Content again in the first session, well before the 12 s are up; the second still has only ads,
+  // so the stream goes on from the first.
+  await page.waitForTimeout(8_000);
+  const { asked } = (await ads()).fault;
+  await setFault('adsOnly', 'popout');
+  // The playlist that plays was asked again and again, 1.5 s after each answer, before hls.js got it
+  // (hls.js itself would switch to another variant after an empty one: a run of one).
+  const requests = asked.filter((entry) => entry.type === 'embed' && entry.at >= on);
+  let run = 1;
+  let longest = 1;
+  for (let i = 1; i < requests.length; i++) {
+    const gap = requests[i]!.at - requests[i - 1]!.at;
+    run = requests[i]!.url === requests[i - 1]!.url && gap >= 1_400 && gap <= 4_000 ? run + 1 : 1;
+    longest = Math.max(longest, run);
+  }
+  // Each playlist by a letter of its own (their names are long tokens).
+  const names = [...new Set(requests.map((entry) => entry.url))];
+  test.info().annotations.push({
+    type: 'requests of the first session while only ads came',
+    description: requests
+      .map((entry) => `${entry.at - on} ms ${String.fromCharCode(65 + names.indexOf(entry.url))}`)
+      .join(', '),
+  });
+  expect(longest, 'the same playlist asked again about every 1.5 s').toBeGreaterThanOrEqual(4);
+  // The stream goes on with content, without a new start (nothing failed), and the filter prunes.
+  await expect.poll(currentTime, { timeout: 90_000 }).toBeGreaterThan(0);
+  const started = await currentTime();
+  await expect.poll(currentTime, { timeout: 30_000 }).toBeGreaterThan(started + 1);
+  await setFault('none');
+  expect(await videoSource()).toBe(waiting);
+  await expect(page.getByText(player.failedTitle)).toHaveCount(0);
+  expect((await blockerTotals()).adSegments).toBeGreaterThan(totals.adSegments);
 });
 
 test('a failure while the filter prunes plays the stream on unfiltered', async () => {

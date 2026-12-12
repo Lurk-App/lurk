@@ -204,10 +204,11 @@ Built (stage 1, part 2):
     break the filter removes never trips it, and not while paused, hidden, ended or after the
     window was throttled. Unlike macOS: the second source is dropped before a break is hidden after
     a failure, and opens again only with a new choice in the bar or the shield (the macOS app can
-    switch back to it and loop); a break hidden after a failure whose first source can no longer
-    be read for 10 s ends in the error screen (the macOS app stays hidden for ever); a channel of
-    the switch that failed is left out for the rest of that break (the macOS app may pick it
-    again), and while another channel shows, its failure never blames the second source.
+    switch back to it and loop); a break hidden after a failure ends in the error screen once its
+    first source, read on, can no longer be read for 10 s or gets no new segment for 30 s (the
+    stall rule by its reads alone, as hls.js has stopped; the macOS app stays hidden for ever); a
+    channel of the switch that failed is left out for the rest of that break (the macOS app may
+    pick it again), and while another channel shows, its failure never blames the second source.
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
     seit" (VODs: length, date, views); the avatar's ring follows the stream. While a stream plays,
     title, category, viewers and uptime are asked again every 60 s, as on macOS, without restarting

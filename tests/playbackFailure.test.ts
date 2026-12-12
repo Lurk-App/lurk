@@ -9,6 +9,7 @@ import {
   networkRestartDelaysMs,
   networkRestarts,
   playlistStallMs,
+  ReadGrowth,
   RecoveryBudget,
   retryUnanswered,
 } from '@shared/playbackFailure';
@@ -90,6 +91,37 @@ describe('recovery budgets', () => {
     // The macOS app's PlaylistGateway: 8 more reads, 1.5 s apart.
     expect(emptyPlaylistWaitMs / emptyPlaylistRetryMs).toBe(8);
     expect(playlistStallMs).toBe(30_000);
+  });
+});
+
+describe('a playlist read in the background that stops growing', () => {
+  it('stalls once its reads span more than 30 s without a new segment', () => {
+    const growth = new ReadGrowth();
+    expect(growth.stalled).toBe(false);
+    growth.note(100, false, 0);
+    growth.note(100, false, 15_000);
+    growth.note(100, false, 30_000);
+    expect(growth.stalled).toBe(false);
+    growth.note(100, false, 30_001);
+    expect(growth.stalled).toBe(true);
+    // A new segment, and it moves again.
+    growth.note(101, false, 33_000);
+    expect(growth.stalled).toBe(false);
+  });
+
+  it('never stalls while it grows, however seldom it is read (a throttled window)', () => {
+    const growth = new ReadGrowth();
+    growth.note(100, false, 0);
+    growth.note(130, false, 60_000);
+    growth.note(160, false, 120_000);
+    expect(growth.stalled).toBe(false);
+  });
+
+  it('never stalls once the playlist has ended', () => {
+    const growth = new ReadGrowth();
+    growth.note(100, true, 0);
+    growth.note(100, true, 60_000);
+    expect(growth.stalled).toBe(false);
   });
 });
 

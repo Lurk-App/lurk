@@ -67,6 +67,7 @@ import {
   networkRestartDelaysMs,
   networkRestarts,
   playlistStallMs,
+  ReadGrowth,
   RecoveryBudget,
   retryUnanswered,
 } from '@shared/playbackFailure';
@@ -338,6 +339,8 @@ class PlaylistWatcher implements WatchedPlaylist {
   readAt = 0;
   /** Since when every read failed (when the first of them was asked; ms since epoch); null after a success. */
   private failingSince: number | null = null;
+  /** Whether its reads still see new segments. */
+  private growth = new ReadGrowth();
   private timer: number | undefined;
   private stopped = false;
 
@@ -357,6 +360,11 @@ class PlaylistWatcher implements WatchedPlaylist {
     return this.failingSince !== null && now - this.failingSince > freshForMs;
   }
 
+  /** Its reads have seen no new segment for 30 s (the stall watchdog's rule, by the reads alone). */
+  isStalled(): boolean {
+    return this.growth.stalled;
+  }
+
   stop(): void {
     this.stopped = true;
     window.clearTimeout(this.timer);
@@ -368,9 +376,11 @@ class PlaylistWatcher implements WatchedPlaylist {
     try {
       const answer = await playlistText(this.url);
       if (answer.status < 300 && !this.stopped) {
-        this.playlist = parseMedia(answer.text, this.url);
+        const playlist = parseMedia(answer.text, this.url);
+        this.playlist = playlist;
         this.readAt = Date.now();
         this.failingSince = null;
+        this.growth.note(playlist.mediaSequence + playlist.segments.length, playlist.ended, this.readAt);
       } else {
         this.failingSince ??= asked;
       }
@@ -535,7 +545,8 @@ export class PlayerEngine {
       }
     }
     if (this.destroyed) return;
-    this.attach(masterUrl);
+    // The first picture takes the same path as every rebuild (nothing is reattached yet).
+    this.playSession('primary', { first: true });
     this.watchAds();
     if (this.isLivePlayer) this.stallTimer = window.setInterval(() => this.checkStall(), stallTickMs);
   }
@@ -784,11 +795,17 @@ export class PlayerEngine {
   private evaluateAds(): void {
     if (this.stopped || !this.hls || !this.watchesBreaks) return;
     const now = Date.now();
-    // A break hidden after a failure whose stream can no longer be read ends in the error screen,
-    // rather than staying hidden for ever (unlike macOS; see DESIGN.md).
-    if (this.hiding?.afterFailure && (!this.failureWatcher || this.failureWatcher.isUnreadable(now))) {
-      this.fail();
-      return;
+    // A break hidden after a failure ends in the error screen, rather than staying hidden for ever
+    // (unlike macOS; see DESIGN.md), once its stream can no longer be read – or its playlist, read
+    // on, gets no new segment for 30 s (the stall watchdog's rule, which is off while hiding).
+    if (this.hiding?.afterFailure) {
+      const reader = this.failureWatcher;
+      const stalled = reader?.isStalled() === true;
+      if (!reader || stalled || reader.isUnreadable(now)) {
+        if (stalled) this.failure = 'playlistStalled';
+        this.fail();
+        return;
+      }
     }
     const playbackDate = this.hls.playingDate?.getTime() ?? null;
     if (this.evaluateSwitch(now, playbackDate) || !this.watchesAds) return;
@@ -909,22 +926,23 @@ export class PlayerEngine {
 
   /**
    * Plays a session from its cached master: the stream's first or second source, or (`detour`) the
-   * channel the switch shows, in its variant. Every rebuild comes through here – a switch, a return,
-   * the shield, the ladder –, so the master always belongs to what plays: fetching it again would
-   * open a new Twitch session, with its own pre-roll.
+   * channel the switch shows, in its variant. The first picture (`first`: start, no reattach to
+   * report) and every rebuild come through here – a switch, a return, the shield, the ladder –, so
+   * the master always belongs to what plays: fetching it again would open a new Twitch session, with
+   * its own pre-roll.
    */
-  private playSession(which: PlaybackSource | 'detour'): void {
+  private playSession(which: PlaybackSource | 'detour', options: { first?: boolean } = {}): void {
     const session = which === 'detour' ? this.showing?.session : this.sessions[which];
     if (!session || this.stopped) return;
     if (which !== 'detour') this.source = which;
     this.master = { url: session.url, text: session.text };
-    this.rebuild(session.url);
+    this.rebuild(session.url, options.first !== true);
     // The other source is read on, except while another channel shows (it waits then).
     if (which !== 'detour') this.watchOther();
   }
 
   /** A new hls.js on the same element: the playlist reads start afresh. */
-  private rebuild(url: string): void {
+  private rebuild(url: string, reattach: boolean): void {
     window.clearTimeout(this.recoveryTimer);
     this.hls?.destroy();
     this.hls = null;
@@ -932,7 +950,7 @@ export class PlayerEngine {
     this.growth = null;
     this.emptySince = null;
     this.pruners.clear();
-    this.callbacks.onReattach?.();
+    if (reattach) this.callbacks.onReattach?.();
     this.attach(url);
   }
 

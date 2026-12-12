@@ -106,6 +106,33 @@ export const emptyPlaylistWaitMs = 12_000;
 export const playlistStallMs = 30_000;
 
 /**
+ * Whether a playlist read in the background has stopped growing: its reads span more than
+ * playlistStallMs without a new segment. Judged by the reads alone, so a reader the system throttles
+ * (it reads seldom, but sees the growth when it does) never counts as stalled, and an ended playlist
+ * never does either.
+ */
+export class ReadGrowth {
+  private end: number | null = null;
+  private grewAt = 0;
+  private readAt = 0;
+  private ended = false;
+
+  /** A successful read at `at` (ms): the number after its last segment (media sequence plus count), its end tag. */
+  note(end: number, ended: boolean, at: number): void {
+    if (end !== this.end) {
+      this.end = end;
+      this.grewAt = at;
+    }
+    this.readAt = at;
+    this.ended = ended;
+  }
+
+  get stalled(): boolean {
+    return this.end !== null && !this.ended && this.readAt - this.grewAt > playlistStallMs;
+  }
+}
+
+/**
  * hls.js's `shouldRetry` for playlists and segments: what hls.js decides (`retry`), and also a
  * request without any answer (code 0: main's 10 s abort, a dropped connection, a refused segment
  * request), which hls.js retries only while the browser reports being offline.
