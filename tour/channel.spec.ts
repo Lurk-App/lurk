@@ -169,6 +169,8 @@ test('a video resumes where it was left, and its tile shows how far', async () =
   await tile.click();
   await expect(page.locator('.player-page')).toBeVisible();
   await playing(page, 1);
+  // Never a chat beside a video (as the macOS app).
+  await expect(page.locator('.chat-panel')).toHaveCount(0);
   await video().evaluate((element: HTMLVideoElement) => {
     element.currentTime = 300;
   });

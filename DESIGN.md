@@ -105,8 +105,9 @@ Built (stage 1, part 2):
     then leaves. ⌘F / Ctrl+F shows the sidebar and focuses the field.
 - **Page pieces** (`src/renderer/src/components/`): `Page`, `PageHeader` (title as `<h1>`),
   `HeaderIconButton`, `SectionTitle` (`<h2>`), `EmptyState` (with an optional slot between its
-  text and its buttons), `Intro` (a settings tab's first row and a small window's head: icon 20 in
-  the accent, title `<h1>` 13 bold, text 12 secondary), `Avatar` (red ring while live), `BoxArt`,
+  text and its buttons; its text breaks anywhere, as it may carry Twitch's own message), `Intro`
+  (a settings tab's first row and a small window's head: icon 20 in the accent, title `<h1>` 13
+  bold, text 12 secondary), `Avatar` (red ring while live), `BoxArt`,
   `FloatingPanel`, `Popover` (a floating panel at its button: below it, right edges aligned, 8
   apart, inside the window; a named `dialog`; Esc, a click outside or Tab past its edge close it),
   `Toast` (a short notice: a capsule on the floating surface with a symbol and the text, at most
@@ -120,6 +121,10 @@ Built (stage 1, part 2):
 - **Settings window** (decided 2026-11-23: its own window on all three systems): 600 × 560, tabs
   on top (`tablist`), one grouped form per tab: sections on `--surface`, radius 10, hairlines
   between rows, titles 13 px semibold in `--text-secondary`, explanations 11 px below their control.
+  Rows (`settings/form.tsx`): `ToggleRow` (label left, switch right) and `PickerRow` (the macOS menu
+  Picker: label left, on the right the list pages' picker button with the chosen value and ⌃⌄ that
+  opens a system menu, the choice checked – the button is `MenuPickerButton`, shared with
+  `MenuButton`), each with its note below; the label belongs to its control.
   - **Anpassen:** appearance as a segmented radio group; seven round accent swatches (24 px, the
     selected with a ring and a check); "Eigene Farbe"; three tone previews (left light, right
     dark); "Auf Standard zurücksetzen …" with a system confirmation dialog. Every change applies
@@ -152,50 +157,226 @@ Built (stage 1, part 2):
   tokens).
   - The browser's own video controls at the bottom take the place of AVKit's; their fullscreen and
     download buttons are off.
+  - Bild-im-Bild (picture-in-picture, part 9a) through the video's own controls – Chromium's
+    button, where macOS has AVKit's; Lurk's bar has none, as on macOS. What Lurk changes in the
+    player keeps the window, and the stream plays on in it: the shield's switch, a quality, "Nur
+    Audio" and back, the ad-break switch's channel and the way back, a hidden break and its end,
+    "Erneut versuchen" (measured on macOS). The stream stays in the same video throughout – attached
+    anew where its source changes, as for every other new start after a failure –, and Chromium
+    keeps the window across that. With "Nur Audio" the window keeps the last picture while the
+    sound plays on, and the error screen leaves it open with the last picture (both measured on
+    macOS; the macOS app's window in these cases is not checked). It ends when the player is left
+    ("Zurück", a page opened over it) or another channel takes its place ("Bei B bleiben", a raid,
+    another channel opened): Chromium alone would keep the window open with the stream's last
+    picture (measured on macOS); the macOS app empties its player then (whether AVKit closes its
+    window too is not checked). The ad clip has no picture-in-picture of its own. During a hidden
+    break the window keeps the stream's paused picture, and a start from its button is paused again
+    at once (see "While ads are skipped") – unlike macOS, whose one player shows the clip there (or
+    nothing, without one): here each clip plays in a video of its own, and the window stays with the
+    stream instead of moving from video to video during the break.
+  - By keyboard (part 9a): the video's keys are Chromium's own, where macOS has AVKit's; Lurk adds
+    no single-key shortcuts, as the macOS app adds none. On the focused video Space plays and
+    pauses, ←/→ seek, ↑/↓ change the volume (measured on macOS); while one of its own controls has
+    the focus, Chromium keeps the keys – and the mouse's clicks – from the page (measured on
+    macOS). A live channel's video is named „Stream von <Kanal>“ for screen readers – the channel in
+    the picture, during the ad-break switch the other one; a past broadcast's is "Video", as the
+    page calls it elsewhere. AVPlayerView gets a name from the system.
+    Keyboard focus on the picture draws the focus ring inside its edge, as the stage clips anything
+    outside. Keyboard focus in the picture follows it: when a hidden break begins, to the clip while
+    one plays, else to the stage (its ring drawn over the preview); to the next clip when one ends;
+    back to the stream when it shows again; to the stage when the stream fails, and from "Erneut
+    versuchen" to the stage until the stream plays. A stream attached anew (the ad-break switch, the
+    shield, a quality) keeps it, as Chromium does. Focus elsewhere – the bar, a banner, the chat – is
+    never moved.
   - Lurk's bar at the top right, 14 px in: a translucent dark capsule with quality (the system's
-    own menu: "Automatisch" and every variant), the chat switch (live), the ad blocker's shield,
-    "…" (Link kopieren, Auf twitch.tv öffnen; live also "Bei Werbepausen Kanal wechseln" with a
-    check mark, at once) and fullscreen. It shows on mouse movement and hides
-    2.5 s later (0.8 s after the pointer leaves), never while one of its menus or the shield's
-    popover is open.
+    own menu, as on macOS: "Automatisch", every variant of the stream as its master lists them, and
+    "Nur Audio" last; a stream starts in the preferred quality of the settings, read at its start as
+    on macOS – the variant itself, matched by bandwidth – and the bar then names that level, "480p"
+    alone; "Automatisch" adds the level that plays, "Automatisch · 720p60", where macOS says only
+    "Auto". A choice here holds for this stream only. During the ad-break switch the bar keeps the
+    stream's own quality, as on macOS; a choice made then is kept and applies when the stream
+    returns, and the other channel stays – unlike macOS, whose choice restarts the switch: A's
+    stream shows its ad for a moment, then the switch moves to the other channel again. Lurk spares
+    that back and forth), the chat switch (live), the ad blocker's shield, "…" (Link kopieren, Auf
+    twitch.tv öffnen; live also "Bei Werbepausen Kanal wechseln" with a check mark, at once) and
+    fullscreen. It shows on mouse movement or a key pressed in the stage and hides 2.5 s later (0.8 s
+    after the pointer leaves), never while one of its menus or the shield's popover is open, and
+    never while keyboard focus is in the stage: keyboard focus keeps the bar open – on the bar, a
+    banner, the video or its own controls, which stay as long as they have it, too –, and so does
+    Tab pressed in the stage. In the video's own controls, whose keys never reach the page, the main
+    process passes Tab on (Tab alone: Shift+Tab leads away from the bar, which comes after the
+    video); so Tab reaches the bar from them, also after a mouse click into them. When Chromium
+    hides those controls while the video plays (3 s after the mouse stops), it takes their focus to
+    the page's body (measured on macOS); the next Tab goes on from the video, and the bar shows for
+    it. A mouse click in the stage lets the bar hide again – not one in the video's own controls
+    while they already have the focus, of which the page sees nothing. The one Tab the bar can still
+    miss: the first after a mouse click on the controls' last one, once the bar has hidden – the
+    page hears it only while Chromium may already be moving the focus on. Unlike macOS, where the
+    bar shows on hover only and only Full Keyboard Access reaches it while it shows.
+  - "Nur Audio" (part 9a; from the bar, or from the start as the preferred quality) plays the
+    stream's audio-only playlist – hls.js leaves it out of a master's levels, so Lurk hands it the
+    playlist itself – and the bar says "Nur Audio". The stage stays black under the bar and the
+    video's own controls, as on macOS, where AVKit shows no picture for sound alone. The shield's
+    switch, a new start after a failure and the end of a hidden break keep it. The second source and
+    the ad-break switch's channels play the picture meanwhile, as on macOS: the second source as it
+    plays for "Automatisch" (macOS plays its tallest variant there, for both), the switch's channels
+    in 720p. Chosen while the stream plays from its second source, it goes back to the first source,
+    as on macOS, without a toast and without counting a break: at once when the first source's live
+    edge has 8 s of content again (the rule for switching sources), which is the usual case; while
+    the first source is still in the break the second source was avoiding, the picture plays on
+    until that break is over, and then the sound alone – macOS goes back at once and opens the
+    second source anew, so that break shows for a moment until it is hidden. Chosen while the
+    ad-break switch shows another channel, the stream returns to its first source, with sound alone;
+    so it does when the switch begins while the picture still waits for that break to end (the
+    second source reached a break of its own): the switch returns once the first source is clear,
+    straight to the sound alone, without the second source's picture in between. A stream without
+    an audio-only variant plays automatically, as on macOS.
   - Fullscreen is the cinema layout: no sidebar, no title-bar row, no info strip; the channel badge
-    top left while the bar shows. Escape leaves it.
+    top left while the bar shows (also beside an offline channel; its ring for every live channel,
+    as on macOS). During the ad-break switch it names the channel in the picture with that
+    channel's own title, and follows it when the switch's minute-by-minute look at the subscribed
+    channels brings a new one – unlike macOS, which keeps A's title under B's name. Escape leaves
+    it, also from the video's own controls (their keys never reach the page; the main process passes
+    Escape on) – a desktop addition: the macOS app has no Escape of its own. Escape that closes the
+    video's own "⋮" menu leaves fullscreen with it: the page cannot tell that menu from the rest of
+    the video's controls.
   - While ads are skipped (part 7b): a popular clip of the channel (with the player's own controls;
-    volume and mute are the stream's), or the preview image dimmed with a spinner, and the banner "Vorab-Werbung wird übersprungen" / "Werbung ausgeblendet"
-    bottom left (16 px in, 74 px up) with what plays meanwhile and the time left. A mid-roll is
-    hidden from the moment playback reaches it; the stream then continues at the live edge.
-  - The second source (part 7b): a second Twitch session of the channel; when it is ad-free
-    while the first shows ads, the stream continues from it, with the toast "Werbepause umgangen –
-    derselbe Stream läuft aus einer zweiten Quelle weiter" (bottom centre, 74 px up).
+    volume and mute are the stream's; no taller than the preferred quality – up to 1080p for
+    "Automatisch" and "Quelle", 360p for "Nur Audio" –, read for each clip as on macOS, so a change
+    applies from the next clip), or the preview image dimmed with a spinner, and the banner
+    "Vorab-Werbung wird übersprungen" / "Werbung ausgeblendet" bottom left (16 px in, 74 px up) with
+    what plays meanwhile and the time left. A mid-roll is hidden from the moment playback reaches
+    it; the stream then continues at the live edge. Meanwhile the stream stays paused whatever starts
+    it – a key on its controls, the picture-in-picture window, the system's media keys – and is out
+    of the Tab order and the accessibility tree (`inert`) under the clip or the preview; on macOS
+    the stream is removed meanwhile, so nothing can resume it either. Keyboard focus on the stream
+    when the break begins goes to the clip or the stage (see "By keyboard"): Chromium would leave it
+    on the `inert` stream, whose keys would still reach it.
+  - The second source (part 7b): a second Twitch session of the channel, read in the height of the
+    chosen quality, also after a choice in the bar (for "Automatisch" and "Nur Audio" the tallest,
+    as on macOS); when it is ad-free while the first shows ads, the stream continues from it, with
+    the toast "Werbepause umgangen – derselbe Stream läuft aus einer zweiten Quelle weiter" (bottom
+    centre, 74 px up).
+  - When playback fails (part 9a, `shared/playbackFailure.ts`): a playlist or segment without an
+    answer is asked again like one with a server error (hls.js would give up on it at once); a fatal
+    network failure is started again twice in 30 s (after 1 s, then 3 s), a media failure recovered
+    twice in 10 s (the second time with the other audio codec). What is left runs the macOS app's
+    ladder: a break at the first source's live edge (blocker on, no other channel shown) is hidden,
+    as if playback had reached it, and the stream plays anew when it is over; on the second source,
+    back to the first, silently; while the filter prunes, the filter counts as failed – what plays
+    starts again unfiltered (the macOS app's blockerFailed), and stays so for this channel across
+    "Erneut versuchen" and the shield's switch, while hiding and the second source go on; the error
+    toast „Werbeblocker konnte diesen Stream nicht filtern – er läuft ungefiltert.“ says so (bottom
+    centre like the second source's, the warning symbol in `--warning`, 7 s, once per player and
+    channel, not in the blocker's log – as on macOS; it stays on the stage's own toast when the
+    window gets a toast host of its own); on another channel of the ad-break switch, back to the
+    stream; otherwise the error screen. At most four new starts after failures in 60 s, then the
+    error screen. A filtered playlist with nothing but ads (a fresh filter at a break) is asked
+    again every 1.5 s for up to 12 s before hls.js gets it, as the macOS app's gateway waits. A live
+    playlist whose last segment does not change for 30 s while the picture should move counts as a
+    failure – AVPlayer's rule, which hls.js lacks (it would wait for ever); measured on Twitch's
+    playlist as sent, so a break the filter removes never trips it, and not while paused, hidden,
+    ended or after the window was throttled. Unlike macOS: AVPlayer gives up after about 1.5 × the
+    target duration, about 9 s on Twitch (its playlists declare 6 s), and Lurk waits 30 s – hls.js
+    plays on from its buffer meanwhile, and a short hiccup at Twitch should not end in a failure,
+    which while the filter prunes would blame the filter; the second source is dropped before a
+    break is hidden after a failure, and opens again only with a new choice in the bar or the shield
+    (the macOS app can switch back to it and loop); a break hidden after a failure ends in the error
+    screen (the title and "Erneut versuchen") once its first source, read on, can no longer be read
+    for 10 s or gets no new segment for 30 s (the stall rule by its reads alone, as hls.js has
+    stopped; the macOS app stays hidden for ever); a channel of the switch that failed is left out
+    for the rest of that break (the macOS app may pick it again), and while another channel shows,
+    its failure never blames the second source.
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
-    seit" (VODs: length, date, views). Offline: avatar 80, "ist gerade offline", "Vergangene
-    Übertragungen ansehen". Failures: the shared empty state with "Erneut versuchen".
-- **Chat** (part 4): 340 px beside the player (also in fullscreen), on `--surface` with a hairline
-  on its left. Header "Chat", `#login` in `--text-tertiary` and the `--online` dot; rows 13 px with
-  the name bold in the user's colour (lifted on dark, darkened on light); emotes of Twitch, BTTV,
-  7TV and FFZ as 24 px images 7 px below the baseline, their name until loaded, still without
-  animation or with reduced motion; paused while the pointer is over it or keyboard focus is in it
-  (not after a mouse click), and the pill says which; footer "Nur lesen ·
-  anonym, ohne Konto". The bar's chat button and "Wiedergabe → Chat anzeigen" (⇧⌘K) switch it.
+    seit" (VODs: length, date, views); the avatar's ring follows the stream. While a stream plays,
+    title, category, viewers and uptime are asked again every 60 s, as on macOS, without restarting
+    the stream; a failed answer changes nothing and shows nothing. Offline: avatar 80, "ist gerade
+    offline", "Vergangene Übertragungen ansehen" – also for a live channel whose playlist Twitch no
+    longer has (404: the stream ended since the channel was asked), as on macOS. Failures: the
+    shared empty state, „Der Stream ließ sich nicht laden“ with "Erneut versuchen"; under the title
+    what Twitch answered, in the macOS app's words: „Dieser Inhalt ist nur für Abonnenten oder in
+    deiner Region nicht verfügbar.“ (403), „Twitch antwortete mit HTTP 500.“ (another status),
+    „Twitch meldet: …“ (Twitch's own message), „Unerwartete Antwort von Twitch.“ (an answer Lurk
+    cannot read), „Diesen Kanal oder dieses Video gibt es nicht (mehr).“ (none, or no session for
+    it); a request without any answer (no connection, a timeout) says „Twitch hat nicht geantwortet.
+    Prüfe die Internetverbindung und versuche es noch einmal.“, as every list does. The main process
+    and the engine report these as data, the page words them. Unlike macOS, which shows the message
+    alone under a yellow triangle: the title stays above it; „Diesen Kanal oder dieses Video gibt es
+    nicht (mehr).“ stands for the macOS app's „Nicht gefunden.“ (Lurk's player has said it since
+    stage 1, and it says what was not found); no answer is worded as Lurk's lists word it, saying
+    what to do, where the macOS app shows the system's message; and a failure of the picture itself
+    names no cause, only the title and "Erneut versuchen" (the macOS app shows AVPlayer's message,
+    or „Der Stream konnte nicht abgespielt werden.“, which says what the title says; hls.js's error
+    names mean nothing to a person).
+- **Chat** (part 4): 340 px beside the player for every live channel – also while it loads, beside
+  an offline channel, on failure and in fullscreen; never beside a video (as on macOS: the chat,
+  its bar button and "Bei Werbepausen Kanal wechseln" follow the target, not the stream, and stay
+  when a refresh says the stream ended). On `--surface` with a hairline on its left. Header
+  "Chat", `#login` in `--text-tertiary` and the `--online` dot; during the ad-break switch a
+  caption line in `--text-secondary` under it, „Chat von A – im Bild gerade B“ (it wraps; the
+  hairline runs below both, as on macOS). Rows 13 px with the name bold in the user's colour
+  (lifted on dark, darkened on light); system lines (Twitch's notices and Lurk's own) italic in
+  `--text-secondary`; emotes of Twitch, BTTV, 7TV and FFZ as 24 px images 7 px below the baseline,
+  their name until loaded, still without animation or with reduced motion; paused while the
+  pointer is over it or keyboard focus is in it (not after a mouse click), and the pill says which;
+  footer "Nur lesen · anonym, ohne Konto". The bar's chat button and "Wiedergabe → Chat anzeigen"
+  (⇧⌘K) switch it.
+  - The ad blocker: before every connect the chat asks the blocker (while it is on: the built-in
+    list and the own filters), as on macOS. When a rule matches, the chat stops: the line
+    „Chat-Verbindung vom Werbeblocker gesperrt (‹rule›)“, no status in the header, no retry – also
+    not when the filters change or the blocker is switched off; each blocked attempt is counted and
+    logged once. The header shows no status after any blocked attempt – unlike macOS, which keeps
+    its „Verbinde …“ spinner when a reconnect is blocked (and shows none only on a first connect).
+    It asks again when the chat is opened anew: a new player or the player back on top, as on
+    macOS, and – unlike macOS – the chat switched off and on, or the setting „Emotes von BTTV, 7TV
+    und FFZ anzeigen (Twitch)“ changed (both connect the chat anew). After a dropped connection it
+    tries again after 2, 4, 8, 16, then every 30 s (macOS: every 3 s).
 - **Banners** bottom left (16 px in, 74 px up), 10 apart, top to bottom as on macOS: ads skipped,
   raid, the ad-break switch. The raid and the switch banner share `.action-banner` (the banner look
   with buttons).
 - **Raid banner**: the group symbol in accent, the target's avatar, "Hierbleiben" and the prominent
   "Jetzt mitgehen" (`.button-primary`: accent fill, white label).
+  - Raids are watched from the moment the stream plays until the player leaves the channel, as on
+    macOS: not beside an offline channel; "Erneut versuchen" and the minute's refresh keep it,
+    whatever the refresh says about the stream (a raid ends the stream, and its start must still
+    arrive).
+  - The connection is watched, as on macOS, and shows nothing: without any sign of life for
+    3 × Twitch's keepalive (45 s by default) Lurk connects again – after sleep too, at the next
+    look (every 10 s); after a failure it waits 2, 4, 8, 16, 32, then 60 s; when Twitch asks, it
+    connects again at once. A refused subscription is asked again twice, 5 s apart; after the third
+    refusal the connection stays without one until it is next replaced.
+  - Unlike macOS, whose filter never sees this connection, the ad blocker is asked before every
+    connect, as for the chat: when a rule matches, raids stop for this player without a word; the
+    blocked attempt is counted and logged once.
 - **The ad-break switch** (part 7c, live only): during a break Lurk shows the subscribed channel
   watched longest that is ad-free live right now (three are read in the background) and comes back
-  once the channel's last 20 s are ad-free. Order at a break: the second source, then the switch,
+  once the channel's last 20 s are ad-free. Each channel is read, and shows, in the preferred
+  quality as it was when Lurk first read it – 720p for "Automatisch" and "Nur Audio" –, never in the
+  one chosen in the bar (as on macOS). Order at a break: the second source, then the switch,
   then hiding. The banner: `ArrowLeftRight` 18 in accent, "Werbepause bei A – du siehst solange B"
   (13 semibold), "Automatisch zurück in ca. 23 s" (12, secondary), "Zurück" (back at once; Lurk
   then does not switch again in that break – unlike macOS, which switches again) and the prominent
   "Bei B bleiben" (B opens in the player). With no clear channel and nothing skipped: `Megaphone`,
   "Werbepause bei A", "Kein Abo-Kanal ist gerade werbefrei live · noch ca. 23 s", no buttons. Info
-  strip, chat and history stay A's; only the picture changes.
+  strip, chat and history stay A's (the chat says so in its note); only the picture and the cinema
+  badge change. The shield's switch keeps B: B plays again, with or without the filter, and the
+  banner and the chat's note stay (as on macOS). The blocker's log names the channel whose
+  playlist the filter pruned – B while it shows, as on macOS.
 - **Watch time**: 5 s for every 5 s the picture actually plays (the channel on screen; never a clip,
   a hidden break, a pause, a stall or a preview), live and videos; kept in library.json.
-- **Settings "Wiedergabe"**: sections "Entdecken & Kategorien" (live preview), "Raids" and "Chat"
-  with switches (label left, switch right, note below). An off switch has an edge in
+- **Settings "Wiedergabe"**: sections "Video", "Entdecken & Kategorien" (live preview), "Raids",
+  "Chat" and "Mitteilungen", as on macOS – whose "Anbieter" section before "Video" arrives with Kick
+  and YouTube. Switches: label left, switch right, note below. An off switch has an edge in
   `--text-tertiary`, so its track stands out from the group.
+  - "Video": "Bevorzugte Qualität" as a `PickerRow` with the macOS app's choices and raw values
+    (Automatisch, Quelle (beste Qualität), 1080p, 720p, 480p, 360p, 160p, Nur Audio; default
+    Automatisch) – a fixed height plays the best variant no taller, else the smallest; "Nur Audio"
+    plays the stream's sound alone (see the player). Then the switch "Niedrige Latenz bei
+    Live-Streams" (on): Twitch's `fast_bread` for the player's own live session; the second source,
+    the ad-break switch's channels and the tile previews always ask for low latency, and the
+    player's buffering stays as it is (as on macOS). Both apply from the next stream. Its note is
+    only the first sentence of the macOS caption („Weniger Verzögerung zum Streamer, puffert bei
+    schwacher Verbindung aber eher.“) – the sentence about Kick and YouTube follows with them.
 - **List pages** (part 5a: Entdecken, Kategorien, a category, the search's "Alle Ergebnisse"):
   - Header controls: sort and language as a name with a button that opens a system menu (the
     macOS menu picker: "⇅ Sortierung [Viele Zuschauer ⌃⌄]"), then refresh. Filters are kept in

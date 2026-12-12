@@ -7,12 +7,14 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent,
   type ReactNode,
   type RefObject,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowLeftRight,
@@ -29,11 +31,14 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import { pickClipSlugs } from '@shared/adBreaks';
+import { channelInPicture, pickClipSlugs } from '@shared/adBreaks';
 import { emptyTotals, type BlockerTotals } from '@shared/blocker';
+import { refreshEvery } from '@shared/channelRefresh';
 import type { MenuEntry, Platform } from '@shared/ipc';
 import { twitchUrl } from '@shared/links';
 import { formatDuration, formatNumber, formatRelative, formatUptime } from '@shared/format';
+import { failureText, LoadError, readFailure, type LoadFailure } from '@shared/loadFailure';
+import { audioOnlyLevel, qualityMaxHeight } from '@shared/quality';
 import type { HistoryRecord } from '@shared/library';
 import type { ChannelDetails, ChannelRef, GameRef, PlayTarget, VideoDetails } from '@shared/models';
 import { Avatar, EmptyState, FloatingPanel, Icon, Spinner } from '../components';
@@ -43,7 +48,9 @@ import { SubscribeButton } from '../components/SubscribeButton';
 import type { Route } from '../shell/router';
 import { ChatPanel } from '../chat/ChatPanel';
 import { useSettings } from '../useSettings';
+import { barPin, isKeyboardFocus, type PinChange } from './barPin';
 import { PlayerEngine, type QualityLevel } from './engine';
+import { movesPictureFocus, pictureHolder, type PictureFocus } from './pictureFocus';
 import { useRaids, type PendingRaid } from './useRaids';
 import './player.css';
 
@@ -76,10 +83,14 @@ export function PlayerPage({
   const { t, i18n } = useTranslation('player');
   const language = i18n.language;
   const video = useRef<HTMLVideoElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  /** The ad clip on the stage, while one is there. */
+  const clipVideo = useRef<HTMLVideoElement | null>(null);
   const engine = useRef<PlayerEngine | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [phase, setPhase] = useState<Phase>('loading');
-  const [failure, setFailure] = useState<string | null>(null);
+  /** Why the stream could not be loaded (what Twitch answered, or no answer); null for a playback failure. */
+  const [failure, setFailure] = useState<LoadFailure | null>(null);
   const [channel, setChannel] = useState<ChannelDetails | null>(null);
   const [vod, setVod] = useState<VideoDetails | null>(null);
   const [prerollEnd, setPrerollEnd] = useState<number | null>(null);
@@ -102,7 +113,9 @@ export function PlayerPage({
     (settings?.blocker.enabled ?? true) &&
     (settings?.blocker.adFillClips ?? true) &&
     (phase === 'preroll' || (phase === 'playing' && adHide !== null));
-  const adClip = useAdClip(channel?.ref.login ?? null, clipsWanted);
+  // In the preferred quality's height, else up to 1080p (the macOS app's ClipPlayback.pick).
+  const clipHeight = qualityMaxHeight(settings?.player.quality ?? 'auto') ?? 1080;
+  const adClip = useAdClip(channel?.ref.login ?? null, clipsWanted, clipHeight);
   const [playingClip, setPlayingClip] = useState<string | null>(null);
   // A new break starts without a clip on screen.
   useEffect(() => {
@@ -110,17 +123,19 @@ export function PlayerPage({
   }, [clipsWanted]);
   /** A switch or reload attaches the stream anew: the project's spinner until it plays. */
   const [reattaching, setReattaching] = useState(false);
-  /** The ad-break switch shows another subscribed channel; the break's expected end. */
-  const [detour, setDetour] = useState<{ channel: ChannelRef; until: number | null } | null>(null);
+  /** The ad-break switch shows another subscribed channel (with its title); the break's expected end. */
+  const [detour, setDetour] = useState<{ channel: ChannelRef; title: string; until: number | null } | null>(null);
   /** A break without a clear subscribed channel (shown while ads play as they are). */
   const [noAlternative, setNoAlternative] = useState<{ until: number | null } | null>(null);
   const showChat = settings?.player.showChat ?? true;
-  const raids = useRaids(
-    target.kind === 'live' ? (channel?.ref.id ?? null) : null,
-    settings?.player.followRaids ?? true,
-    (raidTarget) =>
-      // Like twitch.tv: the player switches to the raided channel.
-      open({ kind: 'play', target: { kind: 'live', login: raidTarget.login } }),
+  // As the macOS app (startLiveTools → startRaidWatch): raids are watched from the moment the live
+  // stream plays until the player leaves the channel (the page is mounted per target). "Erneut
+  // versuchen" keeps the watcher, and the minute's refresh never ends it, whatever it says about the
+  // stream: a raid ends the stream, and its start must still arrive. Not beside an offline channel.
+  const [raidChannel, setRaidChannel] = useState<string | null>(null);
+  const raids = useRaids(raidChannel, settings?.player.followRaids ?? true, (raidTarget) =>
+    // Like twitch.tv: the player switches to the raided channel.
+    open({ kind: 'play', target: { kind: 'live', login: raidTarget.login } }),
   );
   // "live seit" moves on.
   const [, tick] = useState(0);
@@ -130,6 +145,11 @@ export function PlayerPage({
   }, []);
 
   const targetKey = target.kind === 'live' ? `live:${target.login.toLowerCase()}` : `vod:${target.id}`;
+  /**
+   * The filter failed for this target (the macOS app's blockerFailed): the next player of the same
+   * target – "Erneut versuchen" – starts unfiltered too; the shield's switch keeps it as well.
+   */
+  const unfiltered = useRef({ key: targetKey, on: false });
 
   // Load the channel or video, then start a session. Only the page on top is mounted, so leaving
   // or covering the player stops it and frees hls.js.
@@ -137,6 +157,9 @@ export function PlayerPage({
     const element = video.current;
     if (!element) return;
     let cancelled = false;
+    if (unfiltered.current.key !== targetKey) unfiltered.current = { key: targetKey, on: false };
+    // Ends the channel refresh with the session (a new target, "Erneut versuchen", leaving).
+    const refresh = new AbortController();
     setPhase('loading');
     setFailure(null);
     setLevels([]);
@@ -169,19 +192,21 @@ export function PlayerPage({
         window.lurk.blocker.record({ kind: 'skipEnd', channel: channelName.current || 'Stream', seconds });
         setBlocked((value) => ({ ...value, seconds: value.seconds + seconds }));
       },
-      onPrune: (report) => {
+      onPrune: (report, onScreen) => {
         if (cancelled) return;
         window.lurk.blocker.record({
           kind: 'prune',
-          channel: channelName.current || 'Stream',
+          // The channel whose playlist it was: during the ad-break switch the one on screen (as on macOS).
+          channel: onScreen?.displayName ?? (channelName.current || 'Stream'),
           segments: report.removedSegments,
           seconds: report.removedSeconds,
           rule: [...report.rules].sort()[0] ?? 'm3u-prune',
         });
       },
       onReattach: () => !cancelled && setReattaching(true),
-      onDetour: (switched, until) => !cancelled && setDetour({ channel: switched, until }),
-      onDetourUpdate: (until) => !cancelled && setDetour((value) => (value ? { ...value, until } : value)),
+      onDetour: (switched, until) => !cancelled && setDetour({ channel: switched.ref, title: switched.title, until }),
+      onDetourUpdate: (until, title) =>
+        !cancelled && setDetour((value) => (value ? { ...value, title, until } : value)),
       onDetourEnd: () => !cancelled && setDetour(null),
       onNoAlternative: (active, until) => !cancelled && setNoAlternative(active ? { until } : null),
       onPlaying: () => {
@@ -218,10 +243,19 @@ export function PlayerPage({
         setBlocked((value) => ({ ...value, breaks: value.breaks + 1 }));
         toast.show({ text: t('sourceSwitched') });
       },
-      onFatal: (message) => {
+      // A playback failure names no cause (D9), whichever the engine reports – hls.js's error name, a
+      // stalled or unreadable playlist, the filter's error: nothing a person can act on, and the
+      // title says it.
+      onFatal: () => {
         if (cancelled) return;
-        setFailure(message);
+        setFailure(null);
         setPhase('failed');
+      },
+      // As the macOS app: once per player and channel, as a warning; the stream restarts unfiltered.
+      onFilterFailed: () => {
+        if (cancelled) return;
+        unfiltered.current.on = true;
+        toast.show({ text: t('blockerFailed'), error: true });
       },
     });
     engine.current = session;
@@ -231,7 +265,7 @@ export function PlayerPage({
           const details = await window.lurk.twitch.channel(target.login);
           if (cancelled) return;
           setChannel(details);
-          if (!details) throw new Error(t('notFound'));
+          if (!details) throw new LoadError({ kind: 'notFound' });
           channelName.current = details.ref.displayName;
           if (!details.stream) {
             setPhase('offline');
@@ -246,12 +280,25 @@ export function PlayerPage({
             thumbnailURL: details.ref.profileImageURL,
             duration: null,
           };
-          await session.start(target, { channelId: details.ref.id });
+          await session.start(target, { channelId: details.ref.id, unfiltered: unfiltered.current.on });
+          if (cancelled) return;
+          setRaidChannel(details.ref.id);
+          // As the macOS app: once the stream plays, the channel is asked again every minute –
+          // title, category, viewers and uptime follow without a new session; a failed question
+          // changes nothing. An answer without a stream leaves the chat and the bar as they are.
+          void refreshEvery({
+            load: () => window.lurk.twitch.channel(target.login),
+            apply: (fresh) => {
+              setChannel(fresh);
+              channelName.current = fresh.ref.displayName;
+            },
+            signal: refresh.signal,
+          });
         } else {
           const details = await window.lurk.twitch.video(target.id);
           if (cancelled) return;
           setVod(details);
-          if (!details) throw new Error(t('notFound'));
+          if (!details) throw new LoadError({ kind: 'notFound' });
           channelName.current = details.owner?.displayName ?? '';
           historyRecord = {
             target,
@@ -269,17 +316,40 @@ export function PlayerPage({
         }
       } catch (error) {
         if (cancelled) return;
-        setFailure(error instanceof Error ? error.message : String(error));
+        // What Twitch answered, as the macOS app maps it: a live channel's playlist gone (it ended
+        // since the channel was asked) is the offline panel; the rest names its cause. An error that
+        // carries no answer (no connection, a timeout) says so, as the lists do.
+        const reason: LoadFailure = readFailure(error) ?? { kind: 'unanswered' };
+        if (reason.kind === 'offline') {
+          setPhase('offline');
+          return;
+        }
+        setFailure(reason);
         setPhase('failed');
       }
     })();
     return () => {
       cancelled = true;
+      refresh.abort();
       session.destroy();
       engine.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a new session only for a new target or a retry
   }, [targetKey, attempt]);
+
+  // Picture-in-picture is the video's own (Chromium's button, as AVKit's on macOS). Everything Lurk
+  // changes in the player keeps it – every new attach and "Erneut versuchen" play in the same
+  // element, and Chromium keeps the window (measured on macOS) –, and it ends when the player is
+  // left or the channel changes (the page is mounted per target). Chromium would keep the window
+  // open on the removed element, with its last picture (measured on macOS).
+  useEffect(() => {
+    const element = video.current;
+    return () => {
+      if (element && document.pictureInPictureElement === element) {
+        void document.exitPictureInPicture().catch(() => undefined);
+      }
+    };
+  }, []);
 
   // The ad-break switch follows its setting at once ("…" menu or the settings tab).
   const adSwitch = settings?.player.adSwitch ?? true;
@@ -389,30 +459,112 @@ export function PlayerPage({
     };
   }, [windowTitle]);
 
-  // Escape leaves fullscreen.
+  // Escape leaves fullscreen (a desktop addition: the macOS app has no Escape of its own). An open
+  // popover takes it first (it stops the key).
   useEffect(() => {
     if (!fullScreen) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') window.lurk.setFullScreen(false);
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // The video's own controls keep their keys from the page (measured, Electron 45): there the main
+    // process passes Escape on.
+    const stop = window.lurk.onCommand((command) => {
+      if (command === 'escape' && inOwnControls(document.activeElement)) window.lurk.setFullScreen(false);
+    });
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      stop();
+    };
   }, [fullScreen]);
 
+  // Tab in the video's own controls never reaches the page either: the main process passes every
+  // plain Tab of the window on (not Shift+Tab, which leads away from the bar), and only one while
+  // the focus is in those controls counts here. It keeps the bar open – at once, not at React's
+  // next render –, so a later Tab out of them reaches it. (The page gets it after Chromium may
+  // already have moved the focus: from the controls' last one, with the bar hidden, that first Tab
+  // can still pass the bar.)
+  const { pin: pinBar, reveal: revealBar } = controls;
+  useEffect(
+    () =>
+      window.lurk.onCommand((command) => {
+        const active = document.activeElement;
+        if (command === 'tab' && inOwnControls(active) && stage.current?.contains(active)) flushSync(pinBar);
+      }),
+    [pinBar],
+  );
+
+  /**
+   * A key is being handled: focus that moves now came by keyboard. Set by every key that reaches the
+   * page, until the end of its turn – a mouse click in the video's own controls reaches the page only
+   * as the focus it moves (measured), so "the last input" would still be an earlier key.
+   */
+  const keyTurn = useRef(false);
+  /**
+   * What last took the focus, when it holds the picture (the stream, an ad clip or the stage); a
+   * pointer press clears it.
+   */
+  const pictureFocus = useRef<Element | null>(null);
+  /** Lurk moves the focus itself: the picture changed under it. */
+  const focusMoving = useRef(false);
+  useEffect(() => {
+    let turnEnd: number | undefined;
+    const onKey = (event: KeyboardEvent) => {
+      keyTurn.current = true;
+      window.clearTimeout(turnEnd);
+      // A task of its own runs after the key's own (Tab moves the focus there).
+      turnEnd = window.setTimeout(() => {
+        keyTurn.current = false;
+      }, 0);
+      // Chromium takes the focus out of the video's own controls when it hides them, 3 s after the
+      // mouse stops (measured, after a mouse click into them): the page's body has it then, and Tab
+      // goes on from the video. The bar shows for that Tab, at once, so the Tab reaches it.
+      if (event.key === 'Tab' && document.activeElement === document.body && pictureFocus.current?.isConnected) {
+        flushSync(revealBar);
+      }
+    };
+    const onPointer = () => {
+      pictureFocus.current = null;
+    };
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target;
+      pictureFocus.current =
+        target instanceof Element && holdsPicture(target, stage.current, video.current) ? target : null;
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('pointerdown', onPointer, true);
+    window.addEventListener('focusin', onFocusIn, true);
+    return () => {
+      window.clearTimeout(turnEnd);
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('pointerdown', onPointer, true);
+      window.removeEventListener('focusin', onFocusIn, true);
+    };
+  }, [revealBar]);
+
   const link = target.kind === 'live' ? twitchUrl({ kind: 'channel', login: target.login }) : twitchUrl(target);
-  const live = target.kind === 'live' && Boolean(channel?.stream);
+  // As the macOS app (PlayerModel.isLive): the chat, its button, the switch's "…" entry and the
+  // cinema badge's ring follow the target – also while loading, offline or failed, and when a
+  // refresh says the stream ended. Only the info strip's ring follows the stream.
+  const liveTarget = target.kind === 'live';
+  const live = liveTarget && Boolean(channel?.stream);
+  // The cinema badge: the channel in the picture (during the ad-break switch the one shown).
+  const badge = channelInPicture(ref ? { channel: ref, title } : null, detour);
+  // As the macOS app (PlayerView.chatNote): during the ad-break switch the chat stays A's and says so.
+  const chatNote =
+    detour && ref ? t('chat:detourNote', { primary: ref.displayName, channel: detour.channel.displayName }) : null;
 
   async function showQualityMenu(event: MouseEvent<HTMLButtonElement>) {
+    // As the macOS app's picker: "Automatisch", the stream's variants as its master lists them, "Nur
+    // Audio" last.
     const entries: MenuEntry[] = [
       { type: 'item', id: '-1', label: t('auto'), checked: chosenLevel === -1 },
-      ...[...levels]
-        .sort((a, b) => b.bitrate - a.bitrate)
-        .map((level): MenuEntry => ({
-          type: 'item',
-          id: String(level.index),
-          label: levelLabel(level, t),
-          checked: chosenLevel === level.index,
-        })),
+      ...levels.map((level): MenuEntry => ({
+        type: 'item',
+        id: String(level.index),
+        label: levelLabel(level, t),
+        checked: chosenLevel === level.index,
+      })),
     ];
     const chosen = await controls.withMenu(() => window.lurk.showMenu(entries, below(event.currentTarget)));
     if (chosen === null) return;
@@ -427,7 +579,9 @@ export function PlayerPage({
         [
           { type: 'item', id: 'copy', label: t('copyLink') },
           { type: 'item', id: 'open', label: t('openOnTwitch') },
-          ...(live ? [{ type: 'item' as const, id: 'adSwitch', label: t('adSwitchMenu'), checked: adSwitch }] : []),
+          ...(liveTarget
+            ? [{ type: 'item' as const, id: 'adSwitch', label: t('adSwitchMenu'), checked: adSwitch }]
+            : []),
         ],
         below(event.currentTarget),
       ),
@@ -439,34 +593,105 @@ export function PlayerPage({
 
   const shown = levels.find((level) => level.index === (chosenLevel === -1 ? shownLevel : chosenLevel));
   const qualityLabel =
-    chosenLevel === -1
-      ? shown
-        ? t('autoWith', { level: levelLabel(shown, t) })
-        : t('auto')
-      : shown
-        ? levelLabel(shown, t)
-        : t('auto');
+    chosenLevel === audioOnlyLevel
+      ? t('audioOnly')
+      : chosenLevel === -1
+        ? shown
+          ? t('autoWith', { level: levelLabel(shown, t) })
+          : t('auto')
+        : shown
+          ? levelLabel(shown, t)
+          : t('auto');
   const shortcut = fullScreenShortcut[platform];
+  const failureLine = failure ? failureText(failure) : null;
   /** Ads are being skipped: the pre-roll wait or a hidden mid-roll. */
   const skipping = phase === 'preroll' || (phase === 'playing' && adHide !== null);
   // Once a clip played in this break, the next one takes its place without the preview in between.
   const clipShown = adClip.clip !== null && playingClip !== null;
+  // For screen readers: the channel in the picture (during the ad-break switch the other one); a
+  // video is "Video", as everywhere else on the page.
+  const pictureName = target.kind === 'live' ? (badge?.channel.displayName ?? target.login) : null;
+
+  // Keyboard focus in the picture follows it (D17): when a hidden break begins, to the clip while one
+  // plays, else to the stage (Chromium leaves it on the `inert` stream); back to the stream after the
+  // break; to the next clip when one ends; to the stage when the stream fails. Never from the bar, a
+  // banner or the rest of the window, and nothing when the picture never had it.
+  const playing = phase === 'playing';
+  const streamShown = playing && !reattaching;
+  const clipSlug = clipShown ? (adClip.clip?.slug ?? null) : null;
+  useLayoutEffect(() => {
+    const stream = video.current;
+    const stageElement = stage.current;
+    if (!stream || !stageElement) return;
+    const active = document.activeElement;
+    const holder = pictureHolder({ playing, skipping, clipShown, streamShown, streamFocused: active === stream });
+    const focus: PictureFocus =
+      active === stream
+        ? 'stream'
+        : active === stageElement
+          ? 'stage'
+          : holdsPicture(active, stageElement, stream)
+            ? 'clip'
+            : // An ad clip removed while it had the focus left it on the body.
+              (!active || active === document.body) && pictureFocus.current?.isConnected === false
+              ? 'gone'
+              : 'elsewhere';
+    if (!movesPictureFocus(focus, holder)) return;
+    const element = holder === 'stream' ? stream : holder === 'clip' ? clipVideo.current : stageElement;
+    if (!element) return;
+    focusMoving.current = true;
+    element.focus({ preventScroll: true });
+    focusMoving.current = false;
+  }, [playing, skipping, clipShown, streamShown, clipSlug]);
 
   return (
     <div className="player-layout">
       <div className={`player-page${cinema ? ' is-cinema' : ''}`}>
         <div
+          ref={stage}
           className="stage dark-scope"
+          // It holds the focus while the picture has nothing to take it (see above).
+          tabIndex={-1}
           onMouseMove={controls.reveal}
           onMouseLeave={controls.leave}
-          // Keyboard users: focus on the stage shows the bar, so Tab can reach it.
-          onFocus={controls.reveal}
+          // Keyboard users: a key in the stage shows the bar, as the mouse does; Tab keeps it open, so
+          // the next Tab reaches it also from the video's own controls, where no key reaches the page.
+          onKeyDown={(event) => {
+            controls.reveal();
+            controls.follow(barPin({ kind: 'key', key: event.key }));
+          }}
+          // A mouse press in the picture lets it hide again, as for the mouse (not in the shield's
+          // popover, which keeps it open).
+          onPointerDown={(event) => {
+            const inStage = event.currentTarget.contains(event.target as Node);
+            controls.follow(barPin({ kind: 'pointerDown', inStage, blockerOpen }));
+          }}
+          onFocus={(event) => {
+            // Focus entering the stage shows the bar – not when the picture changed under it.
+            if (!focusMoving.current) controls.reveal();
+            // Keyboard focus anywhere in the stage keeps it open, as the video's own controls stay
+            // while they have it: their keys never reach the page (measured), so this is what lets Tab
+            // reach the bar from them. Mouse focus lets it hide again – also a click in the video's own
+            // controls, of which the page sees only the focus.
+            const keyboard = keyboardFocus(event.target, keyTurn.current);
+            const inStage = event.currentTarget.contains(event.target);
+            controls.follow(barPin({ kind: 'focus', keyboard, inStage, blockerOpen }));
+          }}
+          onBlur={(event) => {
+            // Focus moving into the shield's popover keeps the bar open.
+            const toStage = event.currentTarget.contains(event.relatedTarget);
+            controls.follow(barPin({ kind: 'blur', toStage, blockerOpen }));
+          }}
           aria-label={t('player')}
           role="region"
         >
           <video
             ref={video}
-            className={`stage-video${phase === 'playing' && !reattaching ? ' is-visible' : ''}`}
+            className={`stage-video${streamShown ? ' is-visible' : ''}`}
+            aria-label={pictureName ? t('streamLabel', { name: pictureName }) : t('video')}
+            // While ads are skipped the clip or the dimmed preview covers it: out of the Tab order and
+            // the accessibility tree, so its controls cannot start the hidden stream.
+            inert={skipping}
             controls
             controlsList="nodownload nofullscreen noremoteplayback"
             playsInline
@@ -497,7 +722,11 @@ export function PlayerPage({
               // volume and mute stay at hand during the break, and they are the stream's.
               controls
               controlsList="nodownload nofullscreen noremoteplayback"
+              // Picture-in-picture is the stream's alone: its window keeps the stream's paused
+              // picture during the break (unlike macOS, whose one player shows the clip there).
+              disablePictureInPicture
               ref={(element) => {
+                clipVideo.current = element;
                 if (element && video.current) {
                   element.volume = video.current.volume;
                   element.muted = video.current.muted;
@@ -527,25 +756,23 @@ export function PlayerPage({
               <EmptyState
                 icon={TriangleExclamationPoint}
                 title={t('failedTitle')}
-                text={failure ?? undefined}
-                action={{ label: t('retry'), onClick: () => setAttempt((value) => value + 1) }}
+                // The cause Twitch answered, as the macOS app words it, or that it did not answer;
+                // none for a playback failure.
+                text={failureLine ? t(failureLine.key, failureLine.values ?? {}) : undefined}
+                action={{
+                  label: t('retry'),
+                  onClick: () => {
+                    // The button goes with the failure: the stage keeps the focus, then the stream.
+                    stage.current?.focus({ preventScroll: true });
+                    setAttempt((value) => value + 1);
+                  },
+                }}
               />
             </div>
           ) : null}
 
           {phase === 'playing' ? (
-            <div
-              className={`control-bar fade-toggle${controls.visible ? ' is-visible' : ''}`}
-              // While keyboard focus is in the bar, it stays open.
-              onFocus={(event) => {
-                // Keyboard focus only: a mouse click leaves focus on the button, and the bar should still hide.
-                if (event.target.matches(':focus-visible')) controls.pin();
-              }}
-              onBlur={(event) => {
-                // Focus moving into the shield's popover keeps the bar open.
-                if (!blockerOpen && !event.currentTarget.contains(event.relatedTarget)) controls.unpin();
-              }}
-            >
+            <div className={`control-bar fade-toggle${controls.visible ? ' is-visible' : ''}`}>
               {levels.length > 0 ? (
                 <>
                   <button
@@ -561,7 +788,7 @@ export function PlayerPage({
                   <BarDivider />
                 </>
               ) : null}
-              {live ? (
+              {liveTarget ? (
                 <BarIcon
                   icon={MessagesSquare}
                   on={showChat}
@@ -578,12 +805,14 @@ export function PlayerPage({
                 stream={blocked}
                 onOpenChange={(open) => {
                   setBlockerOpen(open);
-                  if (open) controls.pin();
-                  else controls.unpin();
+                  // Closed with Escape, the focus is back on the shield: keyboard focus keeps it open.
+                  const keyboardFocusInStage = keyboardFocusIn(stage.current);
+                  controls.follow(barPin({ kind: 'blocker', open, keyboardFocusInStage }));
                 }}
                 onToggle={(enabled) => {
-                  // Takes effect at once: the same Twitch session plays again, with or without the
-                  // filter – bar, popover and quality stay (as the macOS app's setAdBlock).
+                  // Takes effect at once: what is on screen plays again from its session, with or
+                  // without the filter – bar, popover and quality stay, and so does the channel the
+                  // ad-break switch shows, with the chat's note (as the macOS app's setAdBlock).
                   void window.lurk.settings.update({ blocker: { enabled } }).then(() => engine.current?.reload());
                 }}
               />
@@ -596,13 +825,14 @@ export function PlayerPage({
             </div>
           ) : null}
 
-          {cinema && controls.visible && ref ? (
+          {cinema && controls.visible && badge ? (
             <div className="status-badges">
               <div className="channel-badge">
-                <Avatar url={ref.profileImageURL} size={34} live={live} />
+                {/* A new picture for each channel: one that failed to load stays the other's otherwise. */}
+                <Avatar key={badge.channel.id} url={badge.channel.profileImageURL} size={34} live={liveTarget} />
                 <span className="channel-badge-text">
-                  <span className="channel-badge-name">{ref.displayName}</span>
-                  <span className="channel-badge-title">{title}</span>
+                  <span className="channel-badge-name">{badge.channel.displayName}</span>
+                  <span className="channel-badge-title">{badge.title}</span>
                 </span>
               </div>
             </div>
@@ -663,12 +893,14 @@ export function PlayerPage({
           />
         )}
       </div>
-      {/* As the macOS app: only for live streams and while "Chat" is on – also in fullscreen. */}
-      {showChat && live && target.kind === 'live' && settings ? (
+      {/* As the macOS app: for every live target while "Chat" is on – while loading, beside an
+        offline channel, on failure, also in fullscreen; never beside a video. */}
+      {showChat && target.kind === 'live' && settings ? (
         <ChatPanel
           login={target.login}
           thirdPartyEmotes={settings.player.thirdPartyEmotes}
           animatedEmotes={settings.player.animatedEmotes}
+          note={chatNote}
         />
       ) : null}
     </div>
@@ -676,10 +908,9 @@ export function PlayerPage({
 }
 
 function levelLabel(level: QualityLevel, t: (key: string) => string): string {
+  if (level.index === audioOnlyLevel) return t('audioOnly');
   // Twitch's own name ("1080p60", "720p60", "480p"), as the macOS app shows it.
-  const name = level.name ?? (level.height ? `${level.height}p` : 'audio_only');
-  if (name === 'audio_only' || !level.height) return t('audioOnly');
-  return `${name}${level.isSource ? ` (${t('source')})` : ''}`;
+  return `${level.name}${level.isSource ? ` (${t('source')})` : ''}`;
 }
 
 /** The point below a button, in window coordinates, for a native menu. */
@@ -688,7 +919,41 @@ function below(element: HTMLElement): { x: number; y: number } {
   return { x: rect.left, y: rect.bottom + 4 };
 }
 
-/** The bar shows on mouse movement and hides 2.5 s later, 0.8 s after leaving; never while a menu is open. */
+/** One of the picture's holders: the stage, the stream or an ad clip (also one just removed). */
+function holdsPicture(node: EventTarget | null, stage: Element | null, stream: Element | null): boolean {
+  return node instanceof Element && (node === stage || node === stream || node.classList.contains('stage-clip'));
+}
+
+/**
+ * The focus is in one of a video's own controls: the video is the page's active element but does not
+ * match :focus itself (measured, Electron 45).
+ */
+function inOwnControls(element: Element | null): boolean {
+  return element instanceof HTMLVideoElement && !element.matches(':focus');
+}
+
+/**
+ * Keyboard focus, which keeps the bar open: what matches :focus-visible – or a video when one of its
+ * own controls took the focus during a key (the video itself does not match then, measured).
+ */
+function keyboardFocus(target: Element, keyTurn: boolean): boolean {
+  return isKeyboardFocus({
+    focusVisible: target.matches(':focus-visible'),
+    ownControls: inOwnControls(target),
+    keyTurn,
+  });
+}
+
+/** The page's focus is in `container` and matches :focus-visible (keyboard focus). */
+function keyboardFocusIn(container: Element | null): boolean {
+  const active = document.activeElement;
+  return active !== null && container?.contains(active) === true && active.matches(':focus-visible');
+}
+
+/**
+ * The bar shows on mouse movement (or a key) and hides 2.5 s later, 0.8 s after leaving; never while
+ * a menu is open or it is pinned (the shield's popover, keyboard use in the stage).
+ */
 function useBarVisibility() {
   const [visible, setVisible] = useState(true);
   const timer = useRef<number | undefined>(undefined);
@@ -701,25 +966,36 @@ function useBarVisibility() {
     }, ms);
   }, []);
 
+  // The same functions on every render: Tab from the main process and from the page's body calls
+  // them from subscriptions.
+  const pin = useCallback(() => {
+    pinned.current = true;
+    setVisible(true);
+  }, []);
+  const reveal = useCallback(() => {
+    setVisible(true);
+    schedule(hideAfterMs);
+  }, [schedule]);
+
   useEffect(() => {
     schedule(hideAfterMs);
     return () => window.clearTimeout(timer.current);
   }, [schedule]);
 
+  const unpin = () => {
+    pinned.current = false;
+    schedule(hideAfterMs);
+  };
+
   return {
     visible,
-    reveal: () => {
-      setVisible(true);
-      schedule(hideAfterMs);
-    },
+    reveal,
     leave: () => schedule(hideAfterLeaveMs),
-    pin: () => {
-      pinned.current = true;
-      setVisible(true);
-    },
-    unpin: () => {
-      pinned.current = false;
-      schedule(hideAfterMs);
+    pin,
+    /** What barPin decided for an input in the stage. */
+    follow: (change: PinChange) => {
+      if (change === 'pin') pin();
+      else if (change === 'unpin') unpin();
     },
     async withMenu<T>(show: () => Promise<T>): Promise<T> {
       // A menu opened from the keyboard: focus stays on its button, so the earlier pin stays too.
@@ -974,17 +1250,22 @@ const clipAttempts = 3;
 
 /**
  * A popular clip of the channel while ads are skipped (the macOS app's AdFiller): random among the
- * ten most viewed, none twice in a break until all were seen. `next` when one ends, `drop` when it
- * cannot play – the next is tried, and after three failures the dimmed preview stays.
+ * ten most viewed, none twice in a break until all were seen, each no taller than `maxHeight` where
+ * the clip offers that. `next` when one ends, `drop` when it cannot play – the next is tried, and
+ * after three failures the dimmed preview stays. `maxHeight` is read at each pick, as macOS reads
+ * the preferred quality: a change never replaces the clip that plays.
  */
 function useAdClip(
   login: string | null,
   active: boolean,
+  maxHeight: number,
 ): { clip: { slug: string; title: string; url: string } | null; next(): void; drop(): void } {
   const [clip, setClip] = useState<{ slug: string; title: string; url: string } | null>(null);
   const played = useRef(new Set<string>());
   const failures = useRef(0);
   const run = useRef(0);
+  const height = useRef(maxHeight);
+  height.current = maxHeight;
   const next = useCallback(() => {
     const current = ++run.current;
     if (!login) return;
@@ -992,7 +1273,7 @@ function useAdClip(
       try {
         const clips = await window.lurk.twitch.adClips(login);
         for (const slug of pickClipSlugs(clips, played.current)) {
-          const url = await window.lurk.twitch.clipSource(slug, 1080);
+          const url = await window.lurk.twitch.clipSource(slug, height.current);
           if (current !== run.current) return;
           if (url) {
             played.current.add(slug);

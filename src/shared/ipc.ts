@@ -6,7 +6,7 @@
 
 import type { Language } from './language';
 import type { CategoryWithTags, ContentType, BrowseStream, StreamLanguage, StreamSort } from './browse';
-import type { HistoryRecord, LibraryState } from './library';
+import type { AdSwitchCandidate, HistoryRecord, LibraryState } from './library';
 import type { BlockerEvent, BlockerState, FilterReport } from './blocker';
 import type { FollowsPhase } from './follows';
 import type { LiveState } from './subscriptions';
@@ -85,6 +85,7 @@ export const Channel = {
   blockerSaveFilters: 'blocker:save-filters',
   blockerReset: 'blocker:reset',
   blockerRecord: 'blocker:record',
+  blockerCheckSocket: 'blocker:check-socket',
 } as const;
 
 export type Channel = (typeof Channel)[keyof typeof Channel];
@@ -102,9 +103,22 @@ export interface AppInfo {
   twitchImport: boolean;
 }
 
-/** Menu and keyboard commands the main window acts on. */
-export type AppCommand = 'toggle-sidebar' | 'go-back' | 'focus-search' | 'refresh';
-export const appCommands: readonly AppCommand[] = ['toggle-sidebar', 'go-back', 'focus-search', 'refresh'];
+/**
+ * Menu and keyboard commands the main window acts on. 'escape' (every Escape while the main window
+ * is in fullscreen) and 'tab' (every plain Tab in the main window: no Shift, Ctrl, Cmd or Alt) come
+ * from the main process, which hears these keys also where the page does not – the video's own
+ * controls keep their keys from it. Only the player acts on them, and only while the focus is in
+ * those controls; the other listeners ignore them.
+ */
+export type AppCommand = 'toggle-sidebar' | 'go-back' | 'focus-search' | 'refresh' | 'escape' | 'tab';
+export const appCommands: readonly AppCommand[] = [
+  'toggle-sidebar',
+  'go-back',
+  'focus-search',
+  'refresh',
+  'escape',
+  'tab',
+];
 
 export type SettingsTab = 'appearance' | 'playback' | 'replay' | 'blocker' | 'privacy';
 export const settingsTabs: readonly SettingsTab[] = ['appearance', 'playback', 'replay', 'blocker', 'privacy'];
@@ -188,7 +202,7 @@ export interface LurkApi {
     /** "Von Twitch übernehmen …": opens the import window, or brings it to the front. */
     importFromTwitch(): void;
     /** The ad-break switch's candidates: subscribed channels live now, most watched first. */
-    adSwitchCandidates(excludingId: string): Promise<ChannelRef[]>;
+    adSwitchCandidates(excludingId: string): Promise<AdSwitchCandidate[]>;
   };
   /** The ad blocker: filters, log and totals (the switch is in settings). */
   blocker: {
@@ -200,6 +214,11 @@ export interface LurkApi {
     reset(): Promise<boolean>;
     /** The player: what it removed from a playlist or skipped. */
     record(event: BlockerEvent): void;
+    /**
+     * The chat, before it connects: the rule that blocks this WebSocket address, or null (blocker
+     * off, or no rule). A block is counted and logged.
+     */
+    checkSocket(url: string): Promise<string | null>;
   };
   /** The import window's own page only (the main process refuses every other sender). */
   follows: {
@@ -219,8 +238,11 @@ export interface LurkApi {
     channel(login: string): Promise<ChannelDetails | null>;
     video(id: string): Promise<VideoDetails | null>;
     top(count: number): Promise<LiveStream[]>;
-    /** The master playlist address of a new session. */
-    playback(target: PlayTarget, source?: PlaybackSource): Promise<string>;
+    /**
+     * The master playlist address of a new session. `lowLatency` false turns Twitch's low latency
+     * off – only the player's own live session follows the setting; everything else leaves it out.
+     */
+    playback(target: PlayTarget, source?: PlaybackSource, lowLatency?: boolean): Promise<string>;
     /** Popular clips of a channel, for ad breaks (asked once per channel while Lurk runs). */
     adClips(login: string): Promise<AdClip[]>;
     /** A clip's playable address, at most `maxHeight` high when the clip offers it. */

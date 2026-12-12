@@ -39,6 +39,15 @@
     "reset": "Auf Standard zurücksetzen …"
   },
   "playback": {
+    "videoSection": "Video",
+    "quality": {
+      "label": "Bevorzugte Qualität",
+      "auto": "Automatisch",
+      "source": "Quelle (beste Qualität)",
+      "audio": "Nur Audio"
+    },
+    "lowLatency": "Niedrige Latenz bei Live-Streams",
+    "lowLatencyNote": "Weniger Verzögerung zum Streamer, puffert bei schwacher Verbindung aber eher.",
     "browseSection": "Entdecken & Kategorien",
     "hoverPreview": "Live-Vorschau beim Überfahren einer Kachel",
     "hoverPreviewNote": "Verweilt der Mauszeiger kurz auf einem Live-Stream, spielt die Kachel ihn ohne Ton in niedriger Qualität ab. Das kostet etwas Datenvolumen. Ist im System „Bewegung reduzieren“ eingeschaltet, bleibt das Standbild.",

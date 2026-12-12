@@ -15,10 +15,13 @@ export function ChatPanel({
   login,
   thirdPartyEmotes,
   animatedEmotes,
+  note = null,
 }: {
   login: string;
   thirdPartyEmotes: boolean;
   animatedEmotes: boolean;
+  /** A line under the header (during the ad-break switch: whose chat this is, who is on screen). */
+  note?: string | null;
 }) {
   const { t } = useTranslation('chat');
   const chat = useChat(login, thirdPartyEmotes);
@@ -40,19 +43,23 @@ export function ChatPanel({
 
   return (
     <aside className="chat-panel" aria-label={t('title')}>
-      <header className="chat-header">
-        <span className="chat-title">{t('title')}</span>
-        <span className="chat-channel">#{login.toLowerCase()}</span>
-        <span className="chat-status">
-          {chat.status === 'connected' ? (
-            <span className="chat-dot" title={t('connected')} role="img" aria-label={t('connected')} />
-          ) : (
-            <span title={t('connecting')}>
-              <Spinner size="mini" label={t('connecting')} />
-            </span>
-          )}
-        </span>
-      </header>
+      <div className="chat-head">
+        <header className="chat-header">
+          <span className="chat-title">{t('title')}</span>
+          <span className="chat-channel">#{login.toLowerCase()}</span>
+          {/* Blocked by the ad blocker: no status (the line in the chat says why), as on macOS. */}
+          <span className="chat-status">
+            {chat.status === 'blocked' ? null : chat.status === 'connected' ? (
+              <span className="chat-dot" title={t('connected')} role="img" aria-label={t('connected')} />
+            ) : (
+              <span title={t('connecting')}>
+                <Spinner size="mini" label={t('connecting')} />
+              </span>
+            )}
+          </span>
+        </header>
+        {note ? <p className="chat-note">{note}</p> : null}
+      </div>
       <div
         className="chat-scroll"
         onMouseEnter={() => setHovering(true)}

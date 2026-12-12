@@ -1,10 +1,11 @@
-// Live channels for the tour, chosen before the steps, and the ways a person asks Twitch again.
-// Twitch's answers differ by region and moment (on GitHub's machines the search sometimes lists a big
-// live channel as offline, and a channel, a list or a video now and then answers "service error" or
-// times out); the steps are about Lurk, not about Twitch. Each helper still fails when Lurk itself
-// shows nothing, the wrong thing, or no way to ask again.
+// Live channels for the tour, chosen before the steps, the ways a person asks Twitch again, the
+// player bar's quality menu, and the stream's picture-in-picture. Twitch's answers differ by region
+// and moment (on GitHub's machines the search sometimes lists a big live channel as offline, and a
+// channel, a list or a video now and then answers "service error" or times out); the steps are about
+// Lurk, not about Twitch. Each helper still fails when Lurk itself shows nothing, the wrong thing,
+// or no way to ask again.
 
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import deBrowse from '../locales/de/browse.json' with { type: 'json' };
 import deCommon from '../locales/de/common.json' with { type: 'json' };
 import dePlayer from '../locales/de/player.json' with { type: 'json' };
@@ -99,12 +100,18 @@ export async function channelShown(page: Page): Promise<void> {
   await shown(page, front(page).locator('.art-head'));
 }
 
-/**
- * Plays a live channel from the sidebar search, until the picture runs. Twitch's search now and then
- * answers without channels (CI, 2026-11-24), and Lurk keeps an answer for its term; the tour then
- * types the channel's twitch.tv link and plays it from the channel page, as a person would.
- */
+/** Plays a live channel from the sidebar search (openFromSearch), until the picture runs. */
 export async function playFromSearch(page: Page, login: string): Promise<void> {
+  await openFromSearch(page, login);
+  await playing(page, 2);
+}
+
+/**
+ * Opens a live channel's player from the sidebar search. Twitch's search now and then answers
+ * without channels (CI, 2026-11-24), and Lurk keeps an answer for its term; the tour then types the
+ * channel's twitch.tv link and plays it from the channel page, as a person would.
+ */
+export async function openFromSearch(page: Page, login: string): Promise<void> {
   const de = await german(page);
   const shell = de ? deShell : enShell;
   const browse = de ? deBrowse : enBrowse;
@@ -131,7 +138,6 @@ export async function playFromSearch(page: Page, login: string): Promise<void> {
     await channelShown(page);
     await front(page).getByRole('button', { name: browse.channel.watchNow, exact: true }).click();
   }
-  await playing(page, 2);
 }
 
 /**
@@ -161,4 +167,91 @@ export async function playing(page: Page, seconds: number): Promise<void> {
       { timeout: 60_000 },
     )
     .toBeGreaterThan(seconds);
+}
+
+/**
+ * Picks `label` from the player bar's quality menu, a system menu (Playwright cannot click it), and
+ * answers with the labels the menu listed. Only that menu is answered; the app menu, rebuilt on a
+ * settings change meanwhile, passes.
+ */
+export async function chooseQuality(app: ElectronApplication, page: Page, label: string): Promise<string[]> {
+  const player = (await german(page)) ? dePlayer : enPlayer;
+  await app.evaluate(
+    ({ Menu }, { label, auto }) => {
+      const original = Menu.buildFromTemplate;
+      Menu.buildFromTemplate = ((template: Electron.MenuItemConstructorOptions[]) => {
+        if (template[0]?.label !== auto) return original(template);
+        Menu.buildFromTemplate = original;
+        (globalThis as unknown as { tourMenu: string[] }).tourMenu = template.map((entry) => String(entry.label));
+        return {
+          popup: (options: Electron.PopupOptions = {}) => {
+            (template.find((entry) => entry.label === label)?.click as (() => void) | undefined)?.();
+            options.callback?.();
+          },
+        } as unknown as Electron.Menu;
+      }) as typeof Menu.buildFromTemplate;
+    },
+    { label, auto: player.auto },
+  );
+  await page.getByRole('region', { name: player.player }).hover();
+  await page.getByTitle(player.quality).click();
+  const listed = await app.evaluate(() => (globalThis as unknown as { tourMenu: string[] }).tourMenu);
+  // The bar's button keeps the focus after the click, and focus keeps the bar open.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  return listed;
+}
+
+/**
+ * The stream's picture-in-picture, as the page sees it: whether the stream's video holds the window,
+ * whether any element does, and how often the video it was last entered on has left it since.
+ */
+export type PictureInPicture = { stream: boolean; open: boolean; left: number };
+
+export function pictureInPicture(page: Page): Promise<PictureInPicture> {
+  return page.evaluate(() => {
+    const stream = document.querySelector('video.stage-video:not(.stage-clip)');
+    const noted = (window as unknown as { tourPip?: { left: number } }).tourPip;
+    return {
+      stream: stream !== null && document.pictureInPictureElement === stream,
+      open: document.pictureInPictureElement !== null,
+      left: noted?.left ?? 0,
+    };
+  });
+}
+
+/**
+ * Puts the stream's video into picture-in-picture, as the button of its own controls does, and counts
+ * from now on how often it leaves it; the stream must have its picture (Chromium refuses before its
+ * metadata). Chromium asks for a user gesture, which Playwright's evaluate carries. A refusal –
+ * picture-in-picture not supported or not enabled on this system – fails with Chromium's own words;
+ * it is never skipped.
+ */
+export async function enterPictureInPicture(page: Page): Promise<void> {
+  const answer = await page.evaluate(async () => {
+    const enabled = document.pictureInPictureEnabled;
+    const stream = document.querySelector<HTMLVideoElement>('video.stage-video:not(.stage-clip)');
+    if (!stream) return { entered: false, enabled, refusal: 'no stream video', width: 0, height: 0 };
+    const noted = { left: 0 };
+    (window as unknown as { tourPip: typeof noted }).tourPip = noted;
+    stream.addEventListener('leavepictureinpicture', () => noted.left++);
+    try {
+      const pip = await stream.requestPictureInPicture();
+      return { entered: true, enabled, refusal: null, width: pip.width, height: pip.height };
+    } catch (error) {
+      return { entered: false, enabled, refusal: String(error), width: 0, height: 0 };
+    }
+  });
+  expect(
+    { entered: answer.entered, enabled: answer.enabled, refusal: answer.refusal },
+    "Chromium's answer to the stream's picture-in-picture",
+  ).toEqual({ entered: true, enabled: true, refusal: null });
+  expect(answer.width * answer.height, 'the picture-in-picture window has a size').toBeGreaterThan(0);
+  expect(await pictureInPicture(page)).toEqual({ stream: true, open: true, left: 0 });
+}
+
+/** Closes a picture-in-picture window if one is open (a step's or a file's cleanup). */
+export async function leavePictureInPicture(page: Page): Promise<void> {
+  await page
+    .evaluate(() => (document.pictureInPictureElement ? document.exitPictureInPicture() : undefined))
+    .catch(() => undefined);
 }

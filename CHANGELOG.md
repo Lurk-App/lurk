@@ -6,14 +6,98 @@ All notable changes to Lurk are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- While a live stream plays, the player asks Twitch for the channel again every minute, as the
+  macOS app does: title, category, viewers and uptime stay current without restarting the stream.
+- During the ad-break switch, a line under the chat's header says whose chat it is and which
+  channel is on screen, as in the macOS app.
+- When an ad-blocker rule matches the chat, the chat says so in a line with the rule and stops,
+  as in the macOS app, instead of trying to connect again and again; the blocked attempt is counted
+  and logged once.
+- Settings → Wiedergabe → Video, as in the macOS app: "Bevorzugte Qualität" (Automatisch, Quelle,
+  1080p down to 160p, Nur Audio), which a stream starts in, and "Niedrige Latenz bei Live-Streams"
+  (on), which can be turned off for the player's own live stream. Both apply from the next stream.
+- "Nur Audio" in the player bar's quality menu, last, as in the macOS app, and as the preferred
+  quality from a stream's start: the stream's sound alone, from Twitch's audio-only playlist, on a
+  dark stage. The second source and the ad-break switch play the picture meanwhile, as in the macOS
+  app; chosen while one of them plays, the stream's sound alone follows as soon as the break they
+  avoid is over.
+- The preferred quality also applies to the channel the ad-break switch shows (720p for
+  "Automatisch" and "Nur Audio") and to the channel's clips during skipped ads, as in the macOS app.
+- When the ad filter fails and the stream plays on unfiltered, a warning says so for 7 s, as in the
+  macOS app.
+- The player by keyboard: a key pressed in the picture shows the bar, and keyboard focus or Tab in
+  the picture keeps it open, as the video's own controls stay – Tab also from those controls, after
+  a mouse click into them too –; a mouse click in the picture lets it hide again. A live channel's
+  picture is named "Stream von …" for screen readers. Keyboard focus follows the picture: during a
+  hidden ad break to the clip or the player, and back to the stream afterwards. Lurk adds no
+  single-key shortcuts; the video's own keys stay as they are.
+
 ### Changed
 
 - Lurk for macOS is built for Macs with an Apple chip only; Intel Macs are not supported.
+- The chat stands beside every live channel, as in the macOS app: also while the stream loads,
+  beside an offline channel and when the stream fails; it no longer appears late and narrows the
+  picture mid-load.
+- During the ad-break switch the other channel plays in the quality it was read in, no longer in the
+  one chosen in the bar or automatically, and the bar keeps naming the stream's own quality, as in
+  the macOS app. A quality chosen in the bar meanwhile applies when the stream returns.
+- In fullscreen, during the ad-break switch, the channel badge names the channel in the picture,
+  with that channel's own title, kept current while it shows; its ring shows for every live channel.
+- Raids are watched once the stream plays, as in the macOS app, no longer beside an offline
+  channel. When an ad-blocker rule matches Twitch's raid connection, raids stop for that player
+  without a word instead of being tried again every minute; the blocked attempt is counted and
+  logged once.
+- When a live stream fails, Lurk tries what the macOS app tries, in its order: it hides a break
+  that has begun, goes back from the second source to the first, plays on without the ad filter
+  (for that channel, also after "Erneut versuchen" and the shield's switch), comes back from the
+  ad-break switch's channel, and only then shows the error. A stream whose playlist stops growing
+  for 30 s counts as failed; the macOS app gives up after about 9 s, but Lurk waits longer, so that
+  a short hiccup at Twitch is not taken for a failure, which while the ad filter is on would blame
+  the filter (the picture still stops once what was loaded has played, until Twitch sends more).
+  Unlike macOS, a second source that failed is not used again until the quality or the shield
+  changes, a channel of the ad-break switch that failed is not shown again in that break, and a
+  break hidden after a failure whose stream can no longer be read, or stops growing, ends in the
+  error screen instead of staying hidden.
+- The error screen says what Twitch answered, in the macOS app's words – content for subscribers
+  only or not in this region, an HTTP status, Twitch's own message, an unexpected answer – or, when
+  Twitch did not answer, to check the internet connection, as the lists say, instead of a technical
+  English message; when the picture itself fails, it shows the title and "Erneut versuchen" alone.
+  A live channel whose stream ended between asking for the channel and opening its playlist shows
+  the offline panel instead of "HTTP 404", as in the macOS app.
+- Switching the ad blocker while the ad-break switch shows another channel keeps that channel and
+  plays it again, as in the macOS app, instead of going back to the chosen channel; the chat's note
+  stays.
+- Picture-in-picture, from the video's own controls, is the stream's alone: the channel's clip during
+  a hidden ad break no longer offers it, and the window keeps the stream's paused picture meanwhile
+  (the macOS app shows the clip there). The window stays open while Lurk changes what plays – the
+  ad blocker's switch, the quality, "Nur Audio" (the window keeps the last picture while the sound
+  plays on), the ad-break switch, a hidden ad break, "Erneut versuchen".
 
 ### Fixed
 
+- After sleep or a network change the raid connection could stay dead without a word, and a raid
+  was missed. As in the macOS app, Lurk now notices a connection that has gone quiet and connects
+  again, asks again when Twitch refuses the subscription, and follows Twitch's request to connect
+  anew at once.
 - The rows in "Live aus deinen Abos" did nothing: a click, and "Ansehen", "Kanal öffnen" and
   "Kategorie „…“ öffnen" in their menu, now open the player, the channel and the category again.
+- A stream whose playlist or video could not be loaded was started again and again without end,
+  and a playlist request that got no answer was given up at once; now a lost request is asked
+  again, restarts are limited, and what is left follows the failure order above.
+- At a break with the ad filter on, a playlist with nothing but ads could stop the stream; Lurk now
+  waits up to 12 s for content, as the macOS app does.
+- During a hidden ad break the stream could be started from the keyboard, the picture-in-picture
+  window or the system's media keys, and the ad played under the preview; it now stays paused, as in
+  the macOS app.
+- During the ad-break switch the ad blocker's log named the chosen channel for ads removed from the
+  other channel's stream; it now names the channel on screen, as the macOS app does.
+- Tab from the video's own controls skipped the player's bar once it had hidden, and the picture's
+  focus ring was cut off at its edge.
+- Escape did not leave fullscreen while one of the video's own controls had the focus.
+- The picture-in-picture window stayed open, with the stream's last picture, after leaving the
+  player or opening another channel; it now closes then.
 
 ## [0.1.0] - 2026-11-24
 
