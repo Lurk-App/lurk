@@ -50,6 +50,7 @@
     "settings": "Filter und Protokoll …"
   },
   "clipLabel": "Beliebter Clip während der Werbung",
+  "streamLabel": "Stream von {{name}}",
   "detourTitle": "Werbepause bei {{primary}} – du siehst solange {{channel}}",
   "detourBack": "Automatisch zurück in ca. {{seconds}} s",
   "detourBackLater": "Automatisch zurück, sobald die Werbung vorbei ist",

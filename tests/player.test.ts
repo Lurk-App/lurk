@@ -3,6 +3,7 @@ import { formatDuration, formatRelative, formatUptime } from '@shared/format';
 import { applyPatch, defaultSettings, normalizeSettings } from '@shared/settings';
 import { asksLowLatency, isPlaylistHost, usherUrl } from '@shared/usher';
 import { navigate, initialNavigation, type NavigationState } from '../src/renderer/src/shell/router';
+import { movesPictureFocus, pictureHolder } from '../src/renderer/src/player/pictureFocus';
 
 const token = { value: '{"a":1}', signature: 'abc' };
 
@@ -130,5 +131,48 @@ describe('players in the navigation', () => {
     // The same player further down leaves the stack.
     expect(state.path.filter((route) => route.kind === 'play')).toHaveLength(2);
     expect(state.path.at(-1)).toEqual({ kind: 'play', target: { kind: 'live', login: 'b' } });
+  });
+});
+
+describe('keyboard focus in the picture', () => {
+  const plays = { playing: true, skipping: false, clipShown: false, streamShown: true, streamFocused: false };
+
+  it('is the stream while it plays, also while it is attached anew with the focus on it', () => {
+    expect(pictureHolder(plays)).toBe('stream');
+    // A switch, the shield or a quality attaches it anew: Chromium keeps the focus on it meanwhile.
+    expect(pictureHolder({ ...plays, streamShown: false, streamFocused: true })).toBe('stream');
+    // Attached anew after a hidden break, from a clip or the stage: the stage until it shows.
+    expect(pictureHolder({ ...plays, streamShown: false })).toBe('stage');
+  });
+
+  it('goes to the clip while one plays during skipped ads, else to the stage', () => {
+    // The stream is inert then; Chromium would leave the focus on it.
+    expect(pictureHolder({ ...plays, skipping: true, streamFocused: true })).toBe('stage');
+    expect(pictureHolder({ ...plays, skipping: true, clipShown: true })).toBe('clip');
+    // The pre-roll wait: the stream is not on screen yet.
+    expect(pictureHolder({ ...plays, playing: false, skipping: true, streamShown: false, clipShown: true })).toBe(
+      'clip',
+    );
+    // The break is over and the clip still on screen for a moment: back to the stream.
+    expect(pictureHolder({ ...plays, clipShown: true, streamFocused: false })).toBe('stream');
+  });
+
+  it('is the stage while the page loads, is offline or failed', () => {
+    expect(pictureHolder({ ...plays, playing: false, streamShown: false })).toBe('stage');
+    // A failure while the stream had the focus: it is hidden, the stage takes it.
+    expect(pictureHolder({ ...plays, playing: false, streamShown: false, streamFocused: true })).toBe('stage');
+  });
+
+  it('moves only from inside the picture, and only when its holder changed', () => {
+    expect(movesPictureFocus('stream', 'stage')).toBe(true);
+    expect(movesPictureFocus('stage', 'clip')).toBe(true);
+    expect(movesPictureFocus('clip', 'stream')).toBe(true);
+    // An ad clip that ended took the focus with it: the next one, or the stage, gets it.
+    expect(movesPictureFocus('gone', 'clip')).toBe(true);
+    expect(movesPictureFocus('gone', 'stage')).toBe(true);
+    expect(movesPictureFocus('stream', 'stream')).toBe(false);
+    // The bar, a banner, the chat, the sidebar: the focus stays where the person put it.
+    expect(movesPictureFocus('elsewhere', 'stage')).toBe(false);
+    expect(movesPictureFocus('elsewhere', 'stream')).toBe(false);
   });
 });

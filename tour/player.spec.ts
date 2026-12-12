@@ -517,22 +517,107 @@ test('the bar shows quality and hides after a while', async () => {
   await expect(quality).toContainText(/\d{3,4}p|audio|Audio/);
   await page.waitForTimeout(500);
   await page.screenshot({ path: path.join(screenshots, 'player-dark.png') });
-  // Focus in the bar keeps it open (checked below). The chat toggle clicked earlier may still have it
-  // once the settings window hands the focus back (seen locally, 2026-11-24).
+  // Keyboard focus keeps it open (the next step). The chat toggle clicked earlier may still have the
+  // focus once the settings window hands it back (seen locally, 2026-11-24).
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.mouse.move(5, 5);
   await expect(page.locator('.control-bar')).not.toHaveClass(/is-visible/, { timeout: 5_000 });
-  // Hidden, the bar is out of the Tab order; focus on the stage brings it back.
+  // Hidden, the bar is out of the Tab order.
   await expect(quality).toBeHidden();
-  await video().focus();
-  await expect(page.locator('.control-bar')).toHaveClass(/is-visible/);
-  // Keyboard focus in the bar keeps it open past the 2.5 s (the video's own controls take Tab
-  // first, so the step lands on the quality button directly, after a key press).
+});
+
+/** Whether `locator`'s element has the page's focus (a video also while one of its own controls has it). */
+const hasFocus = (locator: ReturnType<Page['locator']>) =>
+  locator.evaluate((element) => document.activeElement === element);
+
+test("by keyboard: the picture has a name and a ring, Tab reaches the bar through the video's own controls", async () => {
+  const bar = page.locator('.control-bar');
+  const quality = page.getByTitle(player.quality);
+  const name = ((await page.locator('.info-strip .link').first().textContent()) ?? '').trim();
+  // The picture's name for screen readers (the macOS app's AVPlayerView gets one from the system).
+  await expect(video()).toHaveAccessibleName(player.streamLabel.replace('{{name}}', name));
+  await expect(bar).not.toHaveClass(/is-visible/);
+  // A key first, so the focus counts as the keyboard's, as Tab into the stage would bring it.
   await page.keyboard.press('Shift');
-  await quality.focus();
+  await video().focus();
+  // The focus ring inside the picture's edge: the stage clips anything outside it.
+  expect(
+    await video().evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { visible: element.matches(':focus-visible'), style: style.outlineStyle, offset: style.outlineOffset };
+    }),
+  ).toEqual({ visible: true, style: 'solid', offset: '-2px' });
+  // Focus on the stage shows the bar; keyboard focus in the picture keeps it open past its 2.5 s, as
+  // the video's own controls stay while they have it.
+  await expect(bar).toHaveClass(/is-visible/);
   await page.waitForTimeout(3_000);
-  await expect(page.locator('.control-bar')).toHaveClass(/is-visible/);
+  await expect(bar).toHaveClass(/is-visible/);
+  await page.screenshot({ path: path.join(screenshots, 'player-keyboard.png') });
+  // Tab goes through the video's own controls – their keys never reach the page, so nothing but the
+  // focus keeps the bar open meanwhile – and then to the bar's first control.
+  await page.keyboard.press('Tab');
+  expect(await hasFocus(video()), 'Tab from the video into its own controls').toBe(true);
+  await page.waitForTimeout(3_000);
+  await expect(bar).toHaveClass(/is-visible/);
+  let presses = 1;
+  while (presses < 15 && !(await hasFocus(quality))) {
+    await page.keyboard.press('Tab');
+    presses += 1;
+  }
+  test
+    .info()
+    .annotations.push({ type: "Tab presses from the video to the bar's first control", description: `${presses}` });
+  await expect(quality).toBeFocused();
+  expect(presses, 'Tab presses through the video and its own controls').toBeGreaterThan(1);
+  // Keyboard focus in the bar keeps it open.
+  await page.waitForTimeout(3_000);
+  await expect(bar).toHaveClass(/is-visible/);
+  await expect(quality).toBeFocused();
+  // Focus leaving the stage lets it hide again.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await expect(bar).not.toHaveClass(/is-visible/, { timeout: 5_000 });
+});
+
+test('keyboard focus on the stream stays on it while it is attached anew', async () => {
+  // "Nur Audio" from the bar's menu – a system menu the tour answers – plays the stream anew from
+  // its audio-only playlist. The click comes from a script, so the focus stays on the video meanwhile.
+  await app.evaluate(
+    ({ Menu }, { label, auto }) => {
+      const original = Menu.buildFromTemplate;
+      Menu.buildFromTemplate = ((template: Electron.MenuItemConstructorOptions[]) => {
+        if (template[0]?.label !== auto) return original(template);
+        Menu.buildFromTemplate = original;
+        return {
+          popup: (options: Electron.PopupOptions = {}) => {
+            (template.find((entry) => entry.label === label)?.click as (() => void) | undefined)?.();
+            options.callback?.();
+          },
+        } as unknown as Electron.Menu;
+      }) as typeof Menu.buildFromTemplate;
+    },
+    { label: player.audioOnly, auto: player.auto },
+  );
+  const source = () => video().evaluate((element: HTMLVideoElement) => element.currentSrc);
+  const before = await source();
+  await page.keyboard.press('Shift');
+  await page.evaluate((title) => {
+    document.querySelector<HTMLButtonElement>(`.control-bar [title="${title}"]`)!.click();
+    document.querySelector<HTMLVideoElement>('video.stage-video:not(.stage-clip)')!.focus();
+  }, player.quality);
+  await expect.poll(source, { timeout: 30_000 }).not.toBe(before);
+  // Hidden while it is attached anew, then shown and playing: the focus on it throughout (Chromium
+  // keeps it; Lurk moves it to the stage only where the stream cannot have it).
+  await expect(video()).toHaveClass(/is-visible/, { timeout: 30_000 });
+  const start = await video().evaluate((element: HTMLVideoElement) => element.currentTime);
+  await expect
+    .poll(() => video().evaluate((element: HTMLVideoElement) => element.currentTime), { timeout: 20_000 })
+    .toBeGreaterThan(start + 1);
+  expect(await hasFocus(video()), 'the stream has the focus after it was attached anew').toBe(true);
+  expect(await video().evaluate((element) => element.matches(':focus-visible'))).toBe(true);
+  // Back to "Automatisch" for the steps after this one.
+  await chooseQuality(app, page, player.auto);
+  await expect(page.getByTitle(player.quality)).toContainText(player.auto);
+  await expect.poll(async () => (await media()).height, { timeout: 30_000 }).toBeGreaterThan(0);
 });
 
 test('fullscreen shows the cinema layout, Escape leaves it', async () => {
@@ -552,6 +637,29 @@ test('fullscreen shows the cinema layout, Escape leaves it', async () => {
   await page.keyboard.press('Escape');
   await expect(page.locator('.window')).not.toHaveClass(/is-cinema/, { timeout: 10_000 });
   await expect(page.locator('.info-strip')).toBeVisible();
+  // By keyboard: the bar's button with Return, and Escape from the video's own controls, whose keys
+  // Chromium keeps from the page – the main process passes Escape on. Sent as real input from the
+  // main process: Playwright's keys do not pass it.
+  await stage.hover();
+  await page.keyboard.press('Shift');
+  await page.locator('.control-bar .bar-icon').last().focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.window')).toHaveClass(/is-cinema/, { timeout: 10_000 });
+  await page.waitForTimeout(800);
+  await page.keyboard.press('Shift');
+  await video().focus();
+  await page.keyboard.press('Tab');
+  expect(
+    await video().evaluate((element) => document.activeElement === element && !element.matches(':focus')),
+    "focus in the video's own controls",
+  ).toBe(true);
+  const mainWindow = await app.browserWindow(page);
+  await mainWindow.evaluate((browserWindow) => {
+    browserWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+    browserWindow.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+  });
+  await expect(page.locator('.window')).not.toHaveClass(/is-cinema/, { timeout: 10_000 });
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 });
 
 // The minute's question about the playing channel (as the macOS app: a minute after the start, then a

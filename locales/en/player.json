@@ -50,6 +50,7 @@
     "settings": "Filters and Log …"
   },
   "clipLabel": "Popular clip during the ad",
+  "streamLabel": "Stream of {{name}}",
   "detourTitle": "Ad break on {{primary}} – meanwhile you watch {{channel}}",
   "detourBack": "Back automatically in about {{seconds}} s",
   "detourBackLater": "Back automatically once the ad is over",

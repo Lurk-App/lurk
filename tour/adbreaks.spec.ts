@@ -325,6 +325,22 @@ test.afterAll(async () => {
 const video = () => page.locator('video.stage-video:not(.stage-clip)');
 const currentTime = () => video().evaluate((element: HTMLVideoElement) => element.currentTime);
 const banners = () => page.locator('.banners');
+/** Where the page's focus is: the stream, the ad clip, the stage, or something else. */
+const focused = () =>
+  page.evaluate(() => {
+    const active = document.activeElement;
+    if (!active || active === document.body) return 'nothing';
+    if (active.matches('video.stage-clip')) return 'clip';
+    if (active.matches('video.stage-video')) return 'stream';
+    if (active.matches('.stage')) return 'stage';
+    return active.tagName.toLowerCase();
+  });
+/** The stream gets the keyboard's focus (a key first, so the focus counts as the keyboard's). */
+async function focusStream(): Promise<void> {
+  await page.keyboard.press('Shift');
+  await video().focus();
+  expect(await focused()).toBe('stream');
+}
 
 /**
  * Until Twitch shows no ad of its own in either session and Lurk hides nothing, so the next break is
@@ -412,6 +428,8 @@ test('a mid-roll is hidden once it is reached, a clip plays, then the stream goe
   // break asks again.
   for (let attempt = 1; attempt <= 2; attempt++) {
     if (attempt > 1) await twitchAdsOver();
+    // Keyboard focus on the stream when the break begins goes to the clip once it plays (part 9a).
+    await focusStream();
     await planAd('all', 45);
     await expect(banners()).toContainText(player.midrollTitle, { timeout: 30_000 });
     const shown = await clip
@@ -423,6 +441,8 @@ test('a mid-roll is hidden once it is reached, a clip plays, then the stream goe
   }
   await expect(clip).toBeVisible();
   await expect(banners()).toContainText(player.clipDetail.split('{{')[0]!.trim());
+  await expect.poll(focused, { message: 'the focus once the clip plays' }).toBe('clip');
+  expect(await clip.evaluate((element) => element.matches(':focus-visible'))).toBe(true);
   await page.screenshot({ path: path.join(screenshots, 'player-werbung-clip.png') });
   // The hidden stream cannot be started meanwhile (part 9a): it is out of the Tab order (inert), and
   // a start from elsewhere – a key on it, the picture-in-picture window, the system's media keys – is
@@ -437,11 +457,11 @@ test('a mid-roll is hidden once it is reached, a clip plays, then the stream goe
   const reached = await video().evaluate((element) => document.activeElement === element);
   expect(await hidden(), 'the break still hidden after Shift+Tab').toBe(true);
   expect(reached, 'Shift+Tab from the clip on the hidden stream').toBe(false);
-  // Chromium leaves the focus on a video that was focused when the break began (no focus fixup for
-  // `inert`), and its keys still reach it; focus() stands in for that (it does focus an inert video
-  // in Electron). Space on it – Chromium's own controls start a focused video with it, on every
-  // system –, then play() as the picture-in-picture window and the media keys call it: each start
-  // reaches the guard ('play' fires) and is paused again.
+  // Lurk moves the focus off the stream when the break begins (above): Chromium would leave it there
+  // (no focus fixup for `inert`), and its keys would still reach it. Should anything focus it again –
+  // focus() does focus an inert video in Electron –, Space on it – Chromium's own controls start a
+  // focused video with it, on every system –, then play() as the picture-in-picture window and the
+  // media keys call it: each start reaches the guard ('play' fires) and is paused again.
   await video().evaluate((element: HTMLVideoElement) => {
     const starts = { count: 0 };
     element.addEventListener('play', () => starts.count++);
@@ -507,12 +527,27 @@ test('without clips, the dimmed preview shows during the break', async () => {
   test.setTimeout(300_000);
   await twitchAdsOver();
   await page.evaluate(() => window.lurk.settings.update({ blocker: { adFillClips: false } }));
+  // Keyboard focus on the stream when the break begins goes to the stage (part 9a): Chromium would
+  // leave it on the inert stream, whose keys would still reach it.
+  await focusStream();
   await planAd('all', 30);
   await expect(banners()).toContainText(player.midrollTitle, { timeout: 40_000 });
   await expect(page.locator('.ad-backdrop')).toBeVisible();
   await expect(banners()).toContainText(player.midrollDetail);
   await expect(page.locator('.stage-clip')).toHaveCount(0);
+  expect(await focused(), 'the focus during the break').toBe('stage');
+  // The ring inside the stage's edge, drawn over the preview that fills it.
+  expect(
+    await page.locator('.stage').evaluate((element) => {
+      const ring = getComputedStyle(element, '::after');
+      return { visible: element.matches(':focus-visible'), style: ring.outlineStyle, offset: ring.outlineOffset };
+    }),
+  ).toEqual({ visible: true, style: 'solid', offset: '-2px' });
+  await page.screenshot({ path: path.join(screenshots, 'player-werbung-fokus.png') });
   await expect(banners()).not.toContainText(player.midrollTitle, { timeout: 60_000 });
+  // Back to the stream once it shows again.
+  await expect.poll(focused, { message: 'the focus after the break' }).toBe('stream');
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.evaluate(() => window.lurk.settings.update({ blocker: { adFillClips: true } }));
 });
 

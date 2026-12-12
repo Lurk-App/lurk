@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent,
@@ -47,6 +48,7 @@ import type { Route } from '../shell/router';
 import { ChatPanel } from '../chat/ChatPanel';
 import { useSettings } from '../useSettings';
 import { PlayerEngine, type QualityLevel } from './engine';
+import { movesPictureFocus, pictureHolder, type PictureFocus } from './pictureFocus';
 import { useRaids, type PendingRaid } from './useRaids';
 import './player.css';
 
@@ -79,6 +81,9 @@ export function PlayerPage({
   const { t, i18n } = useTranslation('player');
   const language = i18n.language;
   const video = useRef<HTMLVideoElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  /** The ad clip on the stage, while one is there. */
+  const clipVideo = useRef<HTMLVideoElement | null>(null);
   const engine = useRef<PlayerEngine | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [phase, setPhase] = useState<Phase>('loading');
@@ -438,15 +443,59 @@ export function PlayerPage({
     };
   }, [windowTitle]);
 
-  // Escape leaves fullscreen.
+  // Escape leaves fullscreen (a desktop addition: the macOS app has no Escape of its own). An open
+  // popover takes it first (it stops the key).
   useEffect(() => {
     if (!fullScreen) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') window.lurk.setFullScreen(false);
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // The video's own controls keep their keys from the page (measured, Electron 45): there the main
+    // process passes Escape on. The video itself does not match :focus while one of them has it.
+    const stop = window.lurk.onCommand((command) => {
+      const active = document.activeElement;
+      if (command === 'escape' && active instanceof HTMLVideoElement && !active.matches(':focus')) {
+        window.lurk.setFullScreen(false);
+      }
+    });
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      stop();
+    };
   }, [fullScreen]);
+
+  /** The last input: focus in the video's own controls is the keyboard's after a key. */
+  const lastInput = useRef<'key' | 'pointer'>('pointer');
+  /**
+   * What last took the focus, when it holds the picture (the stream, an ad clip or the stage); a
+   * pointer press clears it.
+   */
+  const pictureFocus = useRef<Element | null>(null);
+  /** Lurk moves the focus itself: the picture changed under it. */
+  const focusMoving = useRef(false);
+  useEffect(() => {
+    const onKey = () => {
+      lastInput.current = 'key';
+    };
+    const onPointer = () => {
+      lastInput.current = 'pointer';
+      pictureFocus.current = null;
+    };
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target;
+      pictureFocus.current =
+        target instanceof Element && holdsPicture(target, stage.current, video.current) ? target : null;
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('pointerdown', onPointer, true);
+    window.addEventListener('focusin', onFocusIn, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('pointerdown', onPointer, true);
+      window.removeEventListener('focusin', onFocusIn, true);
+    };
+  }, []);
 
   const link = target.kind === 'live' ? twitchUrl({ kind: 'channel', login: target.login }) : twitchUrl(target);
   // As the macOS app (PlayerModel.isLive): the chat, its button, the switch's "…" entry and the
@@ -514,22 +563,72 @@ export function PlayerPage({
   const skipping = phase === 'preroll' || (phase === 'playing' && adHide !== null);
   // Once a clip played in this break, the next one takes its place without the preview in between.
   const clipShown = adClip.clip !== null && playingClip !== null;
+  // For screen readers: the channel in the picture (during the ad-break switch the other one).
+  const pictureName = badge?.channel.displayName ?? (target.kind === 'live' ? target.login : null);
+
+  // Keyboard focus in the picture follows it (D17): when a hidden break begins, to the clip while one
+  // plays, else to the stage (Chromium leaves it on the `inert` stream); back to the stream after the
+  // break; to the next clip when one ends; to the stage when the stream fails. Never from the bar, a
+  // banner or the rest of the window, and nothing when the picture never had it.
+  const playing = phase === 'playing';
+  const streamShown = playing && !reattaching;
+  const clipSlug = clipShown ? (adClip.clip?.slug ?? null) : null;
+  useLayoutEffect(() => {
+    const stream = video.current;
+    const stageElement = stage.current;
+    if (!stream || !stageElement) return;
+    const active = document.activeElement;
+    const holder = pictureHolder({ playing, skipping, clipShown, streamShown, streamFocused: active === stream });
+    const focus: PictureFocus =
+      active === stream
+        ? 'stream'
+        : active === stageElement
+          ? 'stage'
+          : holdsPicture(active, stageElement, stream)
+            ? 'clip'
+            : // An ad clip removed while it had the focus left it on the body.
+              (!active || active === document.body) && pictureFocus.current?.isConnected === false
+              ? 'gone'
+              : 'elsewhere';
+    if (!movesPictureFocus(focus, holder)) return;
+    const element = holder === 'stream' ? stream : holder === 'clip' ? clipVideo.current : stageElement;
+    if (!element) return;
+    focusMoving.current = true;
+    element.focus({ preventScroll: true });
+    focusMoving.current = false;
+  }, [playing, skipping, clipShown, streamShown, clipSlug]);
 
   return (
     <div className="player-layout">
       <div className={`player-page${cinema ? ' is-cinema' : ''}`}>
         <div
+          ref={stage}
           className="stage dark-scope"
+          // It holds the focus while the picture has nothing to take it (see above).
+          tabIndex={-1}
           onMouseMove={controls.reveal}
           onMouseLeave={controls.leave}
-          // Keyboard users: focus on the stage shows the bar, so Tab can reach it.
-          onFocus={controls.reveal}
+          // Keyboard users: a key in the stage shows the bar, as the mouse does.
+          onKeyDown={controls.reveal}
+          onFocus={(event) => {
+            // Focus entering the stage shows the bar – not when the picture changed under it.
+            if (!focusMoving.current) controls.reveal();
+            // Keyboard focus anywhere in the stage keeps it open, as the video's own controls stay
+            // while they have it: their keys never reach the page (measured), so this is what lets Tab
+            // reach the bar from them. Not after a mouse click, after which the bar should still hide.
+            if (keyboardFocus(event.target, lastInput.current)) controls.pin();
+          }}
+          onBlur={(event) => {
+            // Focus moving into the shield's popover keeps the bar open.
+            if (!blockerOpen && !event.currentTarget.contains(event.relatedTarget)) controls.unpin();
+          }}
           aria-label={t('player')}
           role="region"
         >
           <video
             ref={video}
-            className={`stage-video${phase === 'playing' && !reattaching ? ' is-visible' : ''}`}
+            className={`stage-video${streamShown ? ' is-visible' : ''}`}
+            aria-label={pictureName ? t('streamLabel', { name: pictureName }) : t('video')}
             // While ads are skipped the clip or the dimmed preview covers it: out of the Tab order and
             // the accessibility tree, so its controls cannot start the hidden stream.
             inert={skipping}
@@ -564,6 +663,7 @@ export function PlayerPage({
               controls
               controlsList="nodownload nofullscreen noremoteplayback"
               ref={(element) => {
+                clipVideo.current = element;
                 if (element && video.current) {
                   element.volume = video.current.volume;
                   element.muted = video.current.muted;
@@ -596,24 +696,20 @@ export function PlayerPage({
                 // The cause Twitch answered, as the macOS app words it, or that it did not answer;
                 // none for a playback failure.
                 text={failureLine ? t(failureLine.key, failureLine.values ?? {}) : undefined}
-                action={{ label: t('retry'), onClick: () => setAttempt((value) => value + 1) }}
+                action={{
+                  label: t('retry'),
+                  onClick: () => {
+                    // The button goes with the failure: the stage keeps the focus, then the stream.
+                    stage.current?.focus({ preventScroll: true });
+                    setAttempt((value) => value + 1);
+                  },
+                }}
               />
             </div>
           ) : null}
 
           {phase === 'playing' ? (
-            <div
-              className={`control-bar fade-toggle${controls.visible ? ' is-visible' : ''}`}
-              // While keyboard focus is in the bar, it stays open.
-              onFocus={(event) => {
-                // Keyboard focus only: a mouse click leaves focus on the button, and the bar should still hide.
-                if (event.target.matches(':focus-visible')) controls.pin();
-              }}
-              onBlur={(event) => {
-                // Focus moving into the shield's popover keeps the bar open.
-                if (!blockerOpen && !event.currentTarget.contains(event.relatedTarget)) controls.unpin();
-              }}
-            >
+            <div className={`control-bar fade-toggle${controls.visible ? ' is-visible' : ''}`}>
               {levels.length > 0 ? (
                 <>
                   <button
@@ -759,7 +855,24 @@ function below(element: HTMLElement): { x: number; y: number } {
   return { x: rect.left, y: rect.bottom + 4 };
 }
 
-/** The bar shows on mouse movement and hides 2.5 s later, 0.8 s after leaving; never while a menu is open. */
+/** One of the picture's holders: the stage, the stream or an ad clip (also one just removed). */
+function holdsPicture(node: EventTarget | null, stage: Element | null, stream: Element | null): boolean {
+  return node instanceof Element && (node === stage || node === stream || node.classList.contains('stage-clip'));
+}
+
+/**
+ * Keyboard focus, which keeps the bar open: what matches :focus-visible – or a video when one of its
+ * own controls took the focus after a key (the video itself does not match then, measured).
+ */
+function keyboardFocus(target: Element, lastInput: 'key' | 'pointer'): boolean {
+  if (target.matches(':focus-visible')) return true;
+  return target instanceof HTMLVideoElement && !target.matches(':focus') && lastInput === 'key';
+}
+
+/**
+ * The bar shows on mouse movement (or a key) and hides 2.5 s later, 0.8 s after leaving; never while
+ * a menu is open or it is pinned (the shield's popover, keyboard focus in the stage).
+ */
 function useBarVisibility() {
   const [visible, setVisible] = useState(true);
   const timer = useRef<number | undefined>(undefined);

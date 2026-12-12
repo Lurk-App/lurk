@@ -27,6 +27,11 @@ All notable changes to Lurk are listed here. The format follows
   "Automatisch" and "Nur Audio") and to the channel's clips during skipped ads, as in the macOS app.
 - When the ad filter fails and the stream plays on unfiltered, a warning says so for 7 s, as in the
   macOS app.
+- The player by keyboard: a key pressed in the picture shows the bar, and keyboard focus in the
+  picture keeps it open, as the video's own controls stay; the picture is named "Stream von …" for
+  screen readers. Keyboard focus follows the picture: during a hidden ad break to the clip or the
+  player, and back to the stream afterwards. Lurk adds no single-key shortcuts; the video's own keys
+  stay as they are.
 
 ### Changed
 
@@ -81,6 +86,9 @@ All notable changes to Lurk are listed here. The format follows
   the macOS app.
 - During the ad-break switch the ad blocker's log named the chosen channel for ads removed from the
   other channel's stream; it now names the channel on screen, as the macOS app does.
+- Tab from the video's own controls skipped the player's bar once it had hidden, and the picture's
+  focus ring was cut off at its edge.
+- Escape did not leave fullscreen while one of the video's own controls had the focus.
 
 ## [0.1.0] - 2026-11-24
 

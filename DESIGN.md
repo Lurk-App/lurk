@@ -157,6 +157,18 @@ Built (stage 1, part 2):
   tokens).
   - The browser's own video controls at the bottom take the place of AVKit's; their fullscreen and
     download buttons are off.
+  - By keyboard (part 9a): the video's keys are Chromium's own, where macOS has AVKit's; Lurk adds
+    no single-key shortcuts, as the macOS app adds none. On the focused video Space plays and pauses, ←/→ seek, ↑/↓ change the
+    volume (measured on macOS); while one of its own controls has the focus, Chromium keeps the keys
+    from the page. The video is named „Stream von <Kanal>“ for screen readers – the channel in the
+    picture, during the ad-break switch the other one; AVPlayerView gets a name from the system.
+    Keyboard focus on the picture draws the focus ring inside its edge, as the stage clips anything
+    outside. Keyboard focus in the picture follows it: when a hidden break begins, to the clip while
+    one plays, else to the stage (its ring drawn over the preview); to the next clip when one ends;
+    back to the stream when it shows again; to the stage when the stream fails, and from "Erneut
+    versuchen" to the stage until the stream plays. A stream attached anew (the ad-break switch, the
+    shield, a quality) keeps it, as Chromium does. Focus elsewhere – the bar, a banner, the chat – is
+    never moved.
   - Lurk's bar at the top right, 14 px in: a translucent dark capsule with quality (the system's
     own menu, as on macOS: "Automatisch", every variant of the stream as its master lists them, and
     "Nur Audio" last; a stream starts in the preferred quality of the settings, read at its start as
@@ -168,8 +180,12 @@ Built (stage 1, part 2):
     stream shows its ad for a moment, then the switch moves to the other channel again. Lurk spares
     that back and forth), the chat switch (live), the ad blocker's shield, "…" (Link kopieren, Auf
     twitch.tv öffnen; live also "Bei Werbepausen Kanal wechseln" with a check mark, at once) and
-    fullscreen. It shows on mouse movement and hides 2.5 s later (0.8 s after the pointer leaves),
-    never while one of its menus or the shield's popover is open.
+    fullscreen. It shows on mouse movement or a key pressed in the stage and hides 2.5 s later (0.8 s
+    after the pointer leaves), never while one of its menus or the shield's popover is open, and
+    never while keyboard focus is in the stage: keyboard focus keeps the bar open – on the bar, a
+    banner, the video or its own controls, which stay as long as they have it, too. So Tab reaches the
+    bar from the video's own controls, whose keys never reach the page. Unlike macOS, where the bar
+    shows on hover only and only Full Keyboard Access reaches it while it shows.
   - "Nur Audio" (part 9a; from the bar, or from the start as the preferred quality) plays the
     stream's audio-only playlist – hls.js leaves it out of a master's levels, so Lurk hands it the
     playlist itself – and the bar says "Nur Audio". The stage stays black under the bar and the
@@ -190,7 +206,8 @@ Built (stage 1, part 2):
     as on macOS). During the ad-break switch it names the channel in the picture with that
     channel's own title, and follows it when the switch's minute-by-minute look at the subscribed
     channels brings a new one – unlike macOS, which keeps A's title under B's name. Escape leaves
-    it.
+    it, also from the video's own controls (their keys never reach the page; the main process passes
+    Escape on) – a desktop addition: the macOS app has no Escape of its own.
   - While ads are skipped (part 7b): a popular clip of the channel (with the player's own controls;
     volume and mute are the stream's; no taller than the preferred quality – up to 1080p for
     "Automatisch" and "Quelle", 360p for "Nur Audio" –, read for each clip as on macOS, so a change
@@ -200,10 +217,9 @@ Built (stage 1, part 2):
     it; the stream then continues at the live edge. Meanwhile the stream stays paused whatever starts
     it – a key on its controls, the picture-in-picture window, the system's media keys – and is out
     of the Tab order and the accessibility tree (`inert`) under the clip or the preview; on macOS
-    the stream is removed meanwhile, so nothing can resume it either. A stream focused when the
-    break begins keeps the focus (Chromium has no focus fixup for `inert`), and its keys still reach
-    it; a start from them is paused again like any other (where the focus goes then: part 9a's
-    keyboard step).
+    the stream is removed meanwhile, so nothing can resume it either. Keyboard focus on the stream
+    when the break begins goes to the clip or the stage (see "By keyboard"): Chromium would leave it
+    on the `inert` stream, whose keys would still reach it.
   - The second source (part 7b): a second Twitch session of the channel, read in the height of the
     chosen quality, also after a choice in the bar (for "Automatisch" and "Nur Audio" the tallest,
     as on macOS);
