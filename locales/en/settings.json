@@ -40,8 +40,8 @@
   },
   "playback": {
     "videoSection": "Video",
+    "qualityLabel": "Preferred quality",
     "quality": {
-      "label": "Preferred quality",
       "auto": "Automatic",
       "source": "Source (best quality)",
       "audio": "Audio only"

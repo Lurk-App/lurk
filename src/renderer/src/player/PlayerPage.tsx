@@ -467,8 +467,8 @@ export function PlayerPage({
       if (event.key === 'Escape') window.lurk.setFullScreen(false);
     };
     window.addEventListener('keydown', onKey);
-    // The video's own controls keep their keys from the page (measured, Electron 45): there the main
-    // process passes Escape on.
+    // The video's own controls keep their keys from the page (measured on macOS, Electron 45): there
+    // the main process passes Escape on.
     const stop = window.lurk.onCommand((command) => {
       if (command === 'escape' && inOwnControls(document.activeElement)) window.lurk.setFullScreen(false);
     });
@@ -497,7 +497,8 @@ export function PlayerPage({
   /**
    * A key is being handled: focus that moves now came by keyboard. Set by every key that reaches the
    * page, until the end of its turn – a mouse click in the video's own controls reaches the page only
-   * as the focus it moves (measured), so "the last input" would still be an earlier key.
+   * as the focus it moves (measured on macOS, Electron 45), so "the last input" would still be an
+   * earlier key.
    */
   const keyTurn = useRef(false);
   /**
@@ -517,8 +518,9 @@ export function PlayerPage({
         keyTurn.current = false;
       }, 0);
       // Chromium takes the focus out of the video's own controls when it hides them, 3 s after the
-      // mouse stops (measured, after a mouse click into them): the page's body has it then, and Tab
-      // goes on from the video. The bar shows for that Tab, at once, so the Tab reaches it.
+      // mouse stops (measured on macOS, Electron 45, after a mouse click into them): the page's body
+      // has it then, and Tab goes on from the video. The bar shows for that Tab, at once, so the Tab
+      // reaches it.
       if (event.key === 'Tab' && document.activeElement === document.body && pictureFocus.current?.isConnected) {
         flushSync(revealBar);
       }
@@ -670,9 +672,9 @@ export function PlayerPage({
             // Focus entering the stage shows the bar – not when the picture changed under it.
             if (!focusMoving.current) controls.reveal();
             // Keyboard focus anywhere in the stage keeps it open, as the video's own controls stay
-            // while they have it: their keys never reach the page (measured), so this is what lets Tab
-            // reach the bar from them. Mouse focus lets it hide again – also a click in the video's own
-            // controls, of which the page sees only the focus.
+            // while they have it: their keys never reach the page (measured on macOS, Electron 45), so
+            // this is what lets Tab reach the bar from them. Mouse focus lets it hide again – also a
+            // click in the video's own controls, of which the page sees only the focus.
             const keyboard = keyboardFocus(event.target, keyTurn.current);
             const inStage = event.currentTarget.contains(event.target);
             controls.follow(barPin({ kind: 'focus', keyboard, inStage, blockerOpen }));
@@ -926,7 +928,7 @@ function holdsPicture(node: EventTarget | null, stage: Element | null, stream: E
 
 /**
  * The focus is in one of a video's own controls: the video is the page's active element but does not
- * match :focus itself (measured, Electron 45).
+ * match :focus itself (measured on macOS, Electron 45).
  */
 function inOwnControls(element: Element | null): boolean {
   return element instanceof HTMLVideoElement && !element.matches(':focus');
@@ -934,7 +936,8 @@ function inOwnControls(element: Element | null): boolean {
 
 /**
  * Keyboard focus, which keeps the bar open: what matches :focus-visible – or a video when one of its
- * own controls took the focus during a key (the video itself does not match then, measured).
+ * own controls took the focus during a key (the video itself does not match then; measured on macOS,
+ * Electron 45).
  */
 function keyboardFocus(target: Element, keyTurn: boolean): boolean {
   return isKeyboardFocus({

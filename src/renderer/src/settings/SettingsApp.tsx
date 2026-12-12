@@ -233,7 +233,7 @@ function PlaybackSettings({ player }: { player: PlayerSettings }) {
     <div className="form">
       <FormSection title={t('playback.videoSection')}>
         <PickerRow
-          label={t('playback.quality.label')}
+          label={t('playback.qualityLabel')}
           options={qualityPreferences}
           value={player.quality}
           // The heights as the macOS app names them ("720p").

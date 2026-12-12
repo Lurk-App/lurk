@@ -160,12 +160,15 @@ Built (stage 1, part 2):
   - Bild-im-Bild (picture-in-picture, part 9a) through the video's own controls – Chromium's
     button, where macOS has AVKit's; Lurk's bar has none, as on macOS. What Lurk changes in the
     player keeps the window, and the stream plays on in it: the shield's switch, a quality, "Nur
-    Audio" and back, the ad-break switch's channel and the way back, a hidden break and its end,
-    "Erneut versuchen" (measured on macOS). The stream stays in the same video throughout – attached
-    anew where its source changes, as for every other new start after a failure –, and Chromium
-    keeps the window across that. With "Nur Audio" the window keeps the last picture while the
-    sound plays on, and the error screen leaves it open with the last picture (both measured on
-    macOS; the macOS app's window in these cases is not checked). It ends when the player is left
+    Audio" and back, the switch to the second source ("Werbepause umgangen"), the ad-break switch's
+    channel and the way back, a hidden break and its end, the failure order's own new starts (back
+    from a failed second source to the first, the unfiltered start after the filter failed),
+    "Erneut versuchen" (measured on macOS). Two new starts are not measured: the one after a break
+    hidden after a failure, and the way back to the first source for "Nur Audio" chosen on the
+    second. The stream stays in the same video throughout – attached anew where its source changes,
+    as in every measured case –, and Chromium keeps the window across that. With "Nur Audio" the
+    window keeps the last picture while the sound plays on, and the error screen leaves it open with
+    the last picture (both measured on macOS; the macOS app's window in these cases is not checked). It ends when the player is left
     ("Zurück", a page opened over it) or another channel takes its place ("Bei B bleiben", a raid,
     another channel opened): Chromium alone would keep the window open with the stream's last
     picture (measured on macOS); the macOS app empties its player then (whether AVKit closes its
@@ -219,8 +222,10 @@ Built (stage 1, part 2):
     video's own controls, as on macOS, where AVKit shows no picture for sound alone. The shield's
     switch, a new start after a failure and the end of a hidden break keep it. The second source and
     the ad-break switch's channels play the picture meanwhile, as on macOS: the second source as it
-    plays for "Automatisch" (macOS plays its tallest variant there, for both), the switch's channels
-    in 720p. Chosen while the stream plays from its second source, it goes back to the first source,
+    plays for "Automatisch" (macOS plays its tallest variant there, for both: the one variant its
+    background read opened, where Lurk hands hls.js the second source's master as it does the
+    first's, so "Automatisch" keeps adapting to the connection there too), the switch's channels in
+    720p. Chosen while the stream plays from its second source, it goes back to the first source,
     as on macOS, without a toast and without counting a break: at once when the first source's live
     edge has 8 s of content again (the rule for switching sources), which is the usual case; while
     the first source is still in the break the second source was avoiding, the picture plays on

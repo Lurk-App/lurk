@@ -14,7 +14,8 @@ export type PictureFocus = PictureHolder | 'gone' | 'elsewhere';
 /**
  * The holder of the picture's focus: the clip while one plays during skipped ads, else the stage;
  * outside a break the stream while it plays – also while it is attached anew (a switch, the shield,
- * a quality), as Chromium keeps the focus on it then (measured, Electron 45) –, else the stage.
+ * a quality), as Chromium keeps the focus on it then (measured on macOS, Electron 45) –, else the
+ * stage.
  */
 export function pictureHolder(state: {
   /** The page plays (not loading, a pre-roll, offline or failed). */

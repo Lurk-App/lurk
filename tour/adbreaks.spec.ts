@@ -638,25 +638,24 @@ const switchedSince = async (mark: number) =>
  * Until the second source is read and has no ad of Twitch's, so the stream goes on from it at the
  * break. Lurk reads it within 30 s; Twitch's own ads on it are waited out as in twitchAdsOver – a
  * second session opened anew can start with a pre-roll of several ads (two, over 30 s, read by Lurk
- * every second meanwhile; 2026-12-12).
+ * every second meanwhile; 2026-12-12). Only when Lurk's read shows Twitch's own ad there does the
+ * step get up to 180 s more for it, so a step's own setTimeout is its budget otherwise.
  */
 async function secondSourceReady(): Promise<void> {
+  const secondSource = async () => {
+    const { readAt, twitchAd } = await ads();
+    if (Date.now() - (readAt['popout'] ?? 0) >= 5_000) return 'not read';
+    return twitchAd['popout'] === false ? 'ready' : "Twitch's own ad";
+  };
+  let seen = await secondSource();
   await expect
-    .poll(async () => Date.now() - ((await ads()).readAt['popout'] ?? 0) < 5_000, {
-      timeout: 30_000,
-      message: 'the second source to be read',
-    })
-    .toBe(true);
+    .poll(async () => (seen = await secondSource()), { timeout: 30_000, message: 'the second source to be read' })
+    .not.toBe('not read');
+  if (seen === 'ready') return;
   test.setTimeout(test.info().timeout + 180_000);
   await expect
-    .poll(
-      async () => {
-        const { readAt, twitchAd } = await ads();
-        return Date.now() - (readAt['popout'] ?? 0) < 5_000 && twitchAd['popout'] === false;
-      },
-      { timeout: 180_000, message: "the second source to be read, without Twitch's own ad" },
-    )
-    .toBe(true);
+    .poll(secondSource, { timeout: 180_000, message: "the second source to be read, without Twitch's own ad" })
+    .toBe('ready');
 }
 
 /** The shield's switch off and on again: the first session plays anew, the second source opens anew. */

@@ -67,10 +67,13 @@ interface TourAds {
   twitchAdAt: Record<string, number>;
   /** Channel → the video variants of its newest session (audio only has no height). */
   variants: Record<string, { height: number; bandwidth: number }[]>;
-  /** Each session's audio-only playlist (usher's audio_only variant, without query) → channel. */
-  audioOf: Record<string, string>;
-  /** Channel → how often Lurk asked for one of its sessions' audio-only playlists. */
-  audioReads: Record<string, number>;
+  /**
+   * Each session's audio-only playlist (usher's audio_only variant, without query) → its channel and
+   * player_type ("embed" the first session, "popout" the second source).
+   */
+  audioOf: Record<string, { channel: string; type: string }>;
+  /** Channel → player_type → how often Lurk asked for that session's audio-only playlist. */
+  audioReads: Record<string, Record<string, number>>;
 }
 
 test.describe.configure({ mode: 'serial', timeout: 240_000 });
@@ -256,7 +259,10 @@ test.beforeAll(async () => {
       const owner = state.channelOf[plain(request.url)];
       if (owner) state.askedAt[owner] = Date.now();
       const audioOwner = state.audioOf[plain(request.url)];
-      if (audioOwner) state.audioReads[audioOwner] = (state.audioReads[audioOwner] ?? 0) + 1;
+      if (audioOwner) {
+        const reads = (state.audioReads[audioOwner.channel] ??= {});
+        reads[audioOwner.type] = (reads[audioOwner.type] ?? 0) + 1;
+      }
       const response = await net.fetch(request, { bypassCustomProtocolHandlers: true });
       if (!url.pathname.endsWith('.m3u8') || !response.ok) return response;
       const text = await response.text();
@@ -267,9 +273,13 @@ test.beforeAll(async () => {
         state.answeredAt[channel] = Date.now();
         const rows = text.split('\n');
         for (const line of rows) if (line.startsWith('https://')) state.channelOf[plain(line)] = channel;
-        // Twitch's audio-only variant: the address on the line after its stream info.
+        // Twitch's audio-only variant: the address on the line after its stream info, with the
+        // session's player_type from its token.
+        const type = /"player_type":"(\w+)"/.exec(url.searchParams.get('token') ?? '')?.[1] ?? 'unknown';
         const audio = rows.findIndex((line) => line.startsWith('#EXT-X-STREAM-INF:') && line.includes('"audio_only"'));
-        if (audio >= 0 && rows[audio + 1]?.startsWith('https://')) state.audioOf[plain(rows[audio + 1]!)] = channel;
+        if (audio >= 0 && rows[audio + 1]?.startsWith('https://')) {
+          state.audioOf[plain(rows[audio + 1]!)] = { channel, type };
+        }
         state.variants[channel] = text
           .split('\n')
           .filter((line) => line.startsWith('#EXT-X-STREAM-INF:'))
@@ -572,7 +582,10 @@ test('"Nur Audio" chosen while B shows: B plays on with its picture, and A retur
   const shown = ((await quality.textContent()) ?? '').trim();
   const chosen = shown.startsWith(player.auto) ? player.auto : shown;
   const before = await media();
-  const reads = (await ads()).audioReads[primary.login] ?? 0;
+  // A's audio-only playlists by session: its first ("embed") and its second source ("popout").
+  const audioReads = async (type: 'embed' | 'popout') => (await ads()).audioReads[primary.login]?.[type] ?? 0;
+  const reads = await audioReads('embed');
+  const secondReads = await audioReads('popout');
   await chooseQuality(app, page, player.audioOnly);
   // The bar says so at once; B stays on screen, as it was attached, with its picture moving (a
   // choice during the switch applies when the stream returns, unlike macOS – DESIGN.md).
@@ -584,17 +597,14 @@ test('"Nur Audio" chosen while B shows: B plays on with its picture, and A retur
   expect(during.source, `${banner}: B, not attached anew`).toBe(before.source);
   expect(during.height, `${banner}: B's picture`).toBeGreaterThan(0);
   expect(during.time).toBeGreaterThan(before.time);
-  expect(
-    (await ads()).audioReads[primary.login] ?? 0,
-    `${primary.displayName}'s audio-only playlist while B shows`,
-  ).toBe(reads);
-  // Back to A once its break is over: the first source's audio-only playlist, read again and again,
+  expect(await audioReads('embed'), `${primary.displayName}'s audio-only playlist while B shows`).toBe(reads);
+  // Back to A once its break is over: its first session's audio-only playlist, read again and again,
   // the time moving, and no picture – not a single frame since it was attached.
   await expect(banners()).not.toContainText(detourPrefix(), { timeout: 120_000 });
   await expect
-    .poll(async () => (await ads()).audioReads[primary.login] ?? 0, {
+    .poll(() => audioReads('embed'), {
       timeout: 20_000,
-      message: `reads of ${primary.displayName}'s audio-only playlist`,
+      message: `reads of ${primary.displayName}'s first session's audio-only playlist`,
     })
     .toBeGreaterThan(reads + 1);
   const start = await media();
@@ -602,6 +612,8 @@ test('"Nur Audio" chosen while B shows: B plays on with its picture, and A retur
   const now = await media();
   expect(now.source, 'A attached anew').not.toBe(before.source);
   expect({ height: now.height, frames: now.frames }).toEqual({ height: 0, frames: 0 });
+  // Its second source's audio-only playlist is never read: the second source plays the picture.
+  expect(await audioReads('popout'), `${primary.displayName}'s second source's audio-only playlist`).toBe(secondReads);
   await page.getByRole('region', { name: player.player }).hover();
   await expect(quality).toHaveText(player.audioOnly);
   // The picture again, in the level chosen before.

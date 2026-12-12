@@ -40,8 +40,8 @@
   },
   "playback": {
     "videoSection": "Video",
+    "qualityLabel": "Bevorzugte Qualität",
     "quality": {
-      "label": "Bevorzugte Qualität",
       "auto": "Automatisch",
       "source": "Quelle (beste Qualität)",
       "audio": "Nur Audio"

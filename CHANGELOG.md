@@ -27,12 +27,11 @@ All notable changes to Lurk are listed here. The format follows
   "Automatisch" and "Nur Audio") and to the channel's clips during skipped ads, as in the macOS app.
 - When the ad filter fails and the stream plays on unfiltered, a warning says so for 7 s, as in the
   macOS app.
-- The player by keyboard: a key pressed in the picture shows the bar, and keyboard focus or Tab in
-  the picture keeps it open, as the video's own controls stay – Tab also from those controls, after
-  a mouse click into them too –; a mouse click in the picture lets it hide again. A live channel's
-  picture is named "Stream von …" for screen readers. Keyboard focus follows the picture: during a
-  hidden ad break to the clip or the player, and back to the stream afterwards. Lurk adds no
-  single-key shortcuts; the video's own keys stay as they are.
+- The player by keyboard: a key pressed in the picture shows the bar; keyboard focus in the picture
+  keeps it open, as it keeps the video's own controls open; a mouse click lets it hide again. A live
+  channel's picture is named "Stream von …" for screen readers. Keyboard focus follows the picture:
+  during a hidden ad break to the clip or the player, and back to the stream afterwards. Lurk adds
+  no single-key shortcuts; the video's own keys stay as they are.
 
 ### Changed
 
@@ -56,10 +55,11 @@ All notable changes to Lurk are listed here. The format follows
   for 30 s counts as failed; the macOS app gives up after about 9 s, but Lurk waits longer, so that
   a short hiccup at Twitch is not taken for a failure, which while the ad filter is on would blame
   the filter (the picture still stops once what was loaded has played, until Twitch sends more).
-  Unlike macOS, a second source that failed is not used again until the quality or the shield
-  changes, a channel of the ad-break switch that failed is not shown again in that break, and a
-  break hidden after a failure whose stream can no longer be read, or stops growing, ends in the
-  error screen instead of staying hidden.
+  Unlike macOS, a second source that fails at a break is dropped before the break is hidden, and
+  opens again only with a new quality or the shield's switch (the macOS app keeps it and can switch
+  back to it and loop), a channel of the ad-break switch that failed is not shown again in that
+  break, and a break hidden after a failure whose stream can no longer be read, or stops growing,
+  ends in the error screen instead of staying hidden.
 - The error screen says what Twitch answered, in the macOS app's words – content for subscribers
   only or not in this region, an HTTP status, Twitch's own message, an unexpected answer – or, when
   Twitch did not answer, to check the internet connection, as the lists say, instead of a technical
@@ -73,7 +73,8 @@ All notable changes to Lurk are listed here. The format follows
   a hidden ad break no longer offers it, and the window keeps the stream's paused picture meanwhile
   (the macOS app shows the clip there). The window stays open while Lurk changes what plays – the
   ad blocker's switch, the quality, "Nur Audio" (the window keeps the last picture while the sound
-  plays on), the ad-break switch, a hidden ad break, "Erneut versuchen".
+  plays on), the second source, the ad-break switch, a hidden ad break, the way back from a failed
+  second source, the unfiltered start after the filter failed, "Erneut versuchen".
 
 ### Fixed
 

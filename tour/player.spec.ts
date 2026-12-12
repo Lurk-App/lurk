@@ -290,10 +290,10 @@ test('the Wiedergabe tab: the Video section, and third-party emotes', async () =
   const text = settingsText.playback;
   await expect(settings.getByRole('tabpanel').getByRole('heading', { level: 2 }).first()).toHaveText(text.videoSection);
   // "Bevorzugte Qualität": the label, then a button with the choice that opens a system menu.
-  const picker = settings.getByRole('button', { name: `${text.quality.label}: ${text.quality.auto}`, exact: true });
+  const picker = settings.getByRole('button', { name: `${text.qualityLabel}: ${text.quality.auto}`, exact: true });
   await expect(picker).toHaveText(text.quality.auto);
   await expect(picker).toHaveAttribute('aria-haspopup', 'menu');
-  await expect(settings.locator('label', { hasText: text.quality.label })).toHaveAttribute(
+  await expect(settings.locator('label', { hasText: text.qualityLabel })).toHaveAttribute(
     'for',
     (await picker.getAttribute('id'))!,
   );
@@ -324,7 +324,7 @@ test('the Wiedergabe tab: the Video section, and third-party emotes', async () =
       (label, index) => ({ label, checked: index === 0 }),
     ),
   );
-  await expect(settings.getByRole('button', { name: `${text.quality.label}: 480p`, exact: true })).toHaveText('480p');
+  await expect(settings.getByRole('button', { name: `${text.qualityLabel}: 480p`, exact: true })).toHaveText('480p');
   // "Niedrige Latenz bei Live-Streams": on, as on macOS, with the first sentence of its caption.
   const latency = settings.getByRole('switch', { name: text.lowLatency });
   await expect(latency).toBeChecked();

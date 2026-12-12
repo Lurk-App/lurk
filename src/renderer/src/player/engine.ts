@@ -464,7 +464,7 @@ export class PlayerEngine {
    * reset; the page hands it to the next player of the same target.
    */
   private unfiltered = false;
-  /** The second source failed: it is not opened again until the shield is switched on again. */
+  /** The second source failed: it is not opened again until the quality or the shield changes. */
   private backupDropped = false;
   /** The stream failed for good: everything has stopped (the error screen shows). */
   private failed = false;
@@ -1354,7 +1354,7 @@ export class PlayerEngine {
     }
   }
 
-  /** The second source failed: closed, and not opened again until the shield is switched on again. */
+  /** The second source failed: closed, and not opened again until the quality or the shield changes. */
   private dropBackup(): void {
     this.backupDropped = true;
     this.sessions.backup = null;
