@@ -1,10 +1,10 @@
 // Tour, part "adswitch": the ad-break switch with real streams. Two live channels are subscribed
 // (one with watch time); the tour puts an ad break into the playing channel by rewriting Twitch's
 // playlists (installed through Playwright, everything else passed through – no hook in the app,
-// as in tour/adbreaks.spec.ts). It checks the switch with its banner and the return, the quality B
-// plays in, the shield's switch while B shows, "Nur Audio" chosen while B shows, "Zurück", "Bei B
-// bleiben", the "…" menu's switch, the chat's note while B shows, and the ranking in "Replay &
-// Werbung". Needs network.
+// as in tour/adbreaks.spec.ts). It checks the switch with its banner and the return (in
+// picture-in-picture), the quality B plays in, the shield's switch while B shows, "Nur Audio" chosen
+// while B shows, "Zurück", "Bei B bleiben", the "…" menu's switch, the chat's note while B shows,
+// and the ranking in "Replay & Werbung". Needs network.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -18,7 +18,17 @@ import enPlayer from '../locales/en/player.json' with { type: 'json' };
 import enSettings from '../locales/en/settings.json' with { type: 'json' };
 import type { BrowseStream } from '../src/shared/browse';
 import type { ChannelRef } from '../src/shared/models';
-import { askAgain, chooseQuality, liveStreams, playFromSearch, playing, searchableLiveStreams } from './live';
+import {
+  askAgain,
+  chooseQuality,
+  enterPictureInPicture,
+  leavePictureInPicture,
+  liveStreams,
+  pictureInPicture,
+  playFromSearch,
+  playing,
+  searchableLiveStreams,
+} from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 let app: ElectronApplication;
@@ -342,6 +352,8 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
+  // A picture-in-picture window a failed step left open.
+  if (page) await leavePictureInPicture(page);
   await app?.close();
   rmSync(dataDir, { recursive: true, force: true });
 });
@@ -456,11 +468,18 @@ test('at a break the channel watched longest shows, and the player comes back by
   await expect.poll(videoHeight, { timeout: 30_000 }).toBe(chosenHeight);
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await favouriteClear();
+  // In picture-in-picture: B and then A are attached anew to the same video, and the window stays.
+  await enterPictureInPicture(page);
   await planAd(primary.login, 40);
   await expect(banners()).toContainText(detourTitle(primary.displayName, favourite.displayName), { timeout: 45_000 });
   // B in the variant its session was read in, not in A's choice; the bar keeps naming A's.
   const height = await candidatePictureHeight(favourite.login);
   await expect.poll(videoHeight, { timeout: 30_000, message: `${favourite.displayName} at ${height}p` }).toBe(height);
+  expect(await pictureInPicture(page), `picture-in-picture while ${favourite.displayName} shows`).toEqual({
+    stream: true,
+    open: true,
+    left: 0,
+  });
   await expect(quality).toHaveText(chosen);
   await expect(banners().getByRole('button', { name: player.detourReturn, exact: true })).toBeVisible();
   // The chat stays A's and says so under its header (as on macOS). The shield comes in the next step.
@@ -479,6 +498,12 @@ test('at a break the channel watched longest shows, and the player comes back by
   // A in the quality chosen for it.
   await expect.poll(videoHeight, { timeout: 30_000 }).toBe(chosenHeight);
   await expect(quality).toHaveText(chosen);
+  expect(await pictureInPicture(page), `picture-in-picture back on ${primary.displayName}`).toEqual({
+    stream: true,
+    open: true,
+    left: 0,
+  });
+  await leavePictureInPicture(page);
   await adOver();
 });
 

@@ -1,8 +1,8 @@
 // Tour, part "player": plays the most watched live Twitch stream, opened through the search like a
-// user would, then the next one with the Video settings changed, and an offline channel from the
-// search's results; watches Lurk's real raid connection (Twitch's Hermes) on the way –
-// tour/raids.spec.ts plays Hermes itself. Needs network (as the GitHub runners have). Screenshots in
-// tour/out/<platform>/.
+// user would, then the next one with the Video settings changed, picture-in-picture, and an offline
+// channel from the search's results; watches Lurk's real raid connection (Twitch's Hermes) on the
+// way – tour/raids.spec.ts plays Hermes itself. Needs network (as the GitHub runners have).
+// Screenshots in tour/out/<platform>/.
 
 import {
   _electron as electron,
@@ -25,7 +25,19 @@ import enChat from '../locales/en/chat.json' with { type: 'json' };
 import enPlayer from '../locales/en/player.json' with { type: 'json' };
 import enSettings from '../locales/en/settings.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
-import { askAgain, channelShown, chooseQuality, front, playFromSearch, searchableLiveStreams, shown } from './live';
+import {
+  askAgain,
+  channelShown,
+  chooseQuality,
+  enterPictureInPicture,
+  front,
+  leavePictureInPicture,
+  pictureInPicture,
+  playFromSearch,
+  playing,
+  searchableLiveStreams,
+  shown,
+} from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 let app: ElectronApplication;
@@ -158,6 +170,8 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   if (app) {
+    // A picture-in-picture window a failed step left open.
+    if (page) await leavePictureInPicture(page);
     // On macOS, Electron does not close a window until its fullscreen animation has ended. If macOS
     // never answers, close() waits forever, and the window stays on screen over the next tour's
     // (seen on GitHub's Intel Mac, CI 2026-12-08). So leave fullscreen first, as Electron's own
@@ -867,6 +881,50 @@ test('the stage stays dark in light mode', async () => {
   await page.waitForTimeout(500);
   await page.screenshot({ path: path.join(screenshots, 'player-light.png') });
   await page.evaluate(() => window.lurk.settings.update({ appearance: { mode: 'dark' } }));
+});
+
+test('picture-in-picture from the video: the shield keeps it, another channel and "Zurück" end it', async () => {
+  // Through the video's own controls (Chromium's button, as AVKit's on macOS); Lurk's bar has none.
+  const stage = page.getByRole('region', { name: player.player });
+  const source = () => video().evaluate((element: HTMLVideoElement) => element.currentSrc);
+  const time = () => video().evaluate((element: HTMLVideoElement) => element.currentTime);
+  try {
+    // "Zurück" from the channel page two steps ago opened the player anew: its picture first.
+    await playing(page, 2);
+    await enterPictureInPicture(page);
+    // The shield's switch attaches the stream anew to the same video, off and on: the window stays,
+    // without leaving it for a moment, and the stream plays on in it.
+    await stage.hover();
+    await page.getByRole('button', { name: player.blocker.name, exact: true }).click();
+    const popover = page.getByRole('dialog', { name: player.blocker.name });
+    const shield = popover.getByRole('switch', { name: player.blocker.name });
+    for (const detail of [player.blocker.offDetail, player.blocker.onDetail]) {
+      const before = await source();
+      await shield.click();
+      await expect(popover).toContainText(detail);
+      await expect.poll(source, { timeout: 30_000 }).not.toBe(before);
+      const start = await time();
+      await expect.poll(time, { timeout: 20_000 }).toBeGreaterThan(start + 1);
+      expect(await pictureInPicture(page), `picture-in-picture after "${detail}"`).toEqual({
+        stream: true,
+        open: true,
+        left: 0,
+      });
+    }
+    await page.keyboard.press('Escape');
+    await expect(popover).toBeHidden();
+    // Another channel takes the player's place: the window closes with the stream it showed.
+    const current = ((await page.locator('.chat-channel').textContent()) ?? '').trim().replace(/^#/, '');
+    await playFromSearch(page, current === second ? login : second);
+    await expect.poll(() => pictureInPicture(page)).toEqual({ stream: false, open: false, left: 1 });
+    // "Zurück" leaves the player: the window closes too.
+    await enterPictureInPicture(page);
+    await page.getByRole('button', { name: shell.back, exact: true }).click();
+    await expect(stage).toHaveCount(0);
+    await expect.poll(() => pictureInPicture(page)).toEqual({ stream: false, open: false, left: 1 });
+  } finally {
+    await leavePictureInPicture(page);
+  }
 });
 
 test('beside an offline channel the chat shows too, also in fullscreen', async () => {

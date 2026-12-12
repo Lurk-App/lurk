@@ -337,6 +337,20 @@ export function PlayerPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a new session only for a new target or a retry
   }, [targetKey, attempt]);
 
+  // Picture-in-picture is the video's own (Chromium's button, as AVKit's on macOS). Everything Lurk
+  // changes in the player keeps it – every new attach and "Erneut versuchen" play in the same
+  // element, and Chromium keeps the window (measured on macOS) –, and it ends when the player is
+  // left or the channel changes (the page is mounted per target). Chromium would keep the window
+  // open on the removed element, with its last picture (measured on macOS).
+  useEffect(() => {
+    const element = video.current;
+    return () => {
+      if (element && document.pictureInPictureElement === element) {
+        void document.exitPictureInPicture().catch(() => undefined);
+      }
+    };
+  }, []);
+
   // The ad-break switch follows its setting at once ("…" menu or the settings tab).
   const adSwitch = settings?.player.adSwitch ?? true;
   useEffect(() => {
@@ -708,6 +722,9 @@ export function PlayerPage({
               // volume and mute stay at hand during the break, and they are the stream's.
               controls
               controlsList="nodownload nofullscreen noremoteplayback"
+              // Picture-in-picture is the stream's alone: its window keeps the stream's paused
+              // picture during the break (unlike macOS, whose one player shows the clip there).
+              disablePictureInPicture
               ref={(element) => {
                 clipVideo.current = element;
                 if (element && video.current) {

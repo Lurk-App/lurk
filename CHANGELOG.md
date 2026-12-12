@@ -69,6 +69,11 @@ All notable changes to Lurk are listed here. The format follows
 - Switching the ad blocker while the ad-break switch shows another channel keeps that channel and
   plays it again, as in the macOS app, instead of going back to the chosen channel; the chat's note
   stays.
+- Picture-in-picture, from the video's own controls, is the stream's alone: the channel's clip during
+  a hidden ad break no longer offers it, and the window keeps the stream's paused picture meanwhile
+  (the macOS app shows the clip there). The window stays open while Lurk changes what plays – the
+  ad blocker's switch, the quality, "Nur Audio", the ad-break switch, a hidden ad break, "Erneut
+  versuchen".
 
 ### Fixed
 
@@ -91,6 +96,8 @@ All notable changes to Lurk are listed here. The format follows
 - Tab from the video's own controls skipped the player's bar once it had hidden, and the picture's
   focus ring was cut off at its edge.
 - Escape did not leave fullscreen while one of the video's own controls had the focus.
+- The picture-in-picture window stayed open, with the stream's last picture, after leaving the
+  player or opening another channel; it now closes then.
 
 ## [0.1.0] - 2026-11-24
 

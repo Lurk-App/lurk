@@ -1047,7 +1047,9 @@ export class PlayerEngine {
 
   /**
    * A new hls.js on the same element: the playlist reads start afresh. `audio`: the url is the
-   * audio-only playlist.
+   * audio-only playlist. The element stays, and with it a picture-in-picture window: Chromium keeps
+   * it across the media reset of the detach and plays the new attach in it (measured on macOS), so
+   * no rebuild needs to enter it again – which would need the viewer's click.
    */
   private rebuild(url: string, options: { reattach: boolean; audio: boolean }): void {
     window.clearTimeout(this.recoveryTimer);

@@ -1,8 +1,9 @@
-// Live channels for the tour, chosen before the steps, the ways a person asks Twitch again, and the
-// player bar's quality menu. Twitch's answers differ by region and moment (on GitHub's machines the
-// search sometimes lists a big live channel as offline, and a channel, a list or a video now and
-// then answers "service error" or times out); the steps are about Lurk, not about Twitch. Each
-// helper still fails when Lurk itself shows nothing, the wrong thing, or no way to ask again.
+// Live channels for the tour, chosen before the steps, the ways a person asks Twitch again, the
+// player bar's quality menu, and the stream's picture-in-picture. Twitch's answers differ by region
+// and moment (on GitHub's machines the search sometimes lists a big live channel as offline, and a
+// channel, a list or a video now and then answers "service error" or times out); the steps are about
+// Lurk, not about Twitch. Each helper still fails when Lurk itself shows nothing, the wrong thing,
+// or no way to ask again.
 
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import deBrowse from '../locales/de/browse.json' with { type: 'json' };
@@ -198,4 +199,59 @@ export async function chooseQuality(app: ElectronApplication, page: Page, label:
   // The bar's button keeps the focus after the click, and focus keeps the bar open.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   return listed;
+}
+
+/**
+ * The stream's picture-in-picture, as the page sees it: whether the stream's video holds the window,
+ * whether any element does, and how often the video it was last entered on has left it since.
+ */
+export type PictureInPicture = { stream: boolean; open: boolean; left: number };
+
+export function pictureInPicture(page: Page): Promise<PictureInPicture> {
+  return page.evaluate(() => {
+    const stream = document.querySelector('video.stage-video:not(.stage-clip)');
+    const noted = (window as unknown as { tourPip?: { left: number } }).tourPip;
+    return {
+      stream: stream !== null && document.pictureInPictureElement === stream,
+      open: document.pictureInPictureElement !== null,
+      left: noted?.left ?? 0,
+    };
+  });
+}
+
+/**
+ * Puts the stream's video into picture-in-picture, as the button of its own controls does, and counts
+ * from now on how often it leaves it; the stream must have its picture (Chromium refuses before its
+ * metadata). Chromium asks for a user gesture, which Playwright's evaluate carries. A refusal –
+ * picture-in-picture not supported or not enabled on this system – fails with Chromium's own words;
+ * it is never skipped.
+ */
+export async function enterPictureInPicture(page: Page): Promise<void> {
+  const answer = await page.evaluate(async () => {
+    const enabled = document.pictureInPictureEnabled;
+    const stream = document.querySelector<HTMLVideoElement>('video.stage-video:not(.stage-clip)');
+    if (!stream) return { entered: false, enabled, refusal: 'no stream video', width: 0, height: 0 };
+    const noted = { left: 0 };
+    (window as unknown as { tourPip: typeof noted }).tourPip = noted;
+    stream.addEventListener('leavepictureinpicture', () => noted.left++);
+    try {
+      const pip = await stream.requestPictureInPicture();
+      return { entered: true, enabled, refusal: null, width: pip.width, height: pip.height };
+    } catch (error) {
+      return { entered: false, enabled, refusal: String(error), width: 0, height: 0 };
+    }
+  });
+  expect(
+    { entered: answer.entered, enabled: answer.enabled, refusal: answer.refusal },
+    "Chromium's answer to the stream's picture-in-picture",
+  ).toEqual({ entered: true, enabled: true, refusal: null });
+  expect(answer.width * answer.height, 'the picture-in-picture window has a size').toBeGreaterThan(0);
+  expect(await pictureInPicture(page)).toEqual({ stream: true, open: true, left: 0 });
+}
+
+/** Closes a picture-in-picture window if one is open (a step's or a file's cleanup). */
+export async function leavePictureInPicture(page: Page): Promise<void> {
+  await page
+    .evaluate(() => (document.pictureInPictureElement ? document.exitPictureInPicture() : undefined))
+    .catch(() => undefined);
 }

@@ -3,12 +3,12 @@
 // everything passed through to Twitch) and marks the newest segments of a session's playlists as
 // an ad for a while – the way Twitch's stitched ads look. No hook in the app. It checks the second
 // source with its toast (while the first session plays), hiding a mid-roll with a clip (kept when
-// the preferred quality changes), the dimmed preview without clips, and that the shield's switch
-// keeps the bar, the popover and the quality. Then it spoils the playlists' answers the same way
-// (none, the same answer over and over, nothing but ads, 404s) and checks how Lurk gets over a
-// failure, also while a break is hidden, and answers new sessions with Twitch's refusals (403, 500,
-// 404) or none at all to check what the player says. On the way, "Nur Audio" chosen while the
-// second source plays. Needs network.
+// the preferred quality changes; the stream's picture-in-picture window kept and paused meanwhile),
+// the dimmed preview without clips, and that the shield's switch keeps the bar, the popover and the
+// quality. Then it spoils the playlists' answers the same way (none, the same answer over and over,
+// nothing but ads, 404s) and checks how Lurk gets over a failure, also while a break is hidden, and
+// answers new sessions with Twitch's refusals (403, 500, 404) or none at all to check what the
+// player says. On the way, "Nur Audio" chosen while the second source plays. Needs network.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -20,7 +20,15 @@ import deShell from '../locales/de/shell.json' with { type: 'json' };
 import enCommon from '../locales/en/common.json' with { type: 'json' };
 import enPlayer from '../locales/en/player.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
-import { chooseQuality, openFromSearch, playFromSearch, searchableLiveStreams } from './live';
+import {
+  chooseQuality,
+  enterPictureInPicture,
+  leavePictureInPicture,
+  openFromSearch,
+  pictureInPicture,
+  playFromSearch,
+  searchableLiveStreams,
+} from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 let app: ElectronApplication;
@@ -317,6 +325,8 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
+  // A picture-in-picture window a failed step left open.
+  if (page) await leavePictureInPicture(page);
   await app?.close();
   rmSync(dataDir, { recursive: true, force: true });
 });
@@ -484,6 +494,18 @@ test('a mid-roll is hidden once it is reached, a clip plays, then the stream goe
   expect(afterPlay.starts, 'play() started the hidden stream').toBeGreaterThan(afterSpace.starts);
   expect(afterPlay.paused, 'the hidden stream after play()').toBe(true);
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  // Picture-in-picture is the stream's alone: the clip has none of its own. In it, the window keeps
+  // the hidden stream's paused picture (unlike macOS, whose one player shows the clip there), and a
+  // start from the window's button – play(), as above – is paused again at once.
+  await expect(page.locator('video.stage-clip')).toHaveJSProperty('disablePictureInPicture', true);
+  await enterPictureInPicture(page);
+  await video().evaluate((element: HTMLVideoElement) => element.play().catch(() => undefined));
+  await page.waitForTimeout(500);
+  const inWindow = { starts: await starts(), paused: await paused(), hidden: await hidden() };
+  expect(inWindow.hidden, 'the break still hidden after play() in picture-in-picture').toBe(true);
+  expect(inWindow.starts, 'play() in picture-in-picture started the hidden stream').toBeGreaterThan(afterPlay.starts);
+  expect(inWindow.paused, 'the hidden stream in picture-in-picture after play()').toBe(true);
+  expect(await pictureInPicture(page)).toEqual({ stream: true, open: true, left: 0 });
   // A change of the preferred quality applies from the next clip, as on macOS: the clip on screen
   // stays – unless it ends or fails, or the break ends, meanwhile.
   await page.locator('video.stage-clip').evaluate((element: HTMLVideoElement) => {
@@ -513,6 +535,13 @@ test('a mid-roll is hidden once it is reached, a clip plays, then the stream goe
   await expect(page.locator('.stage-clip')).toHaveCount(0);
   const resumed = await currentTime();
   await expect.poll(currentTime, { timeout: 20_000 }).toBeGreaterThan(resumed + 1);
+  // The stream plays on in its picture-in-picture window, which it never left.
+  expect(await pictureInPicture(page), 'picture-in-picture after the break').toEqual({
+    stream: true,
+    open: true,
+    left: 0,
+  });
+  await leavePictureInPicture(page);
   await expect(page.locator('.toast.is-visible')).toHaveCount(0, { timeout: 10_000 });
   const state = await page.evaluate(() => window.lurk.blocker.state());
   // At least this break; when the second source turns clear first, the switch counts as one more

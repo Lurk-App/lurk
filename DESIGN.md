@@ -157,6 +157,21 @@ Built (stage 1, part 2):
   tokens).
   - The browser's own video controls at the bottom take the place of AVKit's; their fullscreen and
     download buttons are off.
+  - Bild-im-Bild (picture-in-picture, part 9a) through the video's own controls – Chromium's
+    button, where macOS has AVKit's; Lurk's bar has none, as on macOS. What Lurk changes in the
+    player keeps the window, and the stream plays on in it: the shield's switch, a quality, "Nur
+    Audio" and back, the ad-break switch's channel and the way back, a hidden break and its end,
+    "Erneut versuchen" (measured on macOS). The stream stays in the same video throughout – attached
+    anew where its source changes, as for every other new start after a failure –, and Chromium
+    keeps the window across that; the error screen leaves it open with the last picture. It ends when the player is left ("Zurück", a page opened over it) or
+    another channel takes its place ("Bei B bleiben", a raid, another channel opened): Chromium
+    alone would keep the window open with the stream's last picture (measured on macOS); the macOS
+    app empties its player then (whether AVKit closes its window too is not checked). The ad clip
+    has no picture-in-picture of its own. During a hidden break the window keeps the stream's paused
+    picture, and a start from its button is paused again at once (see "While ads are skipped") –
+    unlike macOS, whose one player shows the clip there (or nothing, without one): here each clip
+    plays in a video of its own, and the window stays with the stream instead of moving from video
+    to video during the break.
   - By keyboard (part 9a): the video's keys are Chromium's own, where macOS has AVKit's; Lurk adds
     no single-key shortcuts, as the macOS app adds none. On the focused video Space plays and
     pauses, ←/→ seek, ↑/↓ change the volume (measured on macOS); while one of its own controls has
