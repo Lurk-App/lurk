@@ -24,8 +24,9 @@
 //   answer as well; a fatal error is restarted or recovered a bounded number of times, and what is
 //   left runs the macOS app's ladder – hide a break at the edge, back from the second source,
 //   unfiltered, back from the switched-to channel, the error screen. A live playlist without a new
-//   segment for 30 s counts as a failure too, as AVPlayer treats it. A session that cannot start
-//   throws what Twitch answered as data (shared/loadFailure.ts); the page translates it.
+//   segment for 30 s counts as a failure too (AVPlayer fails one after about 9 s; Lurk waits longer,
+//   see playlistStallMs). A session that cannot start throws what Twitch answered as data
+//   (shared/loadFailure.ts); the page translates it.
 // - A hidden break stays paused, however the stream is started meanwhile (a key, the
 //   picture-in-picture window, the system's media keys): on macOS nothing can resume it.
 
@@ -105,8 +106,9 @@ export interface EngineCallbacks {
   /**
    * The stream failed for good (the ladder's last rung, or a video or preview that restarts did not
    * fix): everything has stopped. The cause, as a code: hls.js's error name, 'playlistStalled' (no
-   * new segment for 30 s) or 'filterError' (the filter threw) – for diagnosis; the page names no
-   * cause for a playback failure.
+   * new segment for 30 s), 'playlistUnreadable' (a break hidden after a failure whose stream could
+   * no longer be read) or 'filterError' (the filter threw) – for diagnosis; the page names no cause
+   * for any of them, only the title and "Erneut versuchen" (D9: a playback failure).
    */
   onFatal(cause: string): void;
   /**
@@ -451,7 +453,10 @@ export class PlayerEngine {
   private backupDropped = false;
   /** The stream failed for good: everything has stopped (the error screen shows). */
   private failed = false;
-  /** The cause reported with onFatal: the last fatal hls.js error, 'playlistStalled' or 'filterError'. */
+  /**
+   * The cause reported with onFatal: the last fatal hls.js error, 'playlistStalled',
+   * 'playlistUnreadable' or 'filterError'.
+   */
   private failure = '';
   /** While a break is hidden after a failure: the stream's first source, read in the background. */
   private failureWatcher: PlaylistWatcher | null = null;
@@ -815,7 +820,8 @@ export class PlayerEngine {
       const reader = this.failureWatcher;
       const stalled = reader?.isStalled() === true;
       if (!reader || stalled || reader.isUnreadable(now)) {
-        if (stalled) this.failure = 'playlistStalled';
+        // Its own cause, not the earlier hls.js error that left the break hidden after a failure.
+        this.failure = stalled ? 'playlistStalled' : 'playlistUnreadable';
         this.fail();
         return;
       }
@@ -1046,11 +1052,11 @@ export class PlayerEngine {
   }
 
   /**
-   * A live playlist without a new segment for 30 s is a failure (AVPlayer's rule; hls.js would wait
-   * for ever). Its clock runs only while the picture should move: not while paused (by the viewer or
-   * a hidden break), not before the first read, not once the stream has ended – and it starts
-   * again after a late look (a window the system throttles, the computer asleep), when hls.js's own
-   * reads were held back as well.
+   * A live playlist without a new segment for 30 s is a failure (AVPlayer's rule with a longer wait,
+   * see playlistStallMs; hls.js would wait for ever). Its clock runs only while the picture should
+   * move: not while paused (by the viewer or a hidden break), not before the first read, not once
+   * the stream has ended – and it starts again after a late look (a window the system throttles, the
+   * computer asleep), when hls.js's own reads were held back as well.
    */
   private checkStall(): void {
     const now = Date.now();

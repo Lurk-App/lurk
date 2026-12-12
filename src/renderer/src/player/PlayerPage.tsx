@@ -236,7 +236,9 @@ export function PlayerPage({
         setBlocked((value) => ({ ...value, breaks: value.breaks + 1 }));
         toast.show({ text: t('sourceSwitched') });
       },
-      // A playback failure names no cause: hls.js's is nothing a person can act on, and the title says it.
+      // A playback failure names no cause (D9), whichever the engine reports – hls.js's error name, a
+      // stalled or unreadable playlist, the filter's error: nothing a person can act on, and the
+      // title says it.
       onFatal: () => {
         if (cancelled) return;
         setFailure(null);

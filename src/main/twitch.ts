@@ -40,7 +40,9 @@ export function gqlQuery<T>(query: string, variables: Record<string, unknown>): 
 
 /**
  * A GraphQL query. What Twitch answered instead of data is thrown as a LoadError (the macOS app's
- * TwitchError), which the page translates; no connection or a timeout stays the system's error.
+ * TwitchError), which the page translates; no connection or a timeout stays the system's error –
+ * also while the answer's body arrives (the timeout covers it), as the macOS app reads the whole
+ * body before it looks at it.
  */
 async function gql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
   const response = await net.fetch('https://gql.twitch.tv/gql', {
@@ -50,9 +52,10 @@ async function gql<T>(query: string, variables: Record<string, unknown>): Promis
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) throw new LoadError({ kind: 'http', code: response.status });
+  const raw = await response.text();
   let body: { data?: T; errors?: { message?: string }[] } | null;
   try {
-    body = (await response.json()) as typeof body;
+    body = JSON.parse(raw) as typeof body;
   } catch {
     throw new LoadError({ kind: 'invalidResponse' });
   }

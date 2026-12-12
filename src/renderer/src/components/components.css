@@ -135,6 +135,8 @@
   font-size: var(--type-body);
   line-height: var(--line-height-text);
   color: var(--text-secondary);
+  /* It can carry text from outside (Twitch's own message), which may be one long token. */
+  overflow-wrap: anywhere;
 }
 
 .empty-state-actions {

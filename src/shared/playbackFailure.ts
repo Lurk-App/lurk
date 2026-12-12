@@ -101,7 +101,11 @@ export const emptyPlaylistRetryMs = 1500;
 export const emptyPlaylistWaitMs = 12_000;
 /**
  * A live playlist without a new segment for this long counts as a failure. AVPlayer fails such a
- * stream by itself; hls.js waits for ever (`liveMaxUnchangedPlaylistRefresh` is Infinity).
+ * stream by itself, after about 1.5 × the target duration (the macOS app's HLSPruner notes it):
+ * about 9 s, as Twitch's live playlists declare 6 s (measured 2026-12-12). hls.js waits for ever
+ * (`liveMaxUnchangedPlaylistRefresh` is Infinity). Lurk waits longer than AVPlayer (D8, DESIGN.md):
+ * hls.js plays on from its buffer meanwhile, and a short hiccup at Twitch should not count as a
+ * failure – while the filter prunes, every failure blames the filter.
  */
 export const playlistStallMs = 30_000;
 

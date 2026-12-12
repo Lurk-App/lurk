@@ -467,15 +467,28 @@ test('the shield while B shows plays B again and keeps it, with the chat note', 
   // B: favourite, or `other` when Twitch's own ad reached favourite meanwhile (see "Bei B bleiben").
   await expect(banners()).toContainText(detourPrefix(), { timeout: 45_000 });
   const banner = ((await banners().locator('.banner-title').first().textContent()) ?? '').trim();
+  const b = [favourite, other].find((channel) => banner === detourTitle(primary.displayName, channel.displayName));
+  expect(b, `the banner "${banner}" names ${favourite.displayName} or ${other.displayName}`).toBeTruthy();
   const note = ((await chatNote().textContent()) ?? '').trim();
   expect(note, 'the chat note while B shows').not.toBe('');
+  // B plays in the variant its session was read in; A comes back in the level chosen for it in the
+  // bar (the step above), so the picture's height tells them apart.
+  const height = await candidatePictureHeight(b!.login);
+  const chosen = Number(/(\d{3,4})p/.exec((await page.getByTitle(player.quality).textContent()) ?? '')?.[1]);
+  if (chosen === height) {
+    test.info().annotations.push({
+      type: 'heights',
+      description: `${b!.displayName} and ${primary.displayName} both at ${height}p: the height cannot tell them apart`,
+    });
+  }
   const videoSource = () => video().evaluate((element: HTMLVideoElement) => element.currentSrc);
   await page.getByRole('region', { name: player.player }).hover();
   await page.getByRole('button', { name: player.blocker.name, exact: true }).click();
   const popover = page.getByRole('dialog', { name: player.blocker.name });
   // Off, then on again: each time B plays anew from its session, with or without the filter (as the
   // macOS app's setAdBlock shows the detour again); the switch, its banner and the note stay – never
-  // gone, not even for the moment it would take the switch to show B again after A came back.
+  // gone, not even for the moment it would take the switch to show B again after A came back – and
+  // the picture is B's, not A's under B's banner.
   await watchDetour(banner, note);
   for (const detail of [player.blocker.offDetail, player.blocker.onDetail]) {
     const before = await videoSource();
@@ -484,6 +497,9 @@ test('the shield while B shows plays B again and keeps it, with the chat note', 
     await expect.poll(videoSource, { timeout: 30_000 }).not.toBe(before);
     const started = await currentTime();
     await expect.poll(currentTime, { timeout: 30_000 }).toBeGreaterThan(started + 1);
+    await expect
+      .poll(videoHeight, { timeout: 30_000, message: `${b!.displayName} at ${height}p after the shield` })
+      .toBe(height);
     await expect(banners().locator('.banner-title').first()).toHaveText(banner);
     await expect(chatNote()).toHaveText(note);
     await expect(page.locator('.info-strip')).toContainText(primary.displayName);

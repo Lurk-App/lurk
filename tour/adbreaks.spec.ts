@@ -5,9 +5,9 @@
 // source with its toast (while the first session plays), hiding a mid-roll with a clip (kept when
 // the preferred quality changes), the dimmed preview without clips, and that the shield's switch
 // keeps the bar, the popover and the quality. Then it spoils the playlists' answers the same way
-// (none, the same answer over and over, nothing but ads) and checks how Lurk gets over a failure,
-// and answers new sessions with Twitch's refusals (403, 500, 404) or none at all to check what the
-// player says. Needs network.
+// (none, the same answer over and over, nothing but ads, 404s) and checks how Lurk gets over a
+// failure, also while a break is hidden, and answers new sessions with Twitch's refusals (403, 500,
+// 404) or none at all to check what the player says. Needs network.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -66,16 +66,23 @@ interface TourFault {
   /**
    * 'unanswered': each session's next request gets no answer; 'frozen': each playlist repeats its
    * first answer since then, until switched off; 'adsOnly': every segment of every answer carries an
-   * ad title, so a filter that starts afresh leaves nothing of the playlist. (A 404 for each playlist
-   * once is no failure for hls.js: when every variant has failed, it asks the playing one again –
-   * and gets an answer.)
+   * ad title, so a filter that starts afresh leaves nothing of the playlist; 'gone': each playlist's
+   * first two requests get a 404, and every segment a 404 – hls.js tries every other variant after a
+   * 404, and once every variant has failed it asks some of them again, then gives up; 'lost': every
+   * request gets no answer. (A 404 for each playlist once is no failure for hls.js: the variant it
+   * asks again gets an answer. Nor are two while a segment comes through: a buffered fragment clears
+   * its variant's error, and unfiltered, hls.js loads the break's segments while it is hidden.)
    */
-  kind: 'none' | 'unanswered' | 'frozen' | 'adsOnly';
+  kind: 'none' | 'unanswered' | 'frozen' | 'adsOnly' | 'gone' | 'lost';
   sessions: 'all' | 'embed' | 'popout';
   /** 'unanswered': the sessions whose next request still goes unanswered. */
   pending: string[];
   /** 'frozen': playlist (without query) → the answer it repeats. */
   frozen: Record<string, string>;
+  /** 'gone': playlist (without query) → how many 404s it got. */
+  gone: Record<string, number>;
+  /** 'gone': how many segment requests got a 404. */
+  segments: number;
   /** Every request of a playlist it applies to: its session, when it was asked, and whether it was spoiled. */
   asked: { url: string; type: string; at: number; spoiled: boolean }[];
 }
@@ -107,7 +114,15 @@ async function setFault(kind: TourFault['kind'], sessions: TourFault['sessions']
   return app.evaluate(
     (_electron, { kind: next, which }) => {
       const state = (globalThis as unknown as { tourAds: TourAds }).tourAds;
-      state.fault = { kind: next, sessions: which, pending: ['embed', 'popout'], frozen: {}, asked: [] };
+      state.fault = {
+        kind: next,
+        sessions: which,
+        pending: ['embed', 'popout'],
+        frozen: {},
+        gone: {},
+        segments: 0,
+        asked: [],
+      };
       return Date.now();
     },
     { kind, which: sessions },
@@ -167,13 +182,18 @@ test.beforeAll(async () => {
       sessionOf: {},
       twitchAd: {},
       readAt: {},
-      fault: { kind: 'none', sessions: 'all', pending: [], frozen: {}, asked: [] },
+      fault: { kind: 'none', sessions: 'all', pending: [], frozen: {}, gone: {}, segments: 0, asked: [] },
       usher: 0,
       refused: [],
       gql: null,
     };
     (globalThis as unknown as { tourAds: TourAds }).tourAds = state;
     const plain = (url: string) => url.split('?')[0]!;
+    // How many 404s 'gone' gives each playlist. The background read that follows hls.js's failure
+    // gets at most as many (one every 3 s); Lurk gives up reading only after 10 s without an answer.
+    const goneTimes = 2;
+    // Segment (without query) → its session, from the playlists answered ('gone' refuses them too).
+    const segmentOf = new Map<string, string>();
     session.defaultSession.protocol.handle('https', async (request) => {
       const url = new URL(request.url);
       const asked = Date.now();
@@ -182,10 +202,26 @@ test.beforeAll(async () => {
       const fault = state.fault;
       const faulty =
         type !== undefined && fault.kind !== 'none' && (fault.sessions === 'all' || fault.sessions === type);
+      const segment = segmentOf.get(plain(request.url));
+      if (segment !== undefined && fault.kind === 'gone' && (fault.sessions === 'all' || fault.sessions === segment)) {
+        fault.segments++;
+        // With the header Twitch's segment hosts send, so the player sees the 404 rather than a refused
+        // cross-origin request.
+        return new Response('', { status: 404, headers: { 'Access-Control-Allow-Origin': '*' } });
+      }
       if (faulty && fault.kind === 'unanswered' && fault.pending.includes(type)) {
         fault.pending = fault.pending.filter((pending) => pending !== type);
         fault.asked.push({ url: plain(request.url), type, at: asked, spoiled: true });
         return Response.error();
+      }
+      if (faulty && fault.kind === 'lost') {
+        fault.asked.push({ url: plain(request.url), type, at: asked, spoiled: true });
+        return Response.error();
+      }
+      if (faulty && fault.kind === 'gone' && (fault.gone[plain(request.url)] ?? 0) < goneTimes) {
+        fault.gone[plain(request.url)] = (fault.gone[plain(request.url)] ?? 0) + 1;
+        fault.asked.push({ url: plain(request.url), type, at: asked, spoiled: true });
+        return new Response('', { status: 404 });
       }
       if (url.host === 'usher.ttvnw.net' && state.usher !== 0) {
         state.refused.push(/\/api\/channel\/hls\/([^/.]+)\.m3u8$/.exec(url.pathname)?.[1] ?? url.pathname);
@@ -216,6 +252,8 @@ test.beforeAll(async () => {
           text.includes('CLASS="twitch-stitched-ad"') ||
           text.split('\n').some((line) => line.startsWith('#EXTINF:') && /,\S/.test(line) && !/,live\s*$/.test(line));
         state.readAt[type] = Date.now();
+        if (segmentOf.size > 5_000) segmentOf.clear();
+        for (const line of text.split('\n')) if (line.startsWith('https://')) segmentOf.set(plain(line), type);
       }
       if (faulty && fault.kind === 'frozen') {
         fault.frozen[plain(request.url)] ??= text;
@@ -381,8 +419,10 @@ test('a mid-roll is hidden once it is reached, a clip plays, then the stream goe
   expect(await hidden(), 'the break still hidden after Shift+Tab').toBe(true);
   expect(reached, 'Shift+Tab from the clip on the hidden stream').toBe(false);
   // Chromium leaves the focus on a video that was focused when the break began (no focus fixup for
-  // `inert`), and its keys still reach it; focus() stands in for that. Space on it, then play() as
-  // the picture-in-picture window and the media keys call it: each start is paused again.
+  // `inert`), and its keys still reach it; focus() stands in for that (it does focus an inert video
+  // in Electron). Space on it – Chromium's own controls start a focused video with it, on every
+  // system –, then play() as the picture-in-picture window and the media keys call it: each start
+  // reaches the guard ('play' fires) and is paused again.
   await video().evaluate((element: HTMLVideoElement) => {
     const starts = { count: 0 };
     element.addEventListener('play', () => starts.count++);
@@ -396,6 +436,7 @@ test('a mid-roll is hidden once it is reached, a clip plays, then the stream goe
   const afterSpace = { starts: await starts(), paused: await paused(), hidden: await hidden() };
   test.info().annotations.push({ type: 'Space on the hidden stream', description: JSON.stringify(afterSpace) });
   expect(afterSpace.hidden, 'the break still hidden after Space').toBe(true);
+  expect(afterSpace.starts, 'Space started the hidden stream (and reached the guard)').toBeGreaterThan(0);
   expect(afterSpace.paused, 'the hidden stream after Space').toBe(true);
   await video().evaluate((element: HTMLVideoElement) => element.play().catch(() => undefined));
   await page.waitForTimeout(500);
@@ -751,6 +792,108 @@ test('after "Erneut versuchen" the channel stays unfiltered', async () => {
   await expect(banners()).toContainText(player.midrollTitle, { timeout: 40_000 });
   await expect(banners()).not.toContainText(player.midrollTitle, { timeout: 90_000 });
   expect((await blockerTotals()).adSegments).toBe(totals.adSegments);
+});
+
+/** The blocker log's newest entry, to tell what comes after it. */
+const logMark = async () => (await page.evaluate(() => window.lurk.blocker.state())).entries[0]?.id ?? 0;
+
+/** Whether the stream went on from the second source since `mark` (the log's 'switch'). */
+const switchedSince = async (mark: number) =>
+  (await page.evaluate(() => window.lurk.blocker.state())).entries.some(
+    (entry) => entry.detail.kind === 'switch' && entry.id > mark,
+  );
+
+/**
+ * The first source plays: the shield's switch starts it anew – once more when Twitch's own ad sent the
+ * stream on to the second source meanwhile.
+ */
+async function firstSourcePlays(): Promise<void> {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const mark = await logMark();
+    await shieldOffAndOn();
+    if (!(await switchedSince(mark))) return;
+  }
+  expect(false, 'the first source to play without a switch to the second').toBe(true);
+}
+
+/**
+ * Once the break is hidden (the first source playing): its playlists and segments get 404s ('gone').
+ * hls.js reloads its playlist while the break is hidden, so it gives up – fatal – and the ladder keeps
+ * the break hidden after the failure, reading the first source in the background. Returns once a
+ * playlist request after the 404s was answered (the 404s for segments go on until the fault changes);
+ * the steps tell from what follows whether hls.js really stopped.
+ */
+async function goneWhileHidden(): Promise<void> {
+  await expect(banners()).toContainText(player.midrollTitle, { timeout: 40_000 });
+  await setFault('gone', 'embed');
+  let refused = 0;
+  await expect
+    .poll(
+      async () => {
+        const { asked } = (await ads()).fault;
+        refused = asked.filter((entry) => entry.spoiled).length;
+        const last = asked.findLastIndex((entry) => entry.spoiled);
+        return last >= 0 && asked.slice(last + 1).some((entry) => !entry.spoiled);
+      },
+      { timeout: 40_000, message: 'a 404 for the hidden stream’s playlists, then an answered request' },
+    )
+    .toBe(true);
+  test.info().annotations.push({
+    type: 'refused with 404',
+    description: `${refused} playlist requests, ${(await ads()).fault.segments} segment requests`,
+  });
+}
+
+test('a failure while a break is hidden keeps it hidden; after the break the stream plays anew', async () => {
+  test.setTimeout(300_000);
+  await twitchAdsOver();
+  await firstSourcePlays();
+  const before = await videoSource();
+  const mark = await logMark();
+  await planAd('all', 60);
+  await goneWhileHidden();
+  await setFault('none');
+  // The break stays hidden after the failure, without the error screen.
+  await expect(banners()).toContainText(player.midrollTitle);
+  await expect(page.getByText(player.failedTitle)).toHaveCount(0);
+  // The break ends in the first source while the second still has it. A break hidden without a
+  // failure would go on in the same stream (a seek to the live edge); after the failure hls.js has
+  // stopped, so the stream starts anew – as the macOS app's resumeAfterAd builds a new item.
+  await app.evaluate(() => {
+    (globalThis as unknown as { tourAds: TourAds }).tourAds.sessions = 'popout';
+  });
+  await expect(banners()).not.toContainText(player.midrollTitle, { timeout: 60_000 });
+  await expect.poll(videoSource, { timeout: 30_000 }).not.toBe(before);
+  const resumed = await currentTime();
+  await expect.poll(currentTime, { timeout: 30_000 }).toBeGreaterThan(resumed + 1);
+  expect(await switchedSince(mark), 'the stream went on from the second source instead').toBe(false);
+  await expect(page.getByText(player.failedTitle)).toHaveCount(0);
+  await expect.poll(async () => (await ads()).end < Date.now(), { timeout: 60_000 }).toBe(true);
+});
+
+test('a break hidden after a failure whose stream can no longer be read ends in the error screen, without a cause', async () => {
+  test.setTimeout(300_000);
+  await twitchAdsOver();
+  await firstSourcePlays();
+  await planAd('all', 60);
+  await goneWhileHidden();
+  // From now on the first source's playlists get no answer: read on in the background, it can no
+  // longer be read. After 10 s the break ends in the error screen (unlike macOS, which stays hidden):
+  // a playback failure, so the title and "Erneut versuchen" alone (D9). Without the failure before,
+  // hls.js would only be started again and again, and the break stay hidden.
+  const lostAt = await setFault('lost', 'embed');
+  const failed = page.getByText(player.failedTitle);
+  await expect(failed).toBeVisible({ timeout: 30_000 });
+  const shownAt = await app.evaluate(() => Date.now());
+  expect(shownAt - lostAt, 'not before the reads failed for 10 s').toBeGreaterThanOrEqual(9_500);
+  await expect(errorText()).toHaveCount(0);
+  await expect(banners()).not.toContainText(player.midrollTitle);
+  await setFault('none');
+  // A new session after the planned break, as a person would try again.
+  await expect.poll(async () => (await ads()).end < Date.now(), { timeout: 60_000 }).toBe(true);
+  await page.getByRole('button', { name: player.retry }).click();
+  await expect(failed).toHaveCount(0);
+  await expect.poll(currentTime, { timeout: 90_000 }).toBeGreaterThan(2);
 });
 
 test('a stream that ended since its channel was asked shows the offline panel', async () => {

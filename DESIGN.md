@@ -105,8 +105,9 @@ Built (stage 1, part 2):
     then leaves. ⌘F / Ctrl+F shows the sidebar and focuses the field.
 - **Page pieces** (`src/renderer/src/components/`): `Page`, `PageHeader` (title as `<h1>`),
   `HeaderIconButton`, `SectionTitle` (`<h2>`), `EmptyState` (with an optional slot between its
-  text and its buttons), `Intro` (a settings tab's first row and a small window's head: icon 20 in
-  the accent, title `<h1>` 13 bold, text 12 secondary), `Avatar` (red ring while live), `BoxArt`,
+  text and its buttons; its text breaks anywhere, as it may carry Twitch's own message), `Intro`
+  (a settings tab's first row and a small window's head: icon 20 in the accent, title `<h1>` 13
+  bold, text 12 secondary), `Avatar` (red ring while live), `BoxArt`,
   `FloatingPanel`, `Popover` (a floating panel at its button: below it, right edges aligned, 8
   apart, inside the window; a named `dialog`; Esc, a click outside or Tab past its edge close it),
   `Toast` (a short notice: a capsule on the floating surface with a symbol and the text, at most
@@ -211,13 +212,17 @@ Built (stage 1, part 2):
     playlist whose last segment does not change for 30 s while the picture should move counts as a
     failure – AVPlayer's rule, which hls.js lacks (it would wait for ever); measured on Twitch's
     playlist as sent, so a break the filter removes never trips it, and not while paused, hidden,
-    ended or after the window was throttled. Unlike macOS: the second source is dropped before a
+    ended or after the window was throttled. Unlike macOS: AVPlayer gives up after about 1.5 × the
+    target duration, about 9 s on Twitch (its playlists declare 6 s), and Lurk waits 30 s – hls.js
+    plays on from its buffer meanwhile, and a short hiccup at Twitch should not end in a failure,
+    which while the filter prunes would blame the filter; the second source is dropped before a
     break is hidden after a failure, and opens again only with a new choice in the bar or the shield
     (the macOS app can switch back to it and loop); a break hidden after a failure ends in the error
-    screen once its first source, read on, can no longer be read for 10 s or gets no new segment for
-    30 s (the stall rule by its reads alone, as hls.js has stopped; the macOS app stays hidden for
-    ever); a channel of the switch that failed is left out for the rest of that break (the macOS app
-    may pick it again), and while another channel shows, its failure never blames the second source.
+    screen (the title and "Erneut versuchen") once its first source, read on, can no longer be read
+    for 10 s or gets no new segment for 30 s (the stall rule by its reads alone, as hls.js has
+    stopped; the macOS app stays hidden for ever); a channel of the switch that failed is left out
+    for the rest of that break (the macOS app may pick it again), and while another channel shows,
+    its failure never blames the second source.
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
     seit" (VODs: length, date, views); the avatar's ring follows the stream. While a stream plays,
     title, category, viewers and uptime are asked again every 60 s, as on macOS, without restarting
