@@ -136,6 +136,11 @@ export function PlayerPage({
   }, []);
 
   const targetKey = target.kind === 'live' ? `live:${target.login.toLowerCase()}` : `vod:${target.id}`;
+  /**
+   * The filter failed for this target (the macOS app's blockerFailed): the next player of the same
+   * target – "Erneut versuchen" – starts unfiltered too; the shield's switch keeps it as well.
+   */
+  const unfiltered = useRef({ key: targetKey, on: false });
 
   // Load the channel or video, then start a session. Only the page on top is mounted, so leaving
   // or covering the player stops it and frees hls.js.
@@ -143,6 +148,7 @@ export function PlayerPage({
     const element = video.current;
     if (!element) return;
     let cancelled = false;
+    if (unfiltered.current.key !== targetKey) unfiltered.current = { key: targetKey, on: false };
     // Ends the channel refresh with the session (a new target, "Erneut versuchen", leaving).
     const refresh = new AbortController();
     setPhase('loading');
@@ -232,6 +238,10 @@ export function PlayerPage({
         setFailure(message);
         setPhase('failed');
       },
+      onFilterFailed: () => {
+        if (cancelled) return;
+        unfiltered.current.on = true;
+      },
     });
     engine.current = session;
     void (async () => {
@@ -255,7 +265,7 @@ export function PlayerPage({
             thumbnailURL: details.ref.profileImageURL,
             duration: null,
           };
-          await session.start(target, { channelId: details.ref.id });
+          await session.start(target, { channelId: details.ref.id, unfiltered: unfiltered.current.on });
           if (cancelled) return;
           setRaidChannel(details.ref.id);
           // As the macOS app: once the stream plays, the channel is asked again every minute –

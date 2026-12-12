@@ -37,6 +37,14 @@ All notable changes to Lurk are listed here. The format follows
   channel. When an ad-blocker rule matches Twitch's raid connection, raids stop for that player
   without a word instead of being tried again every minute; the blocked attempt is counted and
   logged once.
+- When a live stream fails, Lurk tries what the macOS app tries, in its order: it hides a break
+  that has begun, goes back from the second source to the first, plays on without the ad filter
+  (for that channel, also after "Erneut versuchen" and the shield's switch), comes back from the
+  ad-break switch's channel, and only then shows the error. A stream whose playlist stops growing
+  for 30 s counts as failed, as in the macOS app. Unlike macOS, a second source that failed is not
+  used again until the quality or the shield changes, a channel of the ad-break switch that failed
+  is not shown again in that break, and a break hidden after a failure whose stream can no longer
+  be read ends in the error screen instead of staying hidden.
 
 ### Fixed
 
@@ -46,6 +54,11 @@ All notable changes to Lurk are listed here. The format follows
   anew at once.
 - The rows in "Live aus deinen Abos" did nothing: a click, and "Ansehen", "Kanal öffnen" and
   "Kategorie „…“ öffnen" in their menu, now open the player, the channel and the category again.
+- A stream whose playlist or video could not be loaded was started again and again without end,
+  and a playlist request that got no answer was given up at once; now a lost request is asked
+  again, restarts are limited, and what is left follows the failure order above.
+- At a break with the ad filter on, a playlist with nothing but ads could stop the stream; Lurk now
+  waits up to 12 s for content, as the macOS app does.
 
 ## [0.1.0] - 2026-11-24
 

@@ -1,0 +1,165 @@
+// What the player does when a live stream fails. Port of the failure ladder of the macOS app's
+// PlayerModel.itemStatusChanged (lurk-macos, Sources/Lurk/PlayerModel.swift), for hls.js:
+// AVPlayer reports a failed item only after its own retries, so Lurk first lets hls.js retry and
+// then restarts or recovers it a bounded number of times; only what is left reaches the ladder.
+//
+// The ladder, in the macOS app's order:
+// 1. an ad at the stream's live edge: hide it, as if playback had reached the break;
+// 2. the second source plays: back to the first, without the second source from then on;
+// 3. the filter prunes what plays: play it unfiltered (any failure while filtering counts, as on
+//    macOS: the filter is the one thing Lurk adds to Twitch's playlists);
+// 4. the ad-break switch shows another channel: back to the stream;
+// 5. the error screen.
+// Two deviations keep it from looping (DESIGN.md): the second source is dropped before hiding, and
+// rebuilds after failures are capped. hls.js imports nothing here: its error names are strings.
+
+/** What a fatal hls.js error says about the stream, for the choice between a restart and the ladder. */
+export type FailureKind =
+  /** No answer, a timeout or a server error: worth loading again. */
+  | 'network'
+  /** Twitch answers 4xx: the session or the playlist is gone; loading again does not help. */
+  | 'gone'
+  /** The picture's pipeline: worth recovering the media element. */
+  | 'media'
+  /** An empty or unreadable playlist while the filter prunes it. */
+  | 'filter'
+  /** Anything recovery cannot fix (codecs, the demuxer, an internal exception). */
+  | 'other';
+
+/**
+ * The kind of a fatal hls.js error (its `type`, `details` and the HTTP code of the failed request,
+ * 0 for a request without an answer). `filtering`: the playlist filter prunes what plays.
+ */
+export function classifyFatal(error: {
+  type: string;
+  details: string;
+  code?: number | undefined;
+  filtering: boolean;
+}): FailureKind {
+  const { type, details, code } = error;
+  if (type === 'networkError') {
+    if (details === 'levelEmptyError' || details === 'levelParsingError') return error.filtering ? 'filter' : 'network';
+    if (code !== undefined && code >= 400 && code <= 499) return 'gone';
+    return 'network';
+  }
+  if (type === 'mediaError') {
+    // Recovering the media element cannot change what the system can decode.
+    if (details === 'manifestIncompatibleCodecsError' || details === 'bufferIncompatibleCodecsError') return 'other';
+    return 'media';
+  }
+  // muxError, keySystemError, otherError (an internal exception).
+  return 'other';
+}
+
+/** How often something may be done within a time window: `limit` times per `windowMs`. */
+export class RecoveryBudget {
+  private taken: number[] = [];
+
+  constructor(
+    readonly limit: number,
+    readonly windowMs: number,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  /** Whether one more is allowed now (nothing is taken). */
+  get available(): boolean {
+    this.forget();
+    return this.taken.length < this.limit;
+  }
+
+  /** How many were taken within the window – after a take, its place (1 for the first). */
+  get used(): number {
+    this.forget();
+    return this.taken.length;
+  }
+
+  /** Takes one; false when `limit` were already taken within the last `windowMs`. */
+  take(): boolean {
+    if (!this.available) return false;
+    this.taken.push(this.now());
+    return true;
+  }
+
+  private forget(): void {
+    const now = this.now();
+    this.taken = this.taken.filter((at) => now - at < this.windowMs);
+  }
+}
+
+/** Fatal network errors restarted per hls.js instance: 2 in 30 s, after 1 s and then 3 s. */
+export const networkRestarts = { limit: 2, windowMs: 30_000 } as const;
+export const networkRestartDelaysMs = [1000, 3000] as const;
+/** Fatal media errors recovered per hls.js instance: 2 in 10 s (the second also swaps the audio codec). */
+export const mediaRecoveries = { limit: 2, windowMs: 10_000 } as const;
+/** Rebuilds after failures (the ladder's and a failed hide's resume), per player: 4 in 60 s. */
+export const failureRebuilds = { limit: 4, windowMs: 60_000 } as const;
+/**
+ * An empty filtered playlist (only ads so far) is asked again every 1.5 s for up to 12 s before it
+ * is handed on, as the macOS app's PlaylistGateway waits for content (8 × 1.5 s).
+ */
+export const emptyPlaylistRetryMs = 1500;
+export const emptyPlaylistWaitMs = 12_000;
+/**
+ * A live playlist without a new segment for this long counts as a failure. AVPlayer fails such a
+ * stream by itself; hls.js waits for ever (`liveMaxUnchangedPlaylistRefresh` is Infinity).
+ */
+export const playlistStallMs = 30_000;
+
+/**
+ * hls.js's `shouldRetry` for playlists and segments: what hls.js decides (`retry`), and also a
+ * request without any answer (code 0: main's 10 s abort, a dropped connection, a refused segment
+ * request), which hls.js retries only while the browser reports being offline.
+ */
+export function retryUnanswered(
+  config: { maxNumRetry: number } | null | undefined,
+  count: number,
+  _isTimeout: boolean,
+  response: { code?: number } | undefined,
+  retry: boolean,
+): boolean {
+  return retry || (config != null && response?.code === 0 && count < config.maxNumRetry);
+}
+
+export type FallbackStep =
+  /** A failure while the break is already hidden: it stays hidden, its end read in the background. */
+  | 'hideAfterFailure'
+  /** Rung 1: the break at the live edge is hidden. */
+  | 'hide'
+  /** Rung 2: back to the first source, without the second from then on. */
+  | 'primary'
+  /** Rung 3: what plays, again, without the filter. */
+  | 'unfiltered'
+  /** Rung 4: the ad-break switch returns to the stream. */
+  | 'leaveDetour'
+  /** Rung 5: the error screen. */
+  | 'fatal';
+
+/** The ladder's step for a failure that restarts and recovery did not fix (the macOS app's order). */
+export function fallbackStep(input: {
+  /** The live player (not a video, not a tile's preview: those have no ladder). */
+  livePlayer: boolean;
+  /** A break is hidden now. */
+  hiding: boolean;
+  /** The ad blocker is on (it stays on when the filter fails). */
+  blockerOn: boolean;
+  /** The playlist filter prunes what plays (the blocker on, and the filter has not failed). */
+  filtering: boolean;
+  /** The second source plays. */
+  onBackup: boolean;
+  /** The ad-break switch shows another channel. */
+  showing: boolean;
+  /** The stream's first source has an ad at its live edge. */
+  primaryEdgeHasAd: boolean;
+  /** Another rebuild after a failure is allowed (failureRebuilds). */
+  rebuildsLeft: boolean;
+}): FallbackStep {
+  if (!input.livePlayer) return 'fatal';
+  if (input.hiding) return 'hideAfterFailure';
+  if (!input.rebuildsLeft) return 'fatal';
+  if (input.blockerOn && !input.showing && input.primaryEdgeHasAd) return 'hide';
+  // While another channel shows, the second source is not what failed.
+  if (input.onBackup && !input.showing) return 'primary';
+  if (input.filtering) return 'unfiltered';
+  if (input.showing) return 'leaveDetour';
+  return 'fatal';
+}

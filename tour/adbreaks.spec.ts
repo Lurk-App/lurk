@@ -4,7 +4,8 @@
 // an ad for a while – the way Twitch's stitched ads look. No hook in the app. It checks the second
 // source with its toast (while the first session plays), hiding a mid-roll with a clip (kept when
 // the preferred quality changes), the dimmed preview without clips, and that the shield's switch
-// keeps the bar, the popover and the quality. Needs network.
+// keeps the bar, the popover and the quality. Then it spoils the playlists' answers the same way
+// (none, the same answer over and over) and checks how Lurk gets over a failure. Needs network.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -37,6 +38,24 @@ interface TourAds {
   twitchAd: Record<string, boolean>;
   /** player_type → when Lurk last read one of its playlists (ms since epoch). */
   readAt: Record<string, number>;
+  fault: TourFault;
+}
+
+/** A failure put into the media playlists of the channel's sessions – Lurk's background reads too. */
+interface TourFault {
+  /**
+   * 'unanswered': each session's next request gets no answer; 'frozen': each playlist repeats its
+   * first answer since then, until switched off. (A 404 for each playlist once is no failure for
+   * hls.js: when every variant has failed, it asks the playing one again – and gets an answer.)
+   */
+  kind: 'none' | 'unanswered' | 'frozen';
+  sessions: 'all' | 'embed';
+  /** 'unanswered': the sessions whose next request still goes unanswered. */
+  pending: string[];
+  /** 'frozen': playlist (without query) → the answer it repeats. */
+  frozen: Record<string, string>;
+  /** Every request of a playlist it applies to: when it was asked, and whether it was spoiled. */
+  asked: { url: string; at: number; spoiled: boolean }[];
 }
 
 test.describe.configure({ mode: 'serial', timeout: 180_000 });
@@ -62,6 +81,18 @@ async function afterPreviousBreak(): Promise<void> {
 }
 
 /** An ad at the live edge, for `seconds` from now. */
+/** Sets a failure from now on (or none); returns when, in the main process's clock. */
+async function setFault(kind: TourFault['kind'], sessions: TourFault['sessions'] = 'all'): Promise<number> {
+  return app.evaluate(
+    (_electron, { kind: next, which }) => {
+      const state = (globalThis as unknown as { tourAds: TourAds }).tourAds;
+      state.fault = { kind: next, sessions: which, pending: ['embed', 'popout'], frozen: {}, asked: [] };
+      return Date.now();
+    },
+    { kind, which: sessions },
+  );
+}
+
 async function planAd(sessions: TourAds['sessions'], seconds: number): Promise<void> {
   await app.evaluate(
     (_electron, { sessions: which, length, lead }) => {
@@ -98,11 +129,23 @@ test.beforeAll(async () => {
       sessionOf: {},
       twitchAd: {},
       readAt: {},
+      fault: { kind: 'none', sessions: 'all', pending: [], frozen: {}, asked: [] },
     };
     (globalThis as unknown as { tourAds: TourAds }).tourAds = state;
     const plain = (url: string) => url.split('?')[0]!;
     session.defaultSession.protocol.handle('https', async (request) => {
       const url = new URL(request.url);
+      const asked = Date.now();
+      // A media playlist of the channel's sessions, and whether the failure set applies to it.
+      const type = state.sessionOf[plain(request.url)];
+      const fault = state.fault;
+      const faulty =
+        type !== undefined && fault.kind !== 'none' && (fault.sessions === 'all' || fault.sessions === type);
+      if (faulty && fault.kind === 'unanswered' && fault.pending.includes(type)) {
+        fault.pending = fault.pending.filter((pending) => pending !== type);
+        fault.asked.push({ url: plain(request.url), at: asked, spoiled: true });
+        return Response.error();
+      }
       const response = await net.fetch(request, { bypassCustomProtocolHandlers: true });
       const isPlaylist = url.pathname.endsWith('.m3u8');
       if (!isPlaylist || !response.ok) return response;
@@ -116,13 +159,18 @@ test.beforeAll(async () => {
         for (const line of text.split('\n')) if (line.startsWith('https://')) state.sessionOf[plain(line)] = type;
         return new Response(text, { status: 200, headers });
       }
-      const type = state.sessionOf[plain(request.url)];
       if (type) {
         state.twitchAd[type] =
           text.includes('CLASS="twitch-stitched-ad"') ||
           text.split('\n').some((line) => line.startsWith('#EXTINF:') && /,\S/.test(line) && !/,live\s*$/.test(line));
         state.readAt[type] = Date.now();
       }
+      if (faulty && fault.kind === 'frozen') {
+        fault.frozen[plain(request.url)] ??= text;
+        fault.asked.push({ url: plain(request.url), at: asked, spoiled: true });
+        return new Response(fault.frozen[plain(request.url)], { status: 200, headers });
+      }
+      if (faulty) fault.asked.push({ url: plain(request.url), at: asked, spoiled: false });
       const now = Date.now();
       const planned = state.end > now && (state.sessions === 'all' || type === state.sessions);
       if (!planned) return new Response(text, { status: 200, headers });
@@ -240,7 +288,8 @@ test('with ads only in the first session, the stream goes on from the second sou
 test('a mid-roll is hidden once it is reached, a clip plays, then the stream goes on', async () => {
   test.setTimeout(480_000);
   await twitchAdsOver();
-  const before = (await page.evaluate(() => window.lurk.blocker.state())).totals.adBreaks;
+  const totals = (await page.evaluate(() => window.lurk.blocker.state())).totals;
+  const before = totals.adBreaks;
   const clip = page.locator('.stage-clip.is-visible');
   // A popular clip of the channel takes the stage (the dimmed preview until it plays). When Twitch
   // gives no clip, the dimmed preview stays for that break (as on macOS, CI 2026-11-24); a second
@@ -294,6 +343,8 @@ test('a mid-roll is hidden once it is reached, a clip plays, then the stream goe
   // (as on macOS).
   expect(state.totals.adBreaks).toBeGreaterThanOrEqual(before + 1);
   expect(state.entries.some((entry) => entry.detail.kind === 'skip')).toBe(true);
+  // The filter removed the break's segments from what plays (what the steps on failures compare with).
+  expect(state.totals.adSegments).toBeGreaterThan(totals.adSegments);
 });
 
 test('without clips, the dimmed preview shows during the break', async () => {
@@ -344,4 +395,115 @@ test('the shield keeps the bar, its popover and the chosen quality when switched
   await expect(popover).toContainText(player.blocker.onDetail);
   await expect(quality).toHaveText(chosen);
   await page.keyboard.press('Escape');
+});
+
+// Failures (part 9a). The stream's video element gets a new source with every new start of the stream.
+const videoSource = () => video().evaluate((element: HTMLVideoElement) => element.currentSrc);
+const blockerTotals = async () => (await page.evaluate(() => window.lurk.blocker.state())).totals;
+
+/** The shield's switch off and on again: the first session plays anew, the second source opens anew. */
+async function shieldOffAndOn(): Promise<void> {
+  await page.getByRole('region', { name: player.player }).hover();
+  await page.getByRole('button', { name: player.blocker.name, exact: true }).click();
+  const popover = page.getByRole('dialog', { name: player.blocker.name });
+  for (const detail of [player.blocker.offDetail, player.blocker.onDetail]) {
+    const before = await videoSource();
+    await popover.getByRole('switch', { name: player.blocker.name }).click();
+    await expect(popover).toContainText(detail);
+    await expect.poll(videoSource, { timeout: 30_000 }).not.toBe(before);
+  }
+  await page.keyboard.press('Escape');
+  const started = await currentTime();
+  await expect.poll(currentTime, { timeout: 60_000 }).toBeGreaterThan(started + 1);
+}
+
+test('a playlist request without an answer is asked again, and the stream plays on', async () => {
+  test.setTimeout(300_000);
+  await twitchAdsOver();
+  const before = await videoSource();
+  await setFault('unanswered');
+  // hls.js asks the playlist that plays again after 1 s (before part 9a it gave it up at once); the
+  // background read of the other session asks again only after 3 s.
+  await expect
+    .poll(
+      async () => {
+        const { asked } = (await ads()).fault;
+        return asked.some(
+          (first, index) =>
+            first.spoiled &&
+            asked
+              .slice(index + 1)
+              .some((next) => next.url === first.url && !next.spoiled && next.at - first.at < 2_500),
+        );
+      },
+      { timeout: 30_000, message: 'the unanswered playlist to be asked again within 2.5 s' },
+    )
+    .toBe(true);
+  await setFault('none');
+  // No new start, no error: the stream simply goes on.
+  expect(await videoSource()).toBe(before);
+  const now = await currentTime();
+  await expect.poll(currentTime, { timeout: 20_000 }).toBeGreaterThan(now + 1);
+  await expect(page.getByText(player.failedTitle)).toHaveCount(0);
+});
+
+test('a failure while the filter prunes plays the stream on unfiltered', async () => {
+  test.setTimeout(300_000);
+  await twitchAdsOver();
+  // The first session plays (the shield's switch starts it anew), and the filter prunes.
+  await shieldOffAndOn();
+  const before = await videoSource();
+  // Its playlist stops growing: after 30 s Lurk counts that as a failure (AVPlayer's rule), and while
+  // the filter prunes, as on macOS, as the filter's – the stream starts again, unfiltered.
+  await setFault('frozen', 'embed');
+  await expect.poll(videoSource, { timeout: 90_000 }).not.toBe(before);
+  await setFault('none');
+  const restarted = await currentTime();
+  await expect.poll(currentTime, { timeout: 60_000 }).toBeGreaterThan(restarted + 1);
+  await expect(page.getByText(player.failedTitle)).toHaveCount(0);
+});
+
+test('unfiltered stays so after the shield: a break is hidden, none of its segments removed', async () => {
+  test.setTimeout(300_000);
+  // The macOS app's blockerFailed: the shield's switch does not reset it.
+  await shieldOffAndOn();
+  await twitchAdsOver();
+  const totals = await blockerTotals();
+  await planAd('all', 30);
+  await expect(banners()).toContainText(player.midrollTitle, { timeout: 40_000 });
+  await expect(banners()).not.toContainText(player.midrollTitle, { timeout: 90_000 });
+  const after = await blockerTotals();
+  expect(after.adBreaks).toBeGreaterThan(totals.adBreaks);
+  expect(after.adSegments).toBe(totals.adSegments);
+});
+
+test('a live playlist that stops growing ends in the error screen after 30 s; "Erneut versuchen" plays again', async () => {
+  test.setTimeout(300_000);
+  await twitchAdsOver();
+  const frozenAt = await setFault('frozen');
+  const failed = page.getByText(player.failedTitle);
+  // Lurk counts from the playlist's last new segment, which may have come up to one segment (2 s)
+  // before the freeze: not before 30 s of standstill, with a margin for that.
+  await page.waitForTimeout(25_000);
+  await expect(failed).toHaveCount(0);
+  // Unfiltered and on the first source, nothing else is left: the error screen. (From the second
+  // source, the first plays once more and stands still too.)
+  await expect(failed).toBeVisible({ timeout: 90_000 });
+  const shownAt = await app.evaluate(() => Date.now());
+  expect(shownAt - frozenAt).toBeGreaterThanOrEqual(26_000);
+  await page.screenshot({ path: path.join(screenshots, 'player-fehler.png') });
+  await setFault('none');
+  await page.getByRole('button', { name: player.retry }).click();
+  await expect(failed).toHaveCount(0);
+  await expect.poll(currentTime, { timeout: 90_000 }).toBeGreaterThan(2);
+});
+
+test('after "Erneut versuchen" the channel stays unfiltered', async () => {
+  test.setTimeout(300_000);
+  await twitchAdsOver();
+  const totals = await blockerTotals();
+  await planAd('all', 30);
+  await expect(banners()).toContainText(player.midrollTitle, { timeout: 40_000 });
+  await expect(banners()).not.toContainText(player.midrollTitle, { timeout: 90_000 });
+  expect((await blockerTotals()).adSegments).toBe(totals.adSegments);
 });

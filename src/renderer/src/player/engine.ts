@@ -20,6 +20,11 @@
 //   is ad-free again (macOS: AdBreakSwitcher). Order at a break: second source, switch, hiding.
 // - A tile's live preview (`preview`) skips that wait – it only shows once frames arrive – and
 //   keeps to one small variant with a short buffer, like the macOS app's LivePreviewer.
+// - Failures (part 9a, shared/playbackFailure.ts): hls.js retries a playlist or segment that got no
+//   answer as well; a fatal error is restarted or recovered a bounded number of times, and what is
+//   left runs the macOS app's ladder – hide a break at the edge, back from the second source,
+//   unfiltered, back from the switched-to channel, the error screen. A live playlist without a new
+//   segment for 30 s counts as a failure too, as AVPlayer treats it.
 
 import Hls, {
   type ErrorData,
@@ -28,13 +33,22 @@ import Hls, {
   type LoaderConfiguration,
   type LoaderContext,
   type LoaderStats,
+  type LoadPolicy,
   type PlaylistLoaderContext,
 } from 'hls.js';
 import { builtInFilterList, FilterEngine } from '@shared/filterEngine';
 import { HlsPruner, type PruneReport } from '@shared/hlsPruner';
-import { adStep, newerDetourTitle, otherSourceIsClear, switchStep, type WatchedPlaylist } from '@shared/adBreaks';
+import {
+  adStep,
+  freshForMs,
+  newerDetourTitle,
+  otherSourceIsClear,
+  switchStep,
+  type WatchedPlaylist,
+} from '@shared/adBreaks';
 import {
   edgeHasAd,
+  estimatedAdEnd,
   isAudioOnly,
   parseMaster,
   parseMedia,
@@ -43,6 +57,19 @@ import {
   type MediaPlaylist,
   type StreamVariant,
 } from '@shared/m3u8';
+import {
+  classifyFatal,
+  emptyPlaylistRetryMs,
+  emptyPlaylistWaitMs,
+  failureRebuilds,
+  fallbackStep,
+  mediaRecoveries,
+  networkRestartDelaysMs,
+  networkRestarts,
+  playlistStallMs,
+  RecoveryBudget,
+  retryUnanswered,
+} from '@shared/playbackFailure';
 import { pickQuality, secondSourceHeight, warmVariant, type QualityPreference } from '@shared/quality';
 import type { AdSwitchCandidate } from '@shared/library';
 import type { ChannelRef, PlaybackSource, PlayTarget } from '@shared/models';
@@ -70,7 +97,17 @@ export interface EngineCallbacks {
   onLevels(levels: QualityLevel[]): void;
   /** The level on screen changed (also in automatic mode). */
   onLevel(index: number): void;
+  /**
+   * The stream failed for good (the ladder's last rung, or a video or preview that restarts did not
+   * fix): everything has stopped. The cause: hls.js's error name, 'playlistStalled' (no new segment
+   * for 30 s) or 'filterError' (the filter threw).
+   */
   onFatal(message: string): void;
+  /**
+   * The filter failed: what plays restarts unfiltered, and stays so for this player (the macOS app's
+   * blockerFailed). The page hands it to the next player of the same target ("Erneut versuchen").
+   */
+  onFilterFailed?(): void;
   /** The pre-roll ended after this many seconds of ads. */
   onPrerollDone?(seconds: number): void;
   /** Ad segments left a playlist (each segment reported once). */
@@ -105,6 +142,21 @@ const watchIntervalMs = 3000;
 const adTickMs = 500;
 /** How often the ad-break switch asks for its candidates (the reference's 60 s). */
 const candidateRefreshMs = 60_000;
+/** How often the stall watchdog looks. */
+const stallTickMs = 2000;
+/** hls.js's errorAction flag for an error it already answered with recoverMediaError (a const enum). */
+const resetMediaSourceFlag = 16;
+
+/** One of hls.js's default load policies, with requests without an answer retried too. */
+function retryingUnanswered(policy: LoadPolicy): LoadPolicy {
+  const settings = policy.default;
+  return {
+    default: {
+      ...settings,
+      errorRetry: settings.errorRetry ? { ...settings.errorRetry, shouldRetry: retryUnanswered } : null,
+    },
+  };
+}
 
 async function playlistText(url: string): Promise<{ status: number; text: string }> {
   return window.lurk.twitch.playlist(url);
@@ -124,28 +176,48 @@ function freshStats(): LoaderStats {
   };
 }
 
+/** A media playlist as it goes to hls.js, and whether the filter left nothing of it (only ads so far). */
+interface Transformed {
+  text: string;
+  isEmpty: boolean;
+}
+
+/** What the playlist loader asks of the engine. */
+interface PlaylistSource {
+  /** The cached master of what plays (fetching it again would open a new Twitch session). */
+  master(): { url: string; text: string } | null;
+  /** A media playlist as Twitch sent it, made into what hls.js gets (the filter); it may throw. */
+  transform(url: string, text: string): Transformed;
+  /** An empty filtered playlist: whether to ask again in a moment rather than hand it on. */
+  waitWhileEmpty(): boolean;
+  /** The filter threw: the playlist went to hls.js as Twitch sent it. */
+  onFilterError(): void;
+}
+
 /**
  * hls.js playlist loader that fetches through the main process, hands back the cached master and
- * passes every media playlist through `transform`.
+ * passes every media playlist through the engine's transform. It always ends in onSuccess or
+ * onError (a load that never answers would block that playlist's next reloads in hls.js), and
+ * hands on the HTTP code with both: hls.js retries by it.
  */
-function playlistLoader(
-  transform: (url: string, text: string) => string,
-  master: () => { url: string; text: string } | null,
-) {
+function playlistLoader(source: PlaylistSource) {
   return class PlaylistLoader {
     context: LoaderContext | null = null;
     stats: LoaderStats = freshStats();
     private aborted = false;
+    private timer: number | undefined;
 
     constructor(_config: HlsConfig) {}
 
     destroy() {
       this.aborted = true;
+      window.clearTimeout(this.timer);
     }
 
     abort() {
       this.aborted = true;
       this.stats.aborted = true;
+      window.clearTimeout(this.timer);
     }
 
     load(context: LoaderContext, _config: LoaderConfiguration, callbacks: LoaderCallbacks<LoaderContext>) {
@@ -153,27 +225,51 @@ function playlistLoader(
       const stats = this.stats;
       stats.loading.start = performance.now();
       const isManifest = (context as PlaylistLoaderContext).type === 'manifest';
-      const cached = isManifest ? master() : null;
-      const answer =
-        cached && cached.url === context.url
-          ? Promise.resolve({ status: 200, text: cached.text })
-          : playlistText(context.url);
-      answer.then(
-        ({ status, text }) => {
-          if (this.aborted) return;
-          stats.loading.first = stats.loading.end = performance.now();
-          if (status < 200 || status >= 300) {
-            callbacks.onError({ code: status, text: `HTTP ${status}` }, context, null, stats);
-            return;
-          }
-          const data = isManifest ? text : transform(context.url, text);
-          stats.loaded = stats.total = data.length;
-          callbacks.onSuccess({ url: context.url, data }, stats, context, null);
-        },
-        (error: unknown) => {
-          if (!this.aborted) callbacks.onError({ code: 0, text: String(error) }, context, null, stats);
-        },
-      );
+      const cached = isManifest ? source.master() : null;
+      const attempt = () => {
+        const answer =
+          cached && cached.url === context.url
+            ? Promise.resolve({ status: 200, text: cached.text })
+            : playlistText(context.url);
+        answer.then(
+          ({ status, text }) => {
+            if (this.aborted) return;
+            if (status < 200 || status >= 300) {
+              stats.loading.first = stats.loading.end = performance.now();
+              callbacks.onError({ code: status, text: `HTTP ${status}` }, context, null, stats);
+              return;
+            }
+            let data = text;
+            if (!isManifest) {
+              let result: Transformed;
+              try {
+                result = source.transform(context.url, text);
+              } catch {
+                // Rather Twitch's playlist than none; the engine plays on unfiltered.
+                source.onFilterError();
+                result = { text, isEmpty: false };
+              }
+              // Only ads so far (a fresh filter at a break): asked again in a moment, as the macOS
+              // app's PlaylistGateway waits for content before it hands the playlist on.
+              if (result.isEmpty && source.waitWhileEmpty()) {
+                this.timer = window.setTimeout(attempt, emptyPlaylistRetryMs);
+                return;
+              }
+              data = result.text;
+            }
+            stats.loading.first = stats.loading.end = performance.now();
+            stats.loaded = stats.total = data.length;
+            callbacks.onSuccess({ url: context.url, data, code: status }, stats, context, null);
+          },
+          (error: unknown) => {
+            if (this.aborted) return;
+            stats.loading.first = stats.loading.end = performance.now();
+            // No answer (main's 10 s abort, no connection): code 0, which the load policy retries.
+            callbacks.onError({ code: 0, text: String(error) }, context, null, stats);
+          },
+        );
+      };
+      attempt();
     }
 
     getCacheAge() {
@@ -218,7 +314,7 @@ function segmentLoader() {
           }
           const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
           stats.loaded = stats.total = buffer.byteLength;
-          callbacks.onSuccess({ url: context.url, data: buffer }, stats, context, null);
+          callbacks.onSuccess({ url: context.url, data: buffer, code: status }, stats, context, null);
         },
         (error: unknown) => {
           if (!this.aborted) callbacks.onError({ code: 0, text: String(error) }, context, null, stats);
@@ -240,6 +336,8 @@ function segmentLoader() {
 class PlaylistWatcher implements WatchedPlaylist {
   playlist: MediaPlaylist | null = null;
   readAt = 0;
+  /** Since when every read failed (when the first of them was asked; ms since epoch); null after a success. */
+  private failingSince: number | null = null;
   private timer: number | undefined;
   private stopped = false;
 
@@ -250,6 +348,15 @@ class PlaylistWatcher implements WatchedPlaylist {
     return this;
   }
 
+  /**
+   * Its reads have failed for longer than a watched playlist is trusted. Counted from the failed
+   * reads themselves, not from the last success: a window the system throttles reads seldom, but
+   * still reads.
+   */
+  isUnreadable(now: number): boolean {
+    return this.failingSince !== null && now - this.failingSince > freshForMs;
+  }
+
   stop(): void {
     this.stopped = true;
     window.clearTimeout(this.timer);
@@ -257,14 +364,19 @@ class PlaylistWatcher implements WatchedPlaylist {
 
   private async read(): Promise<void> {
     if (this.stopped) return;
+    const asked = Date.now();
     try {
       const answer = await playlistText(this.url);
       if (answer.status < 300 && !this.stopped) {
         this.playlist = parseMedia(answer.text, this.url);
         this.readAt = Date.now();
+        this.failingSince = null;
+      } else {
+        this.failingSince ??= asked;
       }
     } catch {
       // Unread: it turns stale and is not trusted.
+      this.failingSince ??= asked;
     }
     if (!this.stopped) this.timer = window.setTimeout(() => void this.read(), watchIntervalMs);
   }
@@ -305,8 +417,38 @@ export class PlayerEngine {
   private watcher: PlaylistWatcher | null = null;
   /** The raw playlist of what plays (before the filter). */
   private raw: MediaPlaylist | null = null;
-  private hiding: { since: number; until: number | null } | null = null;
+  /**
+   * A hidden break. `afterFailure`: hls.js has stopped (a failure at or during the break), so the
+   * stream's playlist is read by `failureWatcher` and the stream plays anew when the break is over.
+   */
+  private hiding: { since: number; until: number | null; afterFailure?: true } | null = null;
   private adTimer: number | undefined;
+  /**
+   * The filter failed for this player: nothing is pruned any more, while the rest of the blocker
+   * (hiding, the second source, the pre-roll wait) goes on – the macOS app's blockerFailed. Never
+   * reset; the page hands it to the next player of the same target.
+   */
+  private unfiltered = false;
+  /** The second source failed: it is not opened again until the shield is switched on again. */
+  private backupDropped = false;
+  /** The stream failed for good: everything has stopped (the error screen shows). */
+  private failed = false;
+  /** The cause reported with onFatal: the last fatal hls.js error, 'playlistStalled' or 'filterError'. */
+  private failure = '';
+  /** While a break is hidden after a failure: the stream's first source, read in the background. */
+  private failureWatcher: PlaylistWatcher | null = null;
+  /** Channels of the switch that failed while shown: left out for the rest of the break. */
+  private failedCandidates = new Set<string>();
+  /** Rebuilds after failures, for the whole player. */
+  private rebuilds = new RecoveryBudget(failureRebuilds.limit, failureRebuilds.windowMs);
+  /** A restart of hls.js after a network failure, waiting. */
+  private recoveryTimer: number | undefined;
+  /** Since when every filtered playlist came back empty (only ads so far); null once one had content. */
+  private emptySince: number | null = null;
+  /** The live playlist's last segment and when it last changed (the stall watchdog). */
+  private growth: { end: number; at: number; ended: boolean } | null = null;
+  private stallTimer: number | undefined;
+  private lastStallCheck = 0;
   /**
    * The height the viewer chose (or, from the start, the preferred quality's); null for automatic.
    * Kept across reloads and switches.
@@ -325,8 +467,14 @@ export class PlayerEngine {
   private candidates = new Map<string, Candidate>();
   private candidateTimer: number | undefined;
   private askedCandidates = false;
-  /** The channel the switch shows now, with its newest title and the variant it plays. */
-  private showing: { ref: ChannelRef; title: string; until: number | null; variant: StreamVariant } | null = null;
+  /** The channel the switch shows now, with its newest title, its session and the variant it plays. */
+  private showing: {
+    ref: ChannelRef;
+    title: string;
+    until: number | null;
+    session: Session;
+    variant: StreamVariant;
+  } | null = null;
   /** The levels last reported to the bar (the stream's own; the bar keeps them while another channel shows). */
   private levels: QualityLevel[] = [];
   /** While another channel shows: the playing source, read on. */
@@ -344,14 +492,18 @@ export class PlayerEngine {
     private readonly options: { preview?: boolean } = {},
   ) {}
 
-  /** Opens a new session for the target, waits out a pre-roll (live), then plays. */
+  /**
+   * Opens a new session for the target, waits out a pre-roll (live), then plays. `unfiltered`: the
+   * filter failed in an earlier player of this target, and nothing is pruned (onFilterFailed).
+   */
   async start(
     target: PlayTarget,
-    options: { startPosition?: number | null; channelId?: string | null } = {},
+    options: { startPosition?: number | null; channelId?: string | null; unfiltered?: boolean } = {},
   ): Promise<void> {
     this.isVideo = target.kind === 'vod';
     this.target = target;
     this.channelId = options.channelId ?? null;
+    this.unfiltered = options.unfiltered === true;
     // A video starts at its remembered position, else at its beginning – also one still being
     // recorded, which hls.js would otherwise treat as live and start at its end.
     if (this.isVideo) this.startPosition = options.startPosition ?? 0;
@@ -385,6 +537,7 @@ export class PlayerEngine {
     if (this.destroyed) return;
     this.attach(masterUrl);
     this.watchAds();
+    if (this.isLivePlayer) this.stallTimer = window.setInterval(() => this.checkStall(), stallTickMs);
   }
 
   /** Whether the blocker's part looks after breaks: a live stream in the player, the blocker on. */
@@ -396,6 +549,16 @@ export class PlayerEngine {
     return !this.isVideo && !this.options.preview && this.target?.kind === 'live';
   }
 
+  /** The playlist filter prunes what plays: the blocker is on and the filter has not failed. */
+  private get filtering(): boolean {
+    return this.filters !== null && !this.unfiltered && !this.isVideo;
+  }
+
+  /** Left, or failed for good: nothing is to start any more. */
+  private get stopped(): boolean {
+    return this.destroyed || this.failed;
+  }
+
   /** Whether breaks are looked at at all: the blocker's part or the switch. */
   private get watchesBreaks(): boolean {
     return this.isLivePlayer && (this.filters !== null || this.adSwitch);
@@ -404,6 +567,7 @@ export class PlayerEngine {
   private watchAds(): void {
     window.clearInterval(this.adTimer);
     window.clearInterval(this.candidateTimer);
+    if (this.stopped) return;
     this.adTimer = this.watchesBreaks ? window.setInterval(() => this.evaluateAds(), adTickMs) : undefined;
     this.candidateTimer =
       this.isLivePlayer && this.adSwitch
@@ -431,7 +595,7 @@ export class PlayerEngine {
    * in the bar (as the macOS app's WarmChannel.open). A known one keeps its session and variant.
    */
   private async refreshCandidates(): Promise<void> {
-    if (!this.adSwitch || !this.channelId || this.destroyed) return;
+    if (!this.adSwitch || !this.channelId || this.stopped) return;
     let ranked: AdSwitchCandidate[];
     let preference: QualityPreference;
     try {
@@ -444,11 +608,11 @@ export class PlayerEngine {
     } catch {
       return;
     }
-    // Destroyed or switched off while asking: nothing is read, kept or reported.
-    if (this.destroyed || !this.adSwitch) return;
+    // Destroyed, failed or switched off while asking: nothing is read, kept or reported.
+    if (this.stopped || !this.adSwitch) return;
     const next = new Map<string, Candidate>();
     for (const { ref, title } of ranked) {
-      if (this.destroyed || !this.adSwitch) break;
+      if (this.stopped || !this.adSwitch) break;
       const known = this.candidates.get(ref.id);
       if (known) {
         // Its session stays; its title is the newest the live status knows.
@@ -458,7 +622,7 @@ export class PlayerEngine {
       try {
         const url = await window.lurk.twitch.playback({ kind: 'live', login: ref.login });
         const answer = await playlistText(url);
-        if (this.destroyed || !this.adSwitch) break;
+        if (this.stopped || !this.adSwitch) break;
         if (answer.status >= 300) continue;
         const session = { url, text: answer.text, variants: parseMaster(answer.text, url) };
         // The preference alone, never this.chosenHeight: the bar's choice is the stream's own.
@@ -469,9 +633,9 @@ export class PlayerEngine {
         // Not readable now: asked again in a minute.
       }
     }
-    if (this.destroyed || !this.adSwitch) {
-      // Destroyed or switched off meanwhile: the readers this round started stop with the rest (the
-      // known ones were stopped then), and nothing is reported.
+    if (this.stopped || !this.adSwitch) {
+      // Destroyed, failed or switched off meanwhile: the readers this round started stop with the
+      // rest (the known ones were stopped then), and nothing is reported.
       for (const entry of next.values()) entry.watcher.stop();
       return;
     }
@@ -505,24 +669,24 @@ export class PlayerEngine {
     }
     this.setNoAlternative(null);
     // It plays the variant it was read in (attach picks it, as the macOS app plays warm.variant.url).
-    this.showing = { ref: candidate.ref, title: candidate.title, until, variant: candidate.variant };
-    this.master = { url: candidate.session.url, text: candidate.session.text };
-    this.rebuild(candidate.session.url);
+    this.showing = {
+      ref: candidate.ref,
+      title: candidate.title,
+      until,
+      session: candidate.session,
+      variant: candidate.variant,
+    };
+    this.playSession('detour');
     this.callbacks.onDetour?.({ ref: candidate.ref, title: candidate.title }, until);
   }
 
-  /** Back to the channel the viewer chose ("Zurück", or the break is over). */
+  /** Back to the channel the viewer chose ("Zurück", the break is over, or the channel failed). */
   returnToPrimary(): void {
     if (!this.showing) return;
     this.showing = null;
     this.primaryWatcher?.stop();
     this.primaryWatcher = null;
-    const session = this.sessions[this.source];
-    if (session && !this.destroyed) {
-      this.master = { url: session.url, text: session.text };
-      this.rebuild(session.url);
-      this.watchOther();
-    }
+    this.playSession(this.source);
     this.callbacks.onDetourEnd?.();
   }
 
@@ -550,6 +714,17 @@ export class PlayerEngine {
     this.callbacks.onNoAlternative?.(until !== null, until?.until ?? null);
   }
 
+  /**
+   * The stream's own playlist as Twitch sends it, to judge its breaks by: while another channel
+   * shows, the playing source read on; while a break is hidden after a failure (hls.js stopped), the
+   * first source read on; otherwise what plays.
+   */
+  private streamPlaylist(): MediaPlaylist | null {
+    if (this.showing) return this.primaryWatcher?.playlist ?? null;
+    if (this.hiding?.afterFailure) return this.failureWatcher?.playlist ?? null;
+    return this.raw;
+  }
+
   /** The switch's part of a break; true when it took over (nothing else is to happen now). */
   private evaluateSwitch(now: number, playbackDate: number | null): boolean {
     if (!this.adSwitch) return false;
@@ -557,15 +732,19 @@ export class PlayerEngine {
       this.askedCandidates = true;
       void this.refreshCandidates();
     }
-    const primary = this.showing ? (this.primaryWatcher?.playlist ?? null) : this.raw;
-    if (this.declined && primary && !edgeHasAd(primary)) this.declined = false;
+    const primary = this.streamPlaylist();
+    if (primary && !edgeHasAd(primary)) {
+      // The break is over: "Zurück" and the channels that failed in it no longer count.
+      this.declined = false;
+      this.failedCandidates.clear();
+    }
     const step = switchStep({
       primary,
       showing: this.showing?.ref.id ?? null,
-      candidates: [...this.candidates.values()].map((candidate) => ({
-        id: candidate.ref.id,
-        watched: candidate.watcher,
-      })),
+      candidates: [...this.candidates.values()]
+        // A channel that failed while it showed is left out for the rest of the break.
+        .filter((candidate) => !this.failedCandidates.has(candidate.ref.id))
+        .map((candidate) => ({ id: candidate.ref.id, watched: candidate.watcher })),
       noAlternative: this.noAlternative !== null,
       otherSourceClear: this.filters !== null && otherSourceIsClear(this.watcher, now),
       hiding: this.hiding !== null,
@@ -603,19 +782,28 @@ export class PlayerEngine {
   }
 
   private evaluateAds(): void {
-    if (this.destroyed || !this.hls || !this.watchesBreaks) return;
+    if (this.stopped || !this.hls || !this.watchesBreaks) return;
     const now = Date.now();
+    // A break hidden after a failure whose stream can no longer be read ends in the error screen,
+    // rather than staying hidden for ever (unlike macOS; see DESIGN.md).
+    if (this.hiding?.afterFailure && (!this.failureWatcher || this.failureWatcher.isUnreadable(now))) {
+      this.fail();
+      return;
+    }
     const playbackDate = this.hls.playingDate?.getTime() ?? null;
     if (this.evaluateSwitch(now, playbackDate) || !this.watchesAds) return;
-    // The second source opens once the stream plays (as on macOS, in its resolution).
-    if (!this.sessions.backup && !this.openingBackup && !this.video.paused) void this.openBackup();
+    // The second source opens once the stream plays (as on macOS, in its resolution) – not again
+    // once it failed.
+    if (!this.sessions.backup && !this.openingBackup && !this.backupDropped && !this.video.paused) {
+      void this.openBackup();
+    }
     const step = adStep({
       hiding: this.hiding !== null,
-      playing: this.raw,
+      playing: this.streamPlaylist(),
       other: this.watcher,
-      playbackDate: this.hls.playingDate?.getTime() ?? null,
+      playbackDate,
       paused: this.video.paused,
-      now: Date.now(),
+      now,
     });
     switch (step.action) {
       case 'hide':
@@ -647,13 +835,25 @@ export class PlayerEngine {
     }
   }
 
-  /** The break is over: on at the live edge (`play: false` when the caller switches the source). */
+  /**
+   * The break is over: on at the live edge (`play: false` when the caller switches the source). A
+   * break hidden after a failure plays the stream anew – hls.js has stopped –, as the macOS app's
+   * resumeAfterAd builds a new item; that counts as a rebuild after a failure.
+   */
   private resume(play: boolean): void {
     if (!this.hiding) return;
+    const afterFailure = this.hiding.afterFailure === true;
     const seconds = (Date.now() - this.hiding.since) / 1000;
     this.hiding = null;
+    this.failureWatcher?.stop();
+    this.failureWatcher = null;
     this.callbacks.onAdResume?.(seconds);
     if (!play || !this.hls) return;
+    if (afterFailure) {
+      if (this.rebuilds.take()) this.playSession(this.source);
+      else this.fail();
+      return;
+    }
     const edge = this.hls.liveSyncPosition;
     if (edge !== null && Number.isFinite(edge)) this.video.currentTime = edge;
     void this.video.play().catch(() => undefined);
@@ -666,9 +866,9 @@ export class PlayerEngine {
     this.openingBackup = true;
     try {
       const url = await window.lurk.twitch.playback(target, 'backup');
-      if (this.destroyed) return;
+      if (this.stopped) return;
       const answer = await playlistText(url);
-      if (this.destroyed || answer.status >= 300 || !this.watchesAds) return;
+      if (this.stopped || this.backupDropped || answer.status >= 300 || !this.watchesAds) return;
       this.sessions.backup = { url, text: answer.text, variants: parseMaster(answer.text, url) };
       this.watchOther();
     } catch {
@@ -702,20 +902,35 @@ export class PlayerEngine {
   /** The same stream from the other Twitch session (a few seconds apart), in the same quality. */
   private switchSource(): void {
     const to: PlaybackSource = this.source === 'primary' ? 'backup' : 'primary';
-    const session = this.sessions[to];
-    if (!session) return;
-    this.source = to;
+    if (!this.sessions[to]) return;
+    this.playSession(to);
+    this.callbacks.onSourceSwitch?.();
+  }
+
+  /**
+   * Plays a session from its cached master: the stream's first or second source, or (`detour`) the
+   * channel the switch shows, in its variant. Every rebuild comes through here – a switch, a return,
+   * the shield, the ladder –, so the master always belongs to what plays: fetching it again would
+   * open a new Twitch session, with its own pre-roll.
+   */
+  private playSession(which: PlaybackSource | 'detour'): void {
+    const session = which === 'detour' ? this.showing?.session : this.sessions[which];
+    if (!session || this.stopped) return;
+    if (which !== 'detour') this.source = which;
     this.master = { url: session.url, text: session.text };
     this.rebuild(session.url);
-    this.watchOther();
-    this.callbacks.onSourceSwitch?.();
+    // The other source is read on, except while another channel shows (it waits then).
+    if (which !== 'detour') this.watchOther();
   }
 
   /** A new hls.js on the same element: the playlist reads start afresh. */
   private rebuild(url: string): void {
+    window.clearTimeout(this.recoveryTimer);
     this.hls?.destroy();
     this.hls = null;
     this.raw = null;
+    this.growth = null;
+    this.emptySince = null;
     this.pruners.clear();
     this.callbacks.onReattach?.();
     this.attach(url);
@@ -723,17 +938,20 @@ export class PlayerEngine {
 
   /**
    * The shield's switch: the same Twitch session plays again, with or without the filter – no new
-   * session, no pre-roll wait (as the macOS app's setAdBlock plays the primary again).
+   * session, no pre-roll wait (as the macOS app's setAdBlock plays the primary again). A filter that
+   * failed stays off (the macOS app never resets blockerFailed).
    */
   async reload(): Promise<void> {
     const primary = this.sessions.primary;
-    if (!primary || this.destroyed) return;
+    if (!primary || this.stopped) return;
     const [settings, blocker] = await Promise.all([window.lurk.settings.get(), window.lurk.blocker.state()]);
-    if (this.destroyed) return;
+    if (this.stopped) return;
     this.filters =
       settings.blocker.enabled && !this.isVideo ? new FilterEngine([builtInFilterList, blocker.user.text]) : null;
     if (this.hiding) {
       this.hiding = null;
+      this.failureWatcher?.stop();
+      this.failureWatcher = null;
       this.callbacks.onAdCancel?.();
     }
     if (this.showing) {
@@ -744,36 +962,80 @@ export class PlayerEngine {
       this.watcher?.stop();
       this.watcher = null;
       this.sessions.backup = null;
+    } else {
+      // The second source may open again, as the macOS app's setAdBlock(true) starts it.
+      this.backupDropped = false;
     }
-    this.source = 'primary';
-    this.master = { url: primary.url, text: primary.text };
-    this.rebuild(primary.url);
-    this.watchOther();
+    this.playSession('primary');
     this.watchAds();
   }
 
-  private transform = (url: string, text: string): string => {
-    if (this.isVideo) return text;
-    // What plays, as Twitch sent it: the ad breaks are judged from this.
-    if (this.watchesBreaks) this.raw = parseMedia(text, url);
-    if (!this.filters) return text;
+  private transform = (url: string, text: string): Transformed => {
+    if (this.isVideo) return { text, isEmpty: false };
+    if (this.isLivePlayer) {
+      // What plays, as Twitch sent it: the breaks and the stall watchdog judge from this.
+      this.raw = parseMedia(text, url);
+      this.noteGrowth(this.raw);
+    }
+    const filters = this.filters;
+    if (!filters || !this.filtering) return { text, isEmpty: false };
     const key = url.split('?')[0]!;
     let pruner = this.pruners.get(key);
     if (!pruner) {
       pruner = new HlsPruner();
       this.pruners.set(key, pruner);
     }
-    const result = pruner.prune(text, url, this.filters.pruneRulesFor(url));
+    const result = pruner.prune(text, url, filters.pruneRulesFor(url));
     if (result.report.removedSegments > 0) this.callbacks.onPrune?.(result.report);
-    return result.text;
+    if (!result.isEmpty) this.emptySince = null;
+    return { text: result.text, isEmpty: result.isEmpty };
   };
+
+  /** An empty filtered playlist is asked again for 12 s from the first one (per attach), then handed on. */
+  private waitWhileEmpty = (): boolean => {
+    const now = Date.now();
+    this.emptySince ??= now;
+    return !this.stopped && now - this.emptySince < emptyPlaylistWaitMs;
+  };
+
+  /** The stall watchdog's look at each live playlist read: has its last segment changed? */
+  private noteGrowth(playlist: MediaPlaylist): void {
+    const end = playlist.mediaSequence + playlist.segments.length;
+    if (!this.growth || this.growth.end !== end) this.growth = { end, at: Date.now(), ended: playlist.ended };
+    else this.growth.ended = playlist.ended;
+  }
+
+  /**
+   * A live playlist without a new segment for 30 s is a failure (AVPlayer's rule; hls.js would wait
+   * for ever). Its clock runs only while the picture should move: not while paused (by the viewer or
+   * a hidden break), not before the first read, not once the stream has ended – and it starts
+   * again after a late look (a window the system throttles, the computer asleep), when hls.js's own
+   * reads were held back as well.
+   */
+  private checkStall(): void {
+    const now = Date.now();
+    const late = now - this.lastStallCheck > 3 * stallTickMs;
+    this.lastStallCheck = now;
+    const growth = this.growth;
+    if (this.stopped || !this.hls || !growth || growth.ended) return;
+    if (late || this.hiding || this.video.paused) {
+      growth.at = now;
+      return;
+    }
+    if (now - growth.at < playlistStallMs) return;
+    this.failure = 'playlistStalled';
+    this.fallBack();
+  }
 
   private attach(url: string) {
     const preview = this.options.preview === true;
     // The ad-break switch's channel: it plays its variant at every attach while it shows (also when
     // attached anew), and the bar keeps the stream's own quality.
     const detourVariant = preview ? null : (this.showing?.variant ?? null);
-    const hls = new Hls({
+    // Restarts and recoveries are counted for each hls.js.
+    const restarts = new RecoveryBudget(networkRestarts.limit, networkRestarts.windowMs);
+    const recoveries = new RecoveryBudget(mediaRecoveries.limit, mediaRecoveries.windowMs);
+    const hls: Hls = new Hls({
       enableWorker: true,
       lowLatencyMode: false,
       backBufferLength: preview ? 0 : 30,
@@ -782,7 +1044,22 @@ export class PlayerEngine {
       ...(preview ? { maxBufferLength: 4, maxMaxBufferLength: 6 } : {}),
       // "Automatic" never loads more than the player can show.
       capLevelToPlayerSize: !preview,
-      pLoader: playlistLoader(this.transform, () => this.master) as unknown as HlsConfig['pLoader'],
+      // A playlist or segment that got no answer is asked again, as one that got a server error.
+      playlistLoadPolicy: retryingUnanswered(Hls.DefaultConfig.playlistLoadPolicy),
+      fragLoadPolicy: retryingUnanswered(Hls.DefaultConfig.fragLoadPolicy),
+      pLoader: playlistLoader({
+        master: () => this.master,
+        transform: this.transform,
+        waitWhileEmpty: this.waitWhileEmpty,
+        // The filter threw (the playlist went out as Twitch sent it): a failure while filtering. Not
+        // filtering, the playlist was not touched, and hls.js judges it itself.
+        onFilterError: () =>
+          queueMicrotask(() => {
+            if (hls !== this.hls || this.stopped || this.hiding?.afterFailure || !this.filtering) return;
+            this.failure = 'filterError';
+            this.fallBack();
+          }),
+      }) as unknown as HlsConfig['pLoader'],
       ...(this.isVideo ? { fLoader: segmentLoader() as unknown as HlsConfig['fLoader'] } : {}),
     });
     this.hls = hls;
@@ -844,14 +1121,156 @@ export class PlayerEngine {
       if (!detourVariant) this.callbacks.onLevel(data.level);
     });
     this.video.addEventListener('playing', this.onPlaying);
+    // hls.js has retried what its load policies allow and stopped loading. A network failure is
+    // started again, a media failure recovered – a bounded number of times –, the rest runs the ladder.
     hls.on(Hls.Events.ERROR, (_event, data: ErrorData) => {
-      if (!data.fatal) return;
-      if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
-      else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
-      else this.callbacks.onFatal(data.details);
+      if (!data.fatal || hls !== this.hls || this.stopped || this.hiding?.afterFailure) return;
+      this.failure = data.details;
+      const kind = classifyFatal({
+        type: data.type,
+        details: data.details,
+        code: data.response?.code,
+        filtering: this.filtering,
+      });
+      if (kind === 'network' && restarts.take()) {
+        window.clearTimeout(this.recoveryTimer);
+        this.recoveryTimer = window.setTimeout(
+          () => {
+            if (hls === this.hls && !this.stopped && !this.hiding?.afterFailure) hls.startLoad();
+          },
+          networkRestartDelaysMs[restarts.used - 1]!,
+        );
+        return;
+      }
+      if (kind === 'media' && recoveries.take()) {
+        // hls.js has already reset the media source for an error it flags so.
+        if (((data.errorAction?.flags ?? 0) & resetMediaSourceFlag) === 0) {
+          // The second time with the other audio codec, as hls.js advises.
+          if (recoveries.used > 1) hls.swapAudioCodec();
+          hls.recoverMediaError();
+        }
+        return;
+      }
+      this.fallBack();
     });
     hls.loadSource(url);
     hls.attachMedia(this.video);
+  }
+
+  /**
+   * A failure that restarts and recovery did not fix: the macOS app's ladder (shared/playbackFailure),
+   * with two deviations that keep it from looping – the second source is dropped before hiding, and
+   * a channel of the switch that failed is left out for the rest of the break.
+   */
+  private fallBack(): void {
+    if (this.stopped) return;
+    window.clearTimeout(this.recoveryTimer);
+    // After the stall watchdog or a filter error hls.js still loads: what it loads no longer counts.
+    this.hls?.stopLoad();
+    const showing = this.showing;
+    // The first source's playlist: what plays, or its reader while the second source plays.
+    const primary = this.source === 'primary' ? this.raw : (this.watcher?.playlist ?? null);
+    const step = fallbackStep({
+      livePlayer: this.isLivePlayer,
+      hiding: this.hiding !== null,
+      blockerOn: this.filters !== null,
+      filtering: this.filtering,
+      onBackup: this.source === 'backup',
+      showing: showing !== null,
+      primaryEdgeHasAd: primary !== null && edgeHasAd(primary),
+      rebuildsLeft: this.rebuilds.available,
+    });
+    switch (step) {
+      case 'hideAfterFailure':
+        // The break was hidden already (and counted): it stays so, read from the first source.
+        if (this.source === 'backup') this.dropBackup();
+        if (this.hiding) this.hiding.afterFailure = true;
+        this.watchAfterFailure();
+        break;
+      case 'hide': {
+        // As if playback had reached the break (the macOS app: the playlist stands still for an ad).
+        if (this.source === 'backup') this.dropBackup();
+        const until = primary ? estimatedAdEnd(primary) : null;
+        this.hiding = { since: Date.now(), until, afterFailure: true };
+        this.video.pause();
+        this.watchAfterFailure();
+        this.callbacks.onAdHide?.(until);
+        break;
+      }
+      case 'primary':
+        // Silent, as on macOS.
+        this.rebuilds.take();
+        this.dropBackup();
+        this.playSession('primary');
+        break;
+      case 'unfiltered':
+        this.rebuilds.take();
+        this.unfiltered = true;
+        this.callbacks.onFilterFailed?.();
+        // What plays, again: the switched-to channel, else the first source (rung 2 came first).
+        this.playSession(showing ? 'detour' : 'primary');
+        break;
+      case 'leaveDetour':
+        this.rebuilds.take();
+        if (showing) this.failedCandidates.add(showing.ref.id);
+        this.returnToPrimary();
+        break;
+      case 'fatal':
+        this.fail();
+        break;
+    }
+  }
+
+  /** The second source failed: closed, and not opened again until the shield is switched on again. */
+  private dropBackup(): void {
+    this.backupDropped = true;
+    this.sessions.backup = null;
+    this.watcher?.stop();
+    this.watcher = null;
+    if (this.source === 'backup') {
+      this.source = 'primary';
+      const primary = this.sessions.primary;
+      if (primary) this.master = { url: primary.url, text: primary.text };
+    }
+  }
+
+  /** While a break is hidden after a failure: the first source, read in the variant it plays in. */
+  private watchAfterFailure(): void {
+    this.failureWatcher?.stop();
+    const primary = this.sessions.primary;
+    const variant = primary ? this.watchedVariant(primary) : null;
+    this.failureWatcher = variant ? new PlaylistWatcher(variant.url).start() : null;
+  }
+
+  /** The ladder's last rung: everything stops, and the page shows the error. */
+  private fail(): void {
+    if (this.stopped) return;
+    this.failed = true;
+    window.clearInterval(this.adTimer);
+    window.clearInterval(this.candidateTimer);
+    window.clearInterval(this.stallTimer);
+    window.clearTimeout(this.recoveryTimer);
+    for (const reader of [this.watcher, this.primaryWatcher, this.failureWatcher]) reader?.stop();
+    this.watcher = null;
+    this.primaryWatcher = null;
+    this.failureWatcher = null;
+    for (const candidate of this.candidates.values()) candidate.watcher.stop();
+    this.candidates.clear();
+    // Nothing plays behind the error screen, and no late 'playing' takes it away.
+    this.video.removeEventListener('playing', this.onPlaying);
+    this.hls?.destroy();
+    this.hls = null;
+    this.video.pause();
+    this.setNoAlternative(null);
+    if (this.hiding) {
+      this.hiding = null;
+      this.callbacks.onAdCancel?.();
+    }
+    if (this.showing) {
+      this.showing = null;
+      this.callbacks.onDetourEnd?.();
+    }
+    this.callbacks.onFatal(this.failure);
   }
 
   private onPlaying = () => this.callbacks.onPlaying();
@@ -871,7 +1290,9 @@ export class PlayerEngine {
     // nextLevel switches at the next fragment without flushing what is buffered.
     this.hls.nextLevel = index;
     if (index === -1) this.hls.currentLevel = -1;
-    // The other source follows the chosen height, as the macOS app's applyQuality opens it anew.
+    // The other source follows the chosen height, as the macOS app's applyQuality opens it anew – a
+    // second source that failed included.
+    this.backupDropped = false;
     this.watchOther(true);
   }
 
@@ -883,10 +1304,14 @@ export class PlayerEngine {
     this.destroyed = true;
     window.clearInterval(this.adTimer);
     window.clearInterval(this.candidateTimer);
+    window.clearInterval(this.stallTimer);
+    window.clearTimeout(this.recoveryTimer);
     this.watcher?.stop();
     this.watcher = null;
     this.primaryWatcher?.stop();
     this.primaryWatcher = null;
+    this.failureWatcher?.stop();
+    this.failureWatcher = null;
     for (const candidate of this.candidates.values()) candidate.watcher.stop();
     this.candidates.clear();
     this.video.removeEventListener('playing', this.onPlaying);

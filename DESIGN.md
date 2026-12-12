@@ -186,6 +186,28 @@ Built (stage 1, part 2):
     when it is ad-free while the first shows ads, the stream continues from it, with the toast
     "Werbepause umgangen – derselbe Stream läuft aus einer zweiten Quelle weiter" (bottom centre,
     74 px up).
+  - When playback fails (part 9a, `shared/playbackFailure.ts`): a playlist or segment without an
+    answer is asked again like one with a server error (hls.js would give up on it at once); a
+    fatal network failure is started again twice in 30 s (after 1 s, then 3 s), a media failure
+    recovered twice in 10 s (the second time with the other audio codec). What is left runs the
+    macOS app's ladder: a break at the first source's live edge (blocker on, no other channel
+    shown) is hidden, as if playback had reached it, and the stream plays anew when it is over; on
+    the second source, back to the first, silently; while the filter prunes, the filter counts as
+    failed – what plays starts again unfiltered (the macOS app's blockerFailed), and stays so for
+    this channel across "Erneut versuchen" and the shield's switch, while hiding and the second
+    source go on; on another channel of the ad-break switch, back to the stream; otherwise the
+    error screen. At most four new starts after failures in 60 s, then the error screen. A filtered
+    playlist with nothing but ads (a fresh filter at a break) is asked again every 1.5 s for up to
+    12 s before hls.js gets it, as the macOS app's gateway waits. A live playlist whose last
+    segment does not change for 30 s while the picture should move counts as a failure – AVPlayer's
+    rule, which hls.js lacks (it would wait for ever); measured on Twitch's playlist as sent, so a
+    break the filter removes never trips it, and not while paused, hidden, ended or after the
+    window was throttled. Unlike macOS: the second source is dropped before a break is hidden after
+    a failure, and opens again only with a new choice in the bar or the shield (the macOS app can
+    switch back to it and loop); a break hidden after a failure whose first source can no longer
+    be read for 10 s ends in the error screen (the macOS app stays hidden for ever); a channel of
+    the switch that failed is left out for the rest of that break (the macOS app may pick it
+    again), and while another channel shows, its failure never blames the second source.
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
     seit" (VODs: length, date, views); the avatar's ring follows the stream. While a stream plays,
     title, category, viewers and uptime are asked again every 60 s, as on macOS, without restarting
