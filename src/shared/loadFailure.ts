@@ -18,7 +18,12 @@ export type LoadFailure =
   /** A live channel's playlist is gone (usher's 404): the stream ended meanwhile. */
   | { kind: 'offline' }
   /** For subscribers only, or not available in this region (usher's 403). */
-  | { kind: 'restricted' };
+  | { kind: 'restricted' }
+  /**
+   * No answer of Twitch's: no connection, a timeout – an error that carries no failure. The page
+   * makes this one itself (readFailure finds none); nothing sends it.
+   */
+  | { kind: 'unanswered' };
 
 /** Twitch's GraphQL message is shown as it is, but never longer than this. */
 const maxMessageLength = 200;
@@ -67,6 +72,8 @@ function checked(value: unknown): LoadFailure | null {
       return { kind: 'offline' };
     case 'restricted':
       return { kind: 'restricted' };
+    case 'unanswered':
+      return { kind: 'unanswered' };
     default:
       return null;
   }
@@ -74,7 +81,7 @@ function checked(value: unknown): LoadFailure | null {
 
 /**
  * The failure an error carries – thrown here, or rejected through the bridge with Electron's prefix
- * – or null for any other error (no connection, a timeout: the page names no cause then).
+ * – or null for any other error (no connection, a timeout: the page takes it as `unanswered`).
  */
 export function readFailure(error: unknown): LoadFailure | null {
   if (error instanceof LoadError) return checked(error.failure);
@@ -88,15 +95,16 @@ export function readFailure(error: unknown): LoadFailure | null {
   }
 }
 
-/** A text of the `player` namespace and its values. */
+/** A text of the `player` namespace (or, prefixed, of `common`) and its values. */
 export interface FailureText {
-  key: 'restricted' | 'httpError' | 'twitchSays' | 'invalidResponse' | 'notFound';
+  key: 'restricted' | 'httpError' | 'twitchSays' | 'invalidResponse' | 'notFound' | 'common:connectionFailed';
   values?: Record<string, string | number>;
 }
 
 /**
  * What the player's error screen says under its title (the macOS app's errorDescription); null for
- * `offline`, which shows the offline panel instead.
+ * `offline`, which shows the offline panel instead. No answer at all is worded as every list words it
+ * (the macOS app shows the system's message there).
  */
 export function failureText(failure: LoadFailure): FailureText | null {
   switch (failure.kind) {
@@ -112,5 +120,7 @@ export function failureText(failure: LoadFailure): FailureText | null {
       return { key: 'invalidResponse' };
     case 'notFound':
       return { key: 'notFound' };
+    case 'unanswered':
+      return { key: 'common:connectionFailed' };
   }
 }

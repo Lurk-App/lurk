@@ -229,12 +229,16 @@ Built (stage 1, part 2):
     deiner Region nicht verfügbar.“ (403), „Twitch antwortete mit HTTP 500.“ (another status),
     „Twitch meldet: …“ (Twitch's own message), „Unerwartete Antwort von Twitch.“ (an answer Lurk
     cannot read), „Diesen Kanal oder dieses Video gibt es nicht (mehr).“ (none, or no session for
-    it). The main process and the engine report these as data, the page words them. Unlike macOS,
-    which shows the message alone under a yellow triangle: the title stays above it; and a failure
-    of the picture itself – or a request without any answer – names no cause, only the title and
-    "Erneut versuchen" (the macOS app shows AVPlayer's or the system's message, or „Der Stream konnte
-    nicht abgespielt werden.“, which says what the title says; hls.js's error names mean nothing to
-    a person).
+    it); a request without any answer (no connection, a timeout) says „Twitch hat nicht geantwortet.
+    Prüfe die Internetverbindung und versuche es noch einmal.“, as every list does. The main process
+    and the engine report these as data, the page words them. Unlike macOS, which shows the message
+    alone under a yellow triangle: the title stays above it; „Diesen Kanal oder dieses Video gibt es
+    nicht (mehr).“ stands for the macOS app's „Nicht gefunden.“ (Lurk's player has said it since
+    stage 1, and it says what was not found); no answer is worded as Lurk's lists word it, saying
+    what to do, where the macOS app shows the system's message; and a failure of the picture itself
+    names no cause, only the title and "Erneut versuchen" (the macOS app shows AVPlayer's message,
+    or „Der Stream konnte nicht abgespielt werden.“, which says what the title says; hls.js's error
+    names mean nothing to a person).
 - **Chat** (part 4): 340 px beside the player for every live channel – also while it loads, beside
   an offline channel, on failure and in fullscreen; never beside a video (as on macOS: the chat,
   its bar button and "Bei Werbepausen Kanal wechseln" follow the target, not the stream, and stay

@@ -6,15 +6,17 @@
 // the preferred quality changes), the dimmed preview without clips, and that the shield's switch
 // keeps the bar, the popover and the quality. Then it spoils the playlists' answers the same way
 // (none, the same answer over and over, nothing but ads) and checks how Lurk gets over a failure,
-// and answers new sessions with Twitch's refusals (403, 500, 404) to check what the player says.
-// Needs network.
+// and answers new sessions with Twitch's refusals (403, 500, 404) or none at all to check what the
+// player says. Needs network.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import deCommon from '../locales/de/common.json' with { type: 'json' };
 import dePlayer from '../locales/de/player.json' with { type: 'json' };
 import deShell from '../locales/de/shell.json' with { type: 'json' };
+import enCommon from '../locales/en/common.json' with { type: 'json' };
 import enPlayer from '../locales/en/player.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
 import { openFromSearch, playFromSearch, searchableLiveStreams } from './live';
@@ -25,6 +27,7 @@ let page: Page;
 let dataDir: string;
 let player: typeof enPlayer;
 let shell: typeof enShell;
+let common: typeof enCommon;
 let login: string;
 
 interface TourAds {
@@ -49,7 +52,12 @@ interface TourAds {
    * playlist, opening none; 0 passes them through.
    */
   usher: number;
-  /** What Twitch's GraphQL interface answers instead of passing through (the channel query too); null passes. */
+  /** The channels whose new sessions were refused that way, in order. */
+  refused: string[];
+  /**
+   * What Twitch's GraphQL interface answers instead of passing through (the channel query too):
+   * status 0 is no answer at all; null passes.
+   */
   gql: { status: number; body: string } | null;
 }
 
@@ -142,6 +150,7 @@ test.beforeAll(async () => {
   const language = await page.evaluate(() => document.documentElement.lang);
   player = language === 'de' ? dePlayer : enPlayer;
   shell = language === 'de' ? deShell : enShell;
+  common = language === 'de' ? deCommon : enCommon;
   // A raid would replace the player mid-tour; raids are not what this tour checks.
   await page.evaluate(() => window.lurk.settings.update({ player: { muted: true, followRaids: false } }));
   const [top] = await searchableLiveStreams(page);
@@ -160,6 +169,7 @@ test.beforeAll(async () => {
       readAt: {},
       fault: { kind: 'none', sessions: 'all', pending: [], frozen: {}, asked: [] },
       usher: 0,
+      refused: [],
       gql: null,
     };
     (globalThis as unknown as { tourAds: TourAds }).tourAds = state;
@@ -177,8 +187,12 @@ test.beforeAll(async () => {
         fault.asked.push({ url: plain(request.url), type, at: asked, spoiled: true });
         return Response.error();
       }
-      if (url.host === 'usher.ttvnw.net' && state.usher !== 0) return new Response('', { status: state.usher });
+      if (url.host === 'usher.ttvnw.net' && state.usher !== 0) {
+        state.refused.push(/\/api\/channel\/hls\/([^/.]+)\.m3u8$/.exec(url.pathname)?.[1] ?? url.pathname);
+        return new Response('', { status: state.usher });
+      }
       if (url.host === 'gql.twitch.tv' && state.gql) {
+        if (state.gql.status === 0) return Response.error();
         return new Response(state.gql.body, {
           status: state.gql.status,
           headers: { 'Content-Type': 'application/json' },
@@ -671,6 +685,7 @@ const errorText = () => page.getByRole('region', { name: player.player }).locato
  */
 async function errorNames(text: string): Promise<void> {
   const twitchSays = player.twitchSays.split('{{')[0]!;
+  const twitchsOwn = (said: string) => said === '' || said.startsWith(twitchSays) || said === common.connectionFailed;
   for (let attempt = 1; ; attempt++) {
     await page.getByRole('button', { name: player.retry }).click();
     const named = await expect(errorText())
@@ -682,7 +697,7 @@ async function errorNames(text: string): Promise<void> {
       (await errorText()
         .textContent({ timeout: 1_000 })
         .catch(() => null)) ?? '';
-    if (attempt >= 3 || (said !== '' && !said.startsWith(twitchSays))) {
+    if (attempt >= 3 || !twitchsOwn(said)) {
       await expect(errorText(), 'the error screen').toHaveText(text);
     }
   }
@@ -719,6 +734,9 @@ test('a live playlist that stops growing ends in the error screen after 30 s; a 
   await errorNames(player.httpError.replace('{{code}}', '502'));
   await setGql({ status: 200, body: JSON.stringify({ errors: [{ message: 'tour refusal' }] }) });
   await errorNames(player.twitchSays.replace('{{message}}', 'tour refusal'));
+  // No answer at all (no connection): said as every list says it.
+  await setGql({ status: 0, body: '' });
+  await errorNames(common.connectionFailed);
   await setGql(null);
   await page.getByRole('button', { name: player.retry }).click();
   await expect(failed).toHaveCount(0);
@@ -743,11 +761,14 @@ test('a stream that ended since its channel was asked shows the offline panel', 
   await page.getByRole('navigation').getByRole('button', { name: shell.nav.subscriptions, exact: true }).click();
   await expect(page.getByRole('region', { name: player.player })).toHaveCount(0);
   await setUsher(404);
+  const refused = (await ads()).refused.length;
   await openFromSearch(page, login);
   const [before, after] = player.offline.split('{{name}}') as [string, string];
   await expect(page.locator('.offline-title')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.offline-title')).toContainText(after.trim() || before.trim());
   await expect(page.getByText(player.failedTitle)).toHaveCount(0);
+  // From the 404, not from a channel that really went offline: its session was asked for, and refused.
+  expect((await ads()).refused.slice(refused), `${login}'s session refused with 404`).toContain(login);
   await page.screenshot({ path: path.join(screenshots, 'player-offline-404.png') });
   await setUsher(0);
 });

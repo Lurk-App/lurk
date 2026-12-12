@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import deCommon from '@locales/de/common.json';
 import dePlayer from '@locales/de/player.json';
+import enCommon from '@locales/en/common.json';
 import enPlayer from '@locales/en/player.json';
 import { failureText, LoadError, masterFailure, readFailure, type LoadFailure } from '@shared/loadFailure';
 
@@ -34,6 +36,7 @@ describe('a failure as data across the bridge', () => {
     { kind: 'notFound' },
     { kind: 'offline' },
     { kind: 'restricted' },
+    { kind: 'unanswered' },
   ];
 
   it('reads back what was thrown, in this process and through Electron’s rejection', () => {
@@ -50,7 +53,7 @@ describe('a failure as data across the bridge', () => {
     expect(new LoadError({ kind: 'http', code: 500 }).message).toBe('lurk-failure:{"kind":"http","code":500}');
   });
 
-  it('names no cause for errors that carry none', () => {
+  it('finds no failure in errors that carry none (the page takes them as unanswered)', () => {
     expect(readFailure(new Error('net::ERR_INTERNET_DISCONNECTED'))).toBeNull();
     expect(readFailure(new TypeError('fetch failed'))).toBeNull();
     expect(readFailure(new Error("Error invoking remote method 'twitch:playback': TimeoutError"))).toBeNull();
@@ -97,18 +100,30 @@ describe('what the error screen says (the macOS app’s TwitchError texts)', () 
     expect(failureText({ kind: 'notFound' })).toEqual({ key: 'notFound' });
   });
 
-  it('names keys of the player texts, with their values as placeholders, in both languages', () => {
+  it('words no answer as the lists do', () => {
+    expect(failureText({ kind: 'unanswered' })).toEqual({ key: 'common:connectionFailed' });
+  });
+
+  it('names keys of the player texts (or, prefixed, the common ones), with their values as placeholders, in both languages', () => {
     const failures: LoadFailure[] = [
       { kind: 'restricted' },
       { kind: 'http', code: 500 },
       { kind: 'graphQL', message: 'service error' },
       { kind: 'invalidResponse' },
       { kind: 'notFound' },
+      { kind: 'unanswered' },
     ];
-    for (const texts of [dePlayer, enPlayer] as Record<string, unknown>[]) {
+    const languages = [
+      { player: dePlayer, common: deCommon },
+      { player: enPlayer, common: enCommon },
+    ] as { player: Record<string, unknown>; common: Record<string, unknown> }[];
+    for (const texts of languages) {
       for (const failure of failures) {
         const line = failureText(failure)!;
-        const text = texts[line.key];
+        const [namespace, key] = line.key.startsWith('common:')
+          ? [texts.common, line.key.slice('common:'.length)]
+          : [texts.player, line.key];
+        const text = namespace[key];
         expect(typeof text, line.key).toBe('string');
         for (const name of Object.keys(line.values ?? {})) expect(text as string).toContain(`{{${name}}}`);
       }

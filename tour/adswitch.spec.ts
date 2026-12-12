@@ -363,6 +363,41 @@ const detourTitle = (from: string, to: string) =>
 const detourPrefix = () => player.detourTitle.split('{{')[0]!;
 const chatNote = () => page.getByRole('complementary', { name: chat.title }).locator('.chat-note');
 
+/**
+ * From now on, in the page itself: the first moment the switch's banner `title` or the chat's `note`
+ * is gone – even for an instant, as when the stream comes back and the switch takes the break again
+ * half a second later, which checks that retry would miss. Read with detourLeft(); stopped with
+ * stopWatchingDetour().
+ */
+async function watchDetour(title: string, note: string): Promise<void> {
+  await page.evaluate(
+    ({ title: banner, note: line }) => {
+      const tour = window as unknown as { tourDetourLeft: string | null; tourDetourWatch?: MutationObserver };
+      tour.tourDetourWatch?.disconnect();
+      tour.tourDetourLeft = null;
+      const texts = (selector: string) =>
+        [...document.querySelectorAll(selector)].map((element) => (element.textContent ?? '').trim());
+      const check = () => {
+        if (tour.tourDetourLeft !== null) return;
+        const titles = texts('.banners .banner-title');
+        const notes = texts('.chat-note');
+        if (!titles.includes(banner)) tour.tourDetourLeft = `banner: ${titles.join(' | ') || 'none'}`;
+        else if (!notes.includes(line)) tour.tourDetourLeft = `chat note: ${notes.join(' | ') || 'none'}`;
+      };
+      check();
+      tour.tourDetourWatch = new MutationObserver(check);
+      tour.tourDetourWatch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    },
+    { title, note },
+  );
+}
+
+/** What was on screen instead, the first time the banner or the note was gone since watchDetour(); null if never. */
+const detourLeft = () => page.evaluate(() => (window as unknown as { tourDetourLeft: string | null }).tourDetourLeft);
+
+const stopWatchingDetour = () =>
+  page.evaluate(() => (window as unknown as { tourDetourWatch?: MutationObserver }).tourDetourWatch?.disconnect());
+
 test('the subscribed channels are read in the background while a stream plays', async () => {
   await playFromSearch(page, primary.login);
   await expect.poll(currentTime, { timeout: 60_000 }).toBeGreaterThan(2);
@@ -439,7 +474,9 @@ test('the shield while B shows plays B again and keeps it, with the chat note', 
   await page.getByRole('button', { name: player.blocker.name, exact: true }).click();
   const popover = page.getByRole('dialog', { name: player.blocker.name });
   // Off, then on again: each time B plays anew from its session, with or without the filter (as the
-  // macOS app's setAdBlock shows the detour again); the switch, its banner and the note stay.
+  // macOS app's setAdBlock shows the detour again); the switch, its banner and the note stay – never
+  // gone, not even for the moment it would take the switch to show B again after A came back.
+  await watchDetour(banner, note);
   for (const detail of [player.blocker.offDetail, player.blocker.onDetail]) {
     const before = await videoSource();
     await popover.getByRole('switch', { name: player.blocker.name }).click();
@@ -450,7 +487,9 @@ test('the shield while B shows plays B again and keeps it, with the chat note', 
     await expect(banners().locator('.banner-title').first()).toHaveText(banner);
     await expect(chatNote()).toHaveText(note);
     await expect(page.locator('.info-strip')).toContainText(primary.displayName);
+    expect(await detourLeft(), `${banner} and the chat note throughout`).toBeNull();
   }
+  await stopWatchingDetour();
   await page.keyboard.press('Escape');
   // Back to A once the break is over; the note goes with the switch.
   await expect(banners()).not.toContainText(detourPrefix(), { timeout: 120_000 });

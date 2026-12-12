@@ -82,7 +82,7 @@ export function PlayerPage({
   const engine = useRef<PlayerEngine | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [phase, setPhase] = useState<Phase>('loading');
-  /** Why the stream could not be loaded (what Twitch answered); null for a failure with no cause to name. */
+  /** Why the stream could not be loaded (what Twitch answered, or no answer); null for a playback failure. */
   const [failure, setFailure] = useState<LoadFailure | null>(null);
   const [channel, setChannel] = useState<ChannelDetails | null>(null);
   const [vod, setVod] = useState<VideoDetails | null>(null);
@@ -308,9 +308,10 @@ export function PlayerPage({
       } catch (error) {
         if (cancelled) return;
         // What Twitch answered, as the macOS app maps it: a live channel's playlist gone (it ended
-        // since the channel was asked) is the offline panel; the rest names its cause, if any.
-        const reason = readFailure(error);
-        if (reason?.kind === 'offline') {
+        // since the channel was asked) is the offline panel; the rest names its cause. An error that
+        // carries no answer (no connection, a timeout) says so, as the lists do.
+        const reason: LoadFailure = readFailure(error) ?? { kind: 'unanswered' };
+        if (reason.kind === 'offline') {
           setPhase('offline');
           return;
         }
@@ -588,7 +589,8 @@ export function PlayerPage({
               <EmptyState
                 icon={TriangleExclamationPoint}
                 title={t('failedTitle')}
-                // The cause Twitch answered, as the macOS app words it; none for a playback failure.
+                // The cause Twitch answered, as the macOS app words it, or that it did not answer;
+                // none for a playback failure.
                 text={failureLine ? t(failureLine.key, failureLine.values ?? {}) : undefined}
                 action={{ label: t('retry'), onClick: () => setAttempt((value) => value + 1) }}
               />

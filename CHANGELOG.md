@@ -48,10 +48,11 @@ All notable changes to Lurk are listed here. The format follows
   is not shown again in that break, and a break hidden after a failure whose stream can no longer
   be read, or stops growing, ends in the error screen instead of staying hidden.
 - The error screen says what Twitch answered, in the macOS app's words – content for subscribers
-  only or not in this region, an HTTP status, Twitch's own message, an unexpected answer – instead of
-  a technical English message; when the picture itself fails, it shows the title and "Erneut
-  versuchen" alone. A live channel whose stream ended between asking for the channel and opening its
-  playlist shows the offline panel instead of "HTTP 404", as in the macOS app.
+  only or not in this region, an HTTP status, Twitch's own message, an unexpected answer – or, when
+  Twitch did not answer, to check the internet connection, as the lists say, instead of a technical
+  English message; when the picture itself fails, it shows the title and "Erneut versuchen" alone.
+  A live channel whose stream ended between asking for the channel and opening its playlist shows
+  the offline panel instead of "HTTP 404", as in the macOS app.
 - Switching the ad blocker while the ad-break switch shows another channel keeps that channel and
   plays it again, as in the macOS app, instead of going back to the chosen channel; the chat's note
   stays.
