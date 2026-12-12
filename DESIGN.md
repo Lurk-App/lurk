@@ -158,10 +158,12 @@ Built (stage 1, part 2):
   - The browser's own video controls at the bottom take the place of AVKit's; their fullscreen and
     download buttons are off.
   - By keyboard (part 9a): the video's keys are Chromium's own, where macOS has AVKit's; Lurk adds
-    no single-key shortcuts, as the macOS app adds none. On the focused video Space plays and pauses, ←/→ seek, ↑/↓ change the
-    volume (measured on macOS); while one of its own controls has the focus, Chromium keeps the keys
-    from the page. The video is named „Stream von <Kanal>“ for screen readers – the channel in the
-    picture, during the ad-break switch the other one; AVPlayerView gets a name from the system.
+    no single-key shortcuts, as the macOS app adds none. On the focused video Space plays and
+    pauses, ←/→ seek, ↑/↓ change the volume (measured on macOS); while one of its own controls has
+    the focus, Chromium keeps the keys – and the mouse's clicks – from the page. A live channel's
+    video is named „Stream von <Kanal>“ for screen readers – the channel in the picture, during the
+    ad-break switch the other one; a past broadcast's is "Video", as the page calls it elsewhere.
+    AVPlayerView gets a name from the system.
     Keyboard focus on the picture draws the focus ring inside its edge, as the stage clips anything
     outside. Keyboard focus in the picture follows it: when a hidden break begins, to the clip while
     one plays, else to the stage (its ring drawn over the preview); to the next clip when one ends;
@@ -183,9 +185,16 @@ Built (stage 1, part 2):
     fullscreen. It shows on mouse movement or a key pressed in the stage and hides 2.5 s later (0.8 s
     after the pointer leaves), never while one of its menus or the shield's popover is open, and
     never while keyboard focus is in the stage: keyboard focus keeps the bar open – on the bar, a
-    banner, the video or its own controls, which stay as long as they have it, too. So Tab reaches the
-    bar from the video's own controls, whose keys never reach the page. Unlike macOS, where the bar
-    shows on hover only and only Full Keyboard Access reaches it while it shows.
+    banner, the video or its own controls, which stay as long as they have it, too –, and so does
+    Tab pressed in the stage. In the video's own controls, whose keys never reach the page, the main
+    process passes Tab on; so Tab reaches the bar from them, also after a mouse click into them.
+    When Chromium hides those controls while the video plays (3 s after the mouse stops), it takes
+    their focus to the page's body; the next Tab goes on from the video, and the bar shows for it.
+    A mouse click in the stage lets the bar hide again – not one in the video's own controls while
+    they already have the focus, of which the page sees nothing. The one Tab the bar can still miss:
+    the first after a mouse click on the controls' last one, once the bar has hidden – the page hears
+    it only while Chromium may already be moving the focus on. Unlike macOS, where the bar shows on
+    hover only and only Full Keyboard Access reaches it while it shows.
   - "Nur Audio" (part 9a; from the bar, or from the start as the preferred quality) plays the
     stream's audio-only playlist – hls.js leaves it out of a master's levels, so Lurk hands it the
     playlist itself – and the bar says "Nur Audio". The stage stays black under the bar and the
@@ -207,7 +216,9 @@ Built (stage 1, part 2):
     channel's own title, and follows it when the switch's minute-by-minute look at the subscribed
     channels brings a new one – unlike macOS, which keeps A's title under B's name. Escape leaves
     it, also from the video's own controls (their keys never reach the page; the main process passes
-    Escape on) – a desktop addition: the macOS app has no Escape of its own.
+    Escape on) – a desktop addition: the macOS app has no Escape of its own. Escape that closes the
+    video's own "⋮" menu leaves fullscreen with it: the page cannot tell that menu from the rest of
+    the video's controls.
   - While ads are skipped (part 7b): a popular clip of the channel (with the player's own controls;
     volume and mute are the stream's; no taller than the preferred quality – up to 1080p for
     "Automatisch" and "Quelle", 360p for "Nur Audio" –, read for each clip as on macOS, so a change

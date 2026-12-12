@@ -14,6 +14,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowLeftRight,
@@ -452,12 +453,9 @@ export function PlayerPage({
     };
     window.addEventListener('keydown', onKey);
     // The video's own controls keep their keys from the page (measured, Electron 45): there the main
-    // process passes Escape on. The video itself does not match :focus while one of them has it.
+    // process passes Escape on.
     const stop = window.lurk.onCommand((command) => {
-      const active = document.activeElement;
-      if (command === 'escape' && active instanceof HTMLVideoElement && !active.matches(':focus')) {
-        window.lurk.setFullScreen(false);
-      }
+      if (command === 'escape' && inOwnControls(document.activeElement)) window.lurk.setFullScreen(false);
     });
     return () => {
       window.removeEventListener('keydown', onKey);
@@ -465,8 +463,26 @@ export function PlayerPage({
     };
   }, [fullScreen]);
 
-  /** The last input: focus in the video's own controls is the keyboard's after a key. */
-  const lastInput = useRef<'key' | 'pointer'>('pointer');
+  // Tab in the video's own controls never reaches the page either: the main process passes it on. It
+  // keeps the bar open – at once, not at React's next render –, so a later Tab out of them reaches it.
+  // (The page gets it after Chromium may already have moved the focus: from the controls' last one,
+  // with the bar hidden, that first Tab can still pass the bar.)
+  const { pin: pinBar, reveal: revealBar } = controls;
+  useEffect(
+    () =>
+      window.lurk.onCommand((command) => {
+        const active = document.activeElement;
+        if (command === 'tab' && inOwnControls(active) && stage.current?.contains(active)) flushSync(pinBar);
+      }),
+    [pinBar],
+  );
+
+  /**
+   * A key is being handled: focus that moves now came by keyboard. Set by every key that reaches the
+   * page, until the end of its turn – a mouse click in the video's own controls reaches the page only
+   * as the focus it moves (measured), so "the last input" would still be an earlier key.
+   */
+  const keyTurn = useRef(false);
   /**
    * What last took the focus, when it holds the picture (the stream, an ad clip or the stage); a
    * pointer press clears it.
@@ -475,11 +491,22 @@ export function PlayerPage({
   /** Lurk moves the focus itself: the picture changed under it. */
   const focusMoving = useRef(false);
   useEffect(() => {
-    const onKey = () => {
-      lastInput.current = 'key';
+    let turnEnd: number | undefined;
+    const onKey = (event: KeyboardEvent) => {
+      keyTurn.current = true;
+      window.clearTimeout(turnEnd);
+      // A task of its own runs after the key's own (Tab moves the focus there).
+      turnEnd = window.setTimeout(() => {
+        keyTurn.current = false;
+      }, 0);
+      // Chromium takes the focus out of the video's own controls when it hides them, 3 s after the
+      // mouse stops (measured, after a mouse click into them): the page's body has it then, and Tab
+      // goes on from the video. The bar shows for that Tab, at once, so the Tab reaches it.
+      if (event.key === 'Tab' && document.activeElement === document.body && pictureFocus.current?.isConnected) {
+        flushSync(revealBar);
+      }
     };
     const onPointer = () => {
-      lastInput.current = 'pointer';
       pictureFocus.current = null;
     };
     const onFocusIn = (event: FocusEvent) => {
@@ -491,11 +518,12 @@ export function PlayerPage({
     window.addEventListener('pointerdown', onPointer, true);
     window.addEventListener('focusin', onFocusIn, true);
     return () => {
+      window.clearTimeout(turnEnd);
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('pointerdown', onPointer, true);
       window.removeEventListener('focusin', onFocusIn, true);
     };
-  }, []);
+  }, [revealBar]);
 
   const link = target.kind === 'live' ? twitchUrl({ kind: 'channel', login: target.login }) : twitchUrl(target);
   // As the macOS app (PlayerModel.isLive): the chat, its button, the switch's "…" entry and the
@@ -563,8 +591,9 @@ export function PlayerPage({
   const skipping = phase === 'preroll' || (phase === 'playing' && adHide !== null);
   // Once a clip played in this break, the next one takes its place without the preview in between.
   const clipShown = adClip.clip !== null && playingClip !== null;
-  // For screen readers: the channel in the picture (during the ad-break switch the other one).
-  const pictureName = badge?.channel.displayName ?? (target.kind === 'live' ? target.login : null);
+  // For screen readers: the channel in the picture (during the ad-break switch the other one); a
+  // video is "Video", as everywhere else on the page.
+  const pictureName = target.kind === 'live' ? (badge?.channel.displayName ?? target.login) : null;
 
   // Keyboard focus in the picture follows it (D17): when a hidden break begins, to the clip while one
   // plays, else to the stage (Chromium leaves it on the `inert` stream); back to the stream after the
@@ -608,15 +637,26 @@ export function PlayerPage({
           tabIndex={-1}
           onMouseMove={controls.reveal}
           onMouseLeave={controls.leave}
-          // Keyboard users: a key in the stage shows the bar, as the mouse does.
-          onKeyDown={controls.reveal}
+          // Keyboard users: a key in the stage shows the bar, as the mouse does; Tab keeps it open, so
+          // the next Tab reaches it also from the video's own controls, where no key reaches the page.
+          onKeyDown={(event) => {
+            controls.reveal();
+            if (event.key === 'Tab') controls.pin();
+          }}
+          // A mouse press in the picture lets it hide again, as for the mouse (not in the shield's
+          // popover, which keeps it open).
+          onPointerDown={(event) => {
+            if (!blockerOpen && event.currentTarget.contains(event.target as Node)) controls.unpin();
+          }}
           onFocus={(event) => {
             // Focus entering the stage shows the bar – not when the picture changed under it.
             if (!focusMoving.current) controls.reveal();
             // Keyboard focus anywhere in the stage keeps it open, as the video's own controls stay
             // while they have it: their keys never reach the page (measured), so this is what lets Tab
-            // reach the bar from them. Not after a mouse click, after which the bar should still hide.
-            if (keyboardFocus(event.target, lastInput.current)) controls.pin();
+            // reach the bar from them. Mouse focus lets it hide again – also a click in the video's own
+            // controls, of which the page sees only the focus.
+            if (keyboardFocus(event.target, keyTurn.current)) controls.pin();
+            else if (!blockerOpen && event.currentTarget.contains(event.target)) controls.unpin();
           }}
           onBlur={(event) => {
             // Focus moving into the shield's popover keeps the bar open.
@@ -743,7 +783,8 @@ export function PlayerPage({
                 onOpenChange={(open) => {
                   setBlockerOpen(open);
                   if (open) controls.pin();
-                  else controls.unpin();
+                  // Closed with Escape, the focus is back on the shield: keyboard focus keeps it open.
+                  else if (!keyboardFocusIn(stage.current)) controls.unpin();
                 }}
                 onToggle={(enabled) => {
                   // Takes effect at once: what is on screen plays again from its session, with or
@@ -861,17 +902,30 @@ function holdsPicture(node: EventTarget | null, stage: Element | null, stream: E
 }
 
 /**
- * Keyboard focus, which keeps the bar open: what matches :focus-visible – or a video when one of its
- * own controls took the focus after a key (the video itself does not match then, measured).
+ * The focus is in one of a video's own controls: the video is the page's active element but does not
+ * match :focus itself (measured, Electron 45).
  */
-function keyboardFocus(target: Element, lastInput: 'key' | 'pointer'): boolean {
-  if (target.matches(':focus-visible')) return true;
-  return target instanceof HTMLVideoElement && !target.matches(':focus') && lastInput === 'key';
+function inOwnControls(element: Element | null): boolean {
+  return element instanceof HTMLVideoElement && !element.matches(':focus');
+}
+
+/**
+ * Keyboard focus, which keeps the bar open: what matches :focus-visible – or a video when one of its
+ * own controls took the focus during a key (the video itself does not match then, measured).
+ */
+function keyboardFocus(target: Element, keyTurn: boolean): boolean {
+  return target.matches(':focus-visible') || (keyTurn && inOwnControls(target));
+}
+
+/** The page's focus is in `container` and matches :focus-visible (keyboard focus). */
+function keyboardFocusIn(container: Element | null): boolean {
+  const active = document.activeElement;
+  return active !== null && container?.contains(active) === true && active.matches(':focus-visible');
 }
 
 /**
  * The bar shows on mouse movement (or a key) and hides 2.5 s later, 0.8 s after leaving; never while
- * a menu is open or it is pinned (the shield's popover, keyboard focus in the stage).
+ * a menu is open or it is pinned (the shield's popover, keyboard use in the stage).
  */
 function useBarVisibility() {
   const [visible, setVisible] = useState(true);
@@ -885,6 +939,17 @@ function useBarVisibility() {
     }, ms);
   }, []);
 
+  // The same functions on every render: Tab from the main process and from the page's body calls
+  // them from subscriptions.
+  const pin = useCallback(() => {
+    pinned.current = true;
+    setVisible(true);
+  }, []);
+  const reveal = useCallback(() => {
+    setVisible(true);
+    schedule(hideAfterMs);
+  }, [schedule]);
+
   useEffect(() => {
     schedule(hideAfterMs);
     return () => window.clearTimeout(timer.current);
@@ -892,15 +957,9 @@ function useBarVisibility() {
 
   return {
     visible,
-    reveal: () => {
-      setVisible(true);
-      schedule(hideAfterMs);
-    },
+    reveal,
     leave: () => schedule(hideAfterLeaveMs),
-    pin: () => {
-      pinned.current = true;
-      setVisible(true);
-    },
+    pin,
     unpin: () => {
       pinned.current = false;
       schedule(hideAfterMs);

@@ -78,12 +78,17 @@ export function createMainWindow(): BrowserWindow {
   // The page switches to the cinema layout in fullscreen (also when the menu or the system starts it).
   window.on('enter-full-screen', () => window.webContents.send(Channel.fullScreenChanged, true));
   window.on('leave-full-screen', () => window.webContents.send(Channel.fullScreenChanged, false));
-  // Escape leaves fullscreen (the player). The page hears the key itself, except while one of the
-  // video's own controls has the focus: Chromium keeps their keys from it (measured, Electron 45). So
-  // Escape in fullscreen is passed on; the page acts on it only where it could not hear it.
+  // The player's keys from the video's own controls: Chromium keeps them from the page (measured,
+  // Electron 45). So Escape in fullscreen (it leaves fullscreen) and Tab (it keeps the player's bar
+  // open, so Tab out of those controls reaches it) are passed on; the page acts on them only where it
+  // could not hear them itself.
   window.webContents.on('before-input-event', (_event, input) => {
-    if (input.type === 'keyDown' && input.key === 'Escape' && window.isFullScreen()) {
+    if (input.type !== 'keyDown') return;
+    if (input.key === 'Escape' && window.isFullScreen()) {
       window.webContents.send(Channel.command, 'escape' satisfies AppCommand);
+    }
+    if (input.key === 'Tab' && !input.control && !input.meta && !input.alt) {
+      window.webContents.send(Channel.command, 'tab' satisfies AppCommand);
     }
   });
   void window.loadURL(pageUrl('index'));

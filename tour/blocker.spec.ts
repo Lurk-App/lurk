@@ -153,6 +153,10 @@ test('the shield opens its popover; Esc closes it; the link opens the tab', asyn
   await page.keyboard.press('Escape');
   await expect(popover).toBeHidden();
   await expect(shield).toBeFocused();
+  // Keyboard focus back on the shield keeps the bar open (part 9a).
+  expect(await shield.evaluate((element) => element.matches(':focus-visible'))).toBe(true);
+  await page.waitForTimeout(3_000);
+  await expect(page.locator('.control-bar')).toHaveClass(/is-visible/);
   await shield.click();
   await popover.getByRole('button', { name: player.blocker.settings }).click();
   await expect(settingsWindow.getByRole('tab', { name: settingsText.tabs.blocker })).toHaveAttribute(

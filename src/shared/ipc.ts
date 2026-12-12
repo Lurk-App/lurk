@@ -104,11 +104,19 @@ export interface AppInfo {
 }
 
 /**
- * Menu and keyboard commands the main window acts on. 'escape': Escape was pressed in fullscreen –
- * the main process hears it also where the page does not (the video's own controls keep their keys).
+ * Menu and keyboard commands the main window acts on. 'escape' (Escape in fullscreen) and 'tab' (Tab):
+ * the main process hears these keys also where the page does not – the video's own controls keep
+ * their keys from it.
  */
-export type AppCommand = 'toggle-sidebar' | 'go-back' | 'focus-search' | 'refresh' | 'escape';
-export const appCommands: readonly AppCommand[] = ['toggle-sidebar', 'go-back', 'focus-search', 'refresh', 'escape'];
+export type AppCommand = 'toggle-sidebar' | 'go-back' | 'focus-search' | 'refresh' | 'escape' | 'tab';
+export const appCommands: readonly AppCommand[] = [
+  'toggle-sidebar',
+  'go-back',
+  'focus-search',
+  'refresh',
+  'escape',
+  'tab',
+];
 
 export type SettingsTab = 'appearance' | 'playback' | 'replay' | 'blocker' | 'privacy';
 export const settingsTabs: readonly SettingsTab[] = ['appearance', 'playback', 'replay', 'blocker', 'privacy'];

@@ -529,6 +529,17 @@ test('the bar shows quality and hides after a while', async () => {
 /** Whether `locator`'s element has the page's focus (a video also while one of its own controls has it). */
 const hasFocus = (locator: ReturnType<Page['locator']>) =>
   locator.evaluate((element) => document.activeElement === element);
+/**
+ * Tab as real input from the main process, as a person presses it: the main process passes it on
+ * from the video's own controls, which keep their keys from the page. Playwright's keys do not pass it.
+ */
+const realTab = async () => {
+  const mainWindow = await app.browserWindow(page);
+  await mainWindow.evaluate((browserWindow) => {
+    browserWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' });
+    browserWindow.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' });
+  });
+};
 
 test("by keyboard: the picture has a name and a ring, Tab reaches the bar through the video's own controls", async () => {
   const bar = page.locator('.control-bar');
@@ -576,6 +587,64 @@ test("by keyboard: the picture has a name and a ring, Tab reaches the bar throug
   // Focus leaving the stage lets it hide again.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await expect(bar).not.toHaveClass(/is-visible/, { timeout: 5_000 });
+  // So does a mouse click in the picture after keyboard focus on the bar: the mouse's 2.5 s again.
+  await page.getByRole('region', { name: player.player }).hover();
+  await page.keyboard.press('Shift');
+  await quality.focus();
+  expect(await quality.evaluate((element) => element.matches(':focus-visible'))).toBe(true);
+  await page.waitForTimeout(3_000);
+  await expect(bar).toHaveClass(/is-visible/);
+  const box = (await video().boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 3);
+  expect(await hasFocus(video()), 'the click focuses the video').toBe(true);
+  await expect(bar).not.toHaveClass(/is-visible/, { timeout: 4_000 });
+  // A mouse click into the video's own controls – its play button, bottom left (Chromium draws them
+  // alike on every system): the stream pauses, the focus is in them, and the page sees nothing but
+  // that focus. The bar hides as for the mouse; then Tab there, as real input, keeps it open, and Tab
+  // reaches it from those controls.
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForTimeout(600);
+  await page.mouse.click(box.x + 24, box.y + box.height - 49);
+  const inOwnControls = () =>
+    video().evaluate((element: HTMLVideoElement) => document.activeElement === element && !element.matches(':focus'));
+  expect(await inOwnControls(), "the click's focus in the video's own controls").toBe(true);
+  expect(await video().evaluate((element: HTMLVideoElement) => element.paused)).toBe(true);
+  await page.mouse.move(5, 5);
+  await expect(bar).not.toHaveClass(/is-visible/, { timeout: 5_000 });
+  // Paused, Chromium keeps its controls and their focus.
+  expect(await inOwnControls(), "the focus still in the video's own controls").toBe(true);
+  let tabs = 0;
+  while (tabs < 15 && !(await hasFocus(quality))) {
+    await realTab();
+    tabs += 1;
+  }
+  test
+    .info()
+    .annotations.push({ type: "real Tab presses from the video's play button to the bar", description: `${tabs}` });
+  await expect(quality).toBeFocused();
+  await expect(bar).toHaveClass(/is-visible/);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await expect(bar).not.toHaveClass(/is-visible/, { timeout: 5_000 });
+  // The same click again: it plays. Playing, Chromium hides its controls 3 s after the mouse stops and
+  // takes their focus to the page's body; Tab then goes on from the video, and the bar shows for it.
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForTimeout(600);
+  await page.mouse.click(box.x + 24, box.y + box.height - 49);
+  expect(await inOwnControls(), "the click's focus in the video's own controls").toBe(true);
+  expect(await video().evaluate((element: HTMLVideoElement) => element.paused)).toBe(false);
+  await page.mouse.move(5, 5);
+  await expect(bar).not.toHaveClass(/is-visible/, { timeout: 5_000 });
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement === document.body), {
+      message: "Chromium's hidden controls give the focus to the page's body",
+      timeout: 10_000,
+    })
+    .toBe(true);
+  await realTab();
+  await expect(quality).toBeFocused();
+  await expect(bar).toHaveClass(/is-visible/);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await expect(bar).not.toHaveClass(/is-visible/, { timeout: 5_000 });
 });
 
 test('keyboard focus on the stream stays on it while it is attached anew', async () => {
@@ -600,18 +669,44 @@ test('keyboard focus on the stream stays on it while it is attached anew', async
   const source = () => video().evaluate((element: HTMLVideoElement) => element.currentSrc);
   const before = await source();
   await page.keyboard.press('Shift');
+  type Reattach = { moves: string[]; hidden: boolean; stop: () => void };
   await page.evaluate((title) => {
     document.querySelector<HTMLButtonElement>(`.control-bar [title="${title}"]`)!.click();
-    document.querySelector<HTMLVideoElement>('video.stage-video:not(.stage-clip)')!.focus();
+    const stream = document.querySelector<HTMLVideoElement>('video.stage-video:not(.stage-clip)')!;
+    stream.focus();
+    // From now on: every focus move in the stage, and whether the stream was hidden meanwhile.
+    const stage = document.querySelector('.stage')!;
+    const noted: Reattach = { moves: [], hidden: false, stop: () => undefined };
+    const note = (event: Event) => noted.moves.push(`${event.type} ${(event.target as Element).className}`);
+    const observer = new MutationObserver(() => {
+      if (!stream.classList.contains('is-visible')) noted.hidden = true;
+    });
+    observer.observe(stream, { attributes: true, attributeFilter: ['class'] });
+    stage.addEventListener('focusin', note);
+    stage.addEventListener('focusout', note);
+    noted.stop = () => {
+      observer.disconnect();
+      stage.removeEventListener('focusin', note);
+      stage.removeEventListener('focusout', note);
+    };
+    (window as unknown as { tourReattach: Reattach }).tourReattach = noted;
   }, player.quality);
   await expect.poll(source, { timeout: 30_000 }).not.toBe(before);
-  // Hidden while it is attached anew, then shown and playing: the focus on it throughout (Chromium
-  // keeps it; Lurk moves it to the stage only where the stream cannot have it).
+  // Hidden while it is attached anew, then shown and playing: the focus on it throughout, without a
+  // move (Chromium keeps it; Lurk moves it to the stage only where the stream cannot have it).
   await expect(video()).toHaveClass(/is-visible/, { timeout: 30_000 });
   const start = await video().evaluate((element: HTMLVideoElement) => element.currentTime);
   await expect
     .poll(() => video().evaluate((element: HTMLVideoElement) => element.currentTime), { timeout: 20_000 })
     .toBeGreaterThan(start + 1);
+  expect(
+    await page.evaluate(() => {
+      const noted = (window as unknown as { tourReattach: Reattach }).tourReattach;
+      noted.stop();
+      return { moves: noted.moves, hidden: noted.hidden };
+    }),
+    'the stream hidden while it was attached anew, and no focus move in the stage meanwhile',
+  ).toEqual({ moves: [], hidden: true });
   expect(await hasFocus(video()), 'the stream has the focus after it was attached anew').toBe(true);
   expect(await video().evaluate((element) => element.matches(':focus-visible'))).toBe(true);
   // Back to "Automatisch" for the steps after this one.
