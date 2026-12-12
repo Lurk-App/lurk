@@ -1,10 +1,10 @@
-// Live channels for the tour, chosen before the steps, and the ways a person asks Twitch again.
-// Twitch's answers differ by region and moment (on GitHub's machines the search sometimes lists a big
+// Live channels for the tour, chosen before the steps, the ways a person asks Twitch again, and the
+// player bar's quality menu. Twitch's answers differ by region and moment (on GitHub's machines the search sometimes lists a big
 // live channel as offline, and a channel, a list or a video now and then answers "service error" or
 // times out); the steps are about Lurk, not about Twitch. Each helper still fails when Lurk itself
 // shows nothing, the wrong thing, or no way to ask again.
 
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import deBrowse from '../locales/de/browse.json' with { type: 'json' };
 import deCommon from '../locales/de/common.json' with { type: 'json' };
 import dePlayer from '../locales/de/player.json' with { type: 'json' };
@@ -166,4 +166,36 @@ export async function playing(page: Page, seconds: number): Promise<void> {
       { timeout: 60_000 },
     )
     .toBeGreaterThan(seconds);
+}
+
+/**
+ * Picks `label` from the player bar's quality menu, a system menu (Playwright cannot click it), and
+ * answers with the labels the menu listed. Only that menu is answered; the app menu, rebuilt on a
+ * settings change meanwhile, passes.
+ */
+export async function chooseQuality(app: ElectronApplication, page: Page, label: string): Promise<string[]> {
+  const player = (await german(page)) ? dePlayer : enPlayer;
+  await app.evaluate(
+    ({ Menu }, { label, auto }) => {
+      const original = Menu.buildFromTemplate;
+      Menu.buildFromTemplate = ((template: Electron.MenuItemConstructorOptions[]) => {
+        if (template[0]?.label !== auto) return original(template);
+        Menu.buildFromTemplate = original;
+        (globalThis as unknown as { tourMenu: string[] }).tourMenu = template.map((entry) => String(entry.label));
+        return {
+          popup: (options: Electron.PopupOptions = {}) => {
+            (template.find((entry) => entry.label === label)?.click as (() => void) | undefined)?.();
+            options.callback?.();
+          },
+        } as unknown as Electron.Menu;
+      }) as typeof Menu.buildFromTemplate;
+    },
+    { label, auto: player.auto },
+  );
+  await page.getByRole('region', { name: player.player }).hover();
+  await page.getByTitle(player.quality).click();
+  const listed = await app.evaluate(() => (globalThis as unknown as { tourMenu: string[] }).tourMenu);
+  // The bar's button keeps the focus after the click, and focus keeps the bar open.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  return listed;
 }

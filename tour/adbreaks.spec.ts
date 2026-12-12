@@ -7,7 +7,8 @@
 // keeps the bar, the popover and the quality. Then it spoils the playlists' answers the same way
 // (none, the same answer over and over, nothing but ads, 404s) and checks how Lurk gets over a
 // failure, also while a break is hidden, and answers new sessions with Twitch's refusals (403, 500,
-// 404) or none at all to check what the player says. Needs network.
+// 404) or none at all to check what the player says. On the way, "Nur Audio" chosen while the
+// second source plays. Needs network.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -19,7 +20,7 @@ import deShell from '../locales/de/shell.json' with { type: 'json' };
 import enCommon from '../locales/en/common.json' with { type: 'json' };
 import enPlayer from '../locales/en/player.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
-import { openFromSearch, playFromSearch, searchableLiveStreams } from './live';
+import { chooseQuality, openFromSearch, playFromSearch, searchableLiveStreams } from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 let app: ElectronApplication;
@@ -46,6 +47,10 @@ interface TourAds {
   twitchAd: Record<string, boolean>;
   /** player_type → when Lurk last read one of its playlists (ms since epoch). */
   readAt: Record<string, number>;
+  /** The audio-only playlist (without query) of each session, from usher's audio_only variant → player_type. */
+  audioOf: Record<string, string>;
+  /** player_type → how often Lurk read its session's audio-only playlist. */
+  audioReads: Record<string, number>;
   fault: TourFault;
   /**
    * The status Twitch's playlist service (usher) answers new sessions with instead of their master
@@ -182,6 +187,8 @@ test.beforeAll(async () => {
       sessionOf: {},
       twitchAd: {},
       readAt: {},
+      audioOf: {},
+      audioReads: {},
       fault: { kind: 'none', sessions: 'all', pending: [], frozen: {}, gone: {}, segments: 0, asked: [] },
       usher: 0,
       refused: [],
@@ -245,6 +252,10 @@ test.beforeAll(async () => {
         state.ushers.push(type);
         if (type === 'embed') state.startedAt = Date.now();
         for (const line of text.split('\n')) if (line.startsWith('https://')) state.sessionOf[plain(line)] = type;
+        // Twitch's audio-only variant: the address on the line after its stream info.
+        const rows = text.split('\n').map((line) => line.trim());
+        const audio = rows.findIndex((line) => line.startsWith('#EXT-X-STREAM-INF:') && line.includes('"audio_only"'));
+        if (audio >= 0 && rows[audio + 1]?.startsWith('https://')) state.audioOf[plain(rows[audio + 1]!)] = type;
         return new Response(text, { status: 200, headers });
       }
       if (type) {
@@ -252,6 +263,7 @@ test.beforeAll(async () => {
           text.includes('CLASS="twitch-stitched-ad"') ||
           text.split('\n').some((line) => line.startsWith('#EXTINF:') && /,\S/.test(line) && !/,live\s*$/.test(line));
         state.readAt[type] = Date.now();
+        if (state.audioOf[plain(request.url)]) state.audioReads[type] = (state.audioReads[type] ?? 0) + 1;
         if (segmentOf.size > 5_000) segmentOf.clear();
         for (const line of text.split('\n')) if (line.startsWith('https://')) segmentOf.set(plain(line), type);
       }
@@ -271,19 +283,26 @@ test.beforeAll(async () => {
       const now = Date.now();
       const planned = state.end > now && (state.sessions === 'all' || type === state.sessions);
       if (!planned) return new Response(text, { status: 200, headers });
-      // Segments from the ad's start on carry an ad title, with Twitch's ad marker on top.
+      // Segments from the ad's start on carry an ad title, with Twitch's ad marker on top. The break is
+      // planned in live time; a channel with a broadcast delay dates its segments that much earlier
+      // (xQc: 46 s behind, 2026-12-12), so its segments count by when they reach the live edge, or its
+      // break would never come while planned – as in adswitch.spec.ts. Up to 10 s behind counts as
+      // none, so a channel without a delay is marked as before.
       const lines = text.split('\n');
+      const dates = lines.filter((line) => line.startsWith('#EXT-X-PROGRAM-DATE-TIME:'));
+      const edge = dates.length > 0 ? Date.parse(dates.at(-1)!.slice(25)) : Number.NaN;
+      const delay = Number.isNaN(edge) ? 0 : Math.max(0, now - edge - 10_000);
       let date = 0;
       const out: string[] = [];
       for (const line of lines) {
-        if (line.startsWith('#EXT-X-PROGRAM-DATE-TIME:')) date = Date.parse(line.slice(25));
+        if (line.startsWith('#EXT-X-PROGRAM-DATE-TIME:')) date = Date.parse(line.slice(25)) + delay;
         if (line.startsWith('#EXTINF:') && date >= state.start && date < state.end) {
           out.push(line.replace(/,.*$/, ',Amazon|tour'));
           continue;
         }
         out.push(line);
         if (line.startsWith('#EXT-X-MEDIA-SEQUENCE:')) {
-          const at = new Date(state.start).toISOString();
+          const at = new Date(state.start - delay).toISOString();
           const seconds = (state.end - state.start) / 1000;
           // Its own id per break, as Twitch's markers have; the start gap is what keeps breaks apart.
           out.push(
@@ -538,6 +557,28 @@ test('the shield keeps the bar, its popover and the chosen quality when switched
 const videoSource = () => video().evaluate((element: HTMLVideoElement) => element.currentSrc);
 const blockerTotals = async () => (await page.evaluate(() => window.lurk.blocker.state())).totals;
 
+/** The blocker log's newest entry, to tell what comes after it. */
+const logMark = async () => (await page.evaluate(() => window.lurk.blocker.state())).entries[0]?.id ?? 0;
+
+/** Whether the stream went on from the second source since `mark` (the log's 'switch'). */
+const switchedSince = async (mark: number) =>
+  (await page.evaluate(() => window.lurk.blocker.state())).entries.some(
+    (entry) => entry.detail.kind === 'switch' && entry.id > mark,
+  );
+
+/** Until the second source is read and has no ad of Twitch's, so the stream goes on from it at the break. */
+async function secondSourceReady(): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const { readAt, twitchAd } = await ads();
+        return Date.now() - (readAt['popout'] ?? 0) < 5_000 && twitchAd['popout'] === false;
+      },
+      { timeout: 30_000, message: 'the second source to be read, without an ad' },
+    )
+    .toBe(true);
+}
+
 /** The shield's switch off and on again: the first session plays anew, the second source opens anew. */
 async function shieldOffAndOn(): Promise<void> {
   await page.getByRole('region', { name: player.player }).hover();
@@ -589,16 +630,7 @@ test('when the second source fails, the stream goes back to the first, and the s
   // The first session plays (the shield's switch starts it anew), and the second source opens anew.
   await shieldOffAndOn();
   await twitchAdsOver();
-  // The second source is read and has no ad of Twitch's, so the stream goes on from it at the break.
-  await expect
-    .poll(
-      async () => {
-        const { readAt, twitchAd } = await ads();
-        return Date.now() - (readAt['popout'] ?? 0) < 5_000 && twitchAd['popout'] === false;
-      },
-      { timeout: 30_000, message: 'the second source to be read, without an ad' },
-    )
-    .toBe(true);
+  await secondSourceReady();
   const first = await videoSource();
   await planAd('embed', 30);
   await expect(page.getByRole('status').filter({ hasText: player.sourceSwitched })).toBeVisible({ timeout: 30_000 });
@@ -623,6 +655,80 @@ test('when the second source fails, the stream goes back to the first, and the s
   expect(ushers.filter((type) => type === 'popout').length).toBe(sessions);
   expect(readAt['popout'] ?? 0).toBeLessThan(back + 5_000);
   await expect(page.getByText(player.failedTitle)).toHaveCount(0);
+});
+
+/** The stream's picture height, time and frames since it was attached, as its video element reports them. */
+const media = () =>
+  video().evaluate((element: HTMLVideoElement) => ({
+    height: element.videoHeight,
+    time: element.currentTime,
+    frames: element.getVideoPlaybackQuality().totalVideoFrames,
+  }));
+
+test('"Nur Audio" chosen while the second source plays: the sound alone from the first source once its break is over', async () => {
+  test.setTimeout(420_000);
+  // The first session plays (the shield's switch starts it anew), and the second source opens anew.
+  await shieldOffAndOn();
+  const quality = page.getByTitle(player.quality);
+  await page.getByRole('region', { name: player.player }).hover();
+  // The quality chosen earlier in this tour, chosen again at the end for the steps after this one.
+  const shown = ((await quality.textContent()) ?? '').trim();
+  const chosen = shown.startsWith(player.auto) ? player.auto : shown;
+  // First while the first source is still in the break the second source avoids, then after it.
+  for (const inBreak of [true, false]) {
+    await twitchAdsOver();
+    await secondSourceReady();
+    const first = await videoSource();
+    const mark = await logMark();
+    await planAd('embed', inBreak ? 45 : 30);
+    await expect(page.getByRole('status').filter({ hasText: player.sourceSwitched })).toBeVisible({ timeout: 30_000 });
+    await expect.poll(videoSource).not.toBe(first);
+    const second = await videoSource();
+    // The switch is logged (the log is written through the main process, the toast may come first).
+    await expect.poll(() => switchedSince(mark)).toBe(true);
+    const switched = await logMark();
+    if (!inBreak) {
+      // The break is over and the first source's edge has content again: the stream stays on the
+      // second source, as on macOS (nothing calls it back) ...
+      await expect.poll(async () => (await ads()).end < Date.now(), { timeout: 60_000 }).toBe(true);
+      await page.waitForTimeout(10_000);
+      expect(await videoSource()).toBe(second);
+    }
+    const reads = (await ads()).audioReads['embed'] ?? 0;
+    await chooseQuality(app, page, player.audioOnly);
+    await page.getByRole('region', { name: player.player }).hover();
+    await expect(quality).toHaveText(player.audioOnly);
+    if (inBreak) {
+      // ... and while the first source's break lasts, the second source plays on, with its picture.
+      await page.waitForTimeout(3_000);
+      expect((await ads()).end - Date.now(), 'the first source still in its break').toBeGreaterThan(5_000);
+      expect(await videoSource()).toBe(second);
+      expect((await media()).height).toBeGreaterThan(0);
+      await expect.poll(async () => (await ads()).end < Date.now(), { timeout: 60_000 }).toBe(true);
+    }
+    // The first source plays again – at once when chosen after the break, within seconds of its end
+    // when chosen in it: its audio-only playlist, read again and again, the time moving, no picture.
+    await expect.poll(videoSource, { timeout: inBreak ? 30_000 : 5_000 }).not.toBe(second);
+    await expect
+      .poll(async () => (await ads()).audioReads['embed'] ?? 0, {
+        timeout: 20_000,
+        message: "reads of the first session's audio-only playlist",
+      })
+      .toBeGreaterThan(reads + 1);
+    const start = await media();
+    await expect.poll(async () => (await media()).time, { timeout: 20_000 }).toBeGreaterThan(start.time + 2);
+    const now = await media();
+    expect({ height: now.height, frames: now.frames }).toEqual({ height: 0, frames: 0 });
+    // Going back avoids no break: no switch logged (which comes with the toast), as with the macOS
+    // app's applyQuality; the bar still says "Nur Audio".
+    expect(await switchedSince(switched), 'a switch logged for going back').toBe(false);
+    await page.getByRole('region', { name: player.player }).hover();
+    await expect(quality).toHaveText(player.audioOnly);
+    // The picture again, in the quality chosen before.
+    await chooseQuality(app, page, chosen);
+    await expect(quality).toContainText(chosen);
+    await expect.poll(async () => (await media()).height, { timeout: 30_000 }).toBeGreaterThan(0);
+  }
 });
 
 test('a filter that starts afresh at a break asks again every 1.5 s until there is content', async () => {
@@ -793,15 +899,6 @@ test('after "Erneut versuchen" the channel stays unfiltered', async () => {
   await expect(banners()).not.toContainText(player.midrollTitle, { timeout: 90_000 });
   expect((await blockerTotals()).adSegments).toBe(totals.adSegments);
 });
-
-/** The blocker log's newest entry, to tell what comes after it. */
-const logMark = async () => (await page.evaluate(() => window.lurk.blocker.state())).entries[0]?.id ?? 0;
-
-/** Whether the stream went on from the second source since `mark` (the log's 'switch'). */
-const switchedSince = async (mark: number) =>
-  (await page.evaluate(() => window.lurk.blocker.state())).entries.some(
-    (entry) => entry.detail.kind === 'switch' && entry.id > mark,
-  );
 
 /**
  * The first source plays: the shield's switch starts it anew – once more when Twitch's own ad sent the

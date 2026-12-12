@@ -21,7 +21,8 @@ All notable changes to Lurk are listed here. The format follows
 - "Nur Audio" in the player bar's quality menu, last, as in the macOS app, and as the preferred
   quality from a stream's start: the stream's sound alone, from Twitch's audio-only playlist, on a
   dark stage. The second source and the ad-break switch play the picture meanwhile, as in the macOS
-  app.
+  app; chosen while one of them plays, the stream's sound alone follows as soon as the break they
+  avoid is over.
 - The preferred quality also applies to the channel the ad-break switch shows (720p for
   "Automatisch" and "Nur Audio") and to the channel's clips during skipped ads, as in the macOS app.
 - When the ad filter fails and the stream plays on unfiltered, a warning says so for 7 s, as in the

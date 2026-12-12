@@ -505,6 +505,12 @@ export class PlayerEngine {
    */
   private audio = false;
   /**
+   * "Nur Audio" was chosen in the bar while the second source played the picture: the stream goes
+   * back to its first source as soon as that source's live edge is clear (returnForAudio). Ends once
+   * the first source plays again.
+   */
+  private audioReturn = false;
+  /**
    * "Bevorzugte Qualität" as it was when the session started (as on macOS, a change applies from
    * the next stream); it picks the level of the first attach only.
    */
@@ -865,6 +871,8 @@ export class PlayerEngine {
     }
     const playbackDate = this.hls.playingDate?.getTime() ?? null;
     if (this.evaluateSwitch(now, playbackDate) || !this.watchesAds) return;
+    // "Nur Audio" chosen while the second source plays: back to the first once its break is over.
+    if (this.audioReturn && this.returnForAudio(now)) return;
     // The second source opens once the stream plays (as on macOS, in its resolution) – not again
     // once it failed.
     if (!this.sessions.backup && !this.openingBackup && !this.backupDropped && !this.video.paused) {
@@ -981,6 +989,32 @@ export class PlayerEngine {
   }
 
   /**
+   * "Nur Audio" chosen while the second source plays: the first source plays again, from its
+   * audio-only playlist, once its live edge has real content (the rule for switching sources) – no
+   * break is avoided, so nothing is counted or announced, as with the macOS app's applyQuality.
+   * While a break is hidden or another channel shows, they decide. True when it went back.
+   */
+  private returnForAudio(now: number): boolean {
+    if (this.source !== 'backup' || this.hiding || this.showing) return false;
+    if (!otherSourceIsClear(this.watcher, now)) return false;
+    this.playSession('primary');
+    return true;
+  }
+
+  /**
+   * While another channel shows: the stream returns to its first source (the macOS app's onBackup =
+   * false), so that is the source read on to know when to return.
+   */
+  private returnToFirstSourceLater(): void {
+    const primary = this.sessions.primary;
+    if (this.source === 'primary' || !primary) return;
+    this.source = 'primary';
+    this.primaryWatcher?.stop();
+    const variant = this.watchedVariant(primary);
+    this.primaryWatcher = variant ? new PlaylistWatcher(variant.url).start() : null;
+  }
+
+  /**
    * Plays a session from its cached master: the stream's first or second source, or (`detour`) the
    * channel the switch shows, in its variant. The first picture (`first`: start, no reattach to
    * report) and every rebuild come through here – a switch, a return, the shield, the ladder –, so
@@ -993,6 +1027,7 @@ export class PlayerEngine {
     const session = which === 'detour' ? this.showing?.session : this.sessions[which];
     if (!session || this.stopped) return;
     if (which !== 'detour') this.source = which;
+    if (which === 'primary') this.audioReturn = false;
     this.master = { url: session.url, text: session.text };
     const url = which === 'primary' ? entryUrl(session, this.audio) : session.url;
     this.rebuild(url, { reattach: options.first !== true, audio: url !== session.url });
@@ -1044,14 +1079,7 @@ export class PlayerEngine {
       this.backupDropped = false;
     }
     if (this.showing) {
-      // The stream is the first source again once the switch returns (the macOS app's onBackup =
-      // false); while the switch shows, that is the source read on to know when to return.
-      if (this.source !== 'primary') {
-        this.source = 'primary';
-        this.primaryWatcher?.stop();
-        const variant = this.watchedVariant(primary);
-        this.primaryWatcher = variant ? new PlaylistWatcher(variant.url).start() : null;
-      }
+      this.returnToFirstSourceLater();
       this.playSession('detour');
     } else {
       this.playSession('primary');
@@ -1382,10 +1410,12 @@ export class PlayerEngine {
   /**
    * The bar's choice: an entry of the reported menu, -1 for automatic, audioOnlyLevel for "Nur Audio".
    * While the ad-break switch shows another channel, it keeps its variant, and the choice applies when
-   * the stream returns (unlike macOS, whose choice restarts the switch mid-break; see DESIGN.md). On
-   * the second source, which plays the picture under "Nur Audio" too, "Nur Audio" applies once the
-   * stream is back on its first source (unlike macOS, whose choice goes back to it at once; see
-   * DESIGN.md); a break hidden after a failure takes the choice when it plays anew.
+   * the stream returns (unlike macOS, whose choice restarts the switch mid-break; see DESIGN.md) –
+   * "Nur Audio" on the stream's first source. "Nur Audio" chosen while the second source plays (the
+   * picture, also under "Nur Audio") goes back to the first source, as the macOS app's applyQuality
+   * does: at once when its live edge is clear, else once its break is over (unlike macOS, which goes
+   * back at once and shows that break for a moment; see DESIGN.md). A break hidden after a failure
+   * takes the choice when it plays anew.
    */
   setLevel(index: number) {
     const hls = this.hls;
@@ -1397,7 +1427,17 @@ export class PlayerEngine {
     this.audio = audio;
     this.chosenHeight = entry && !audio ? entry.height : null;
     this.chosenBitrate = entry && !audio ? entry.bitrate : null;
-    if (this.showing || this.hiding?.afterFailure || (audio && audioBefore)) return;
+    this.audioReturn = false;
+    if (this.showing) {
+      if (audio) this.returnToFirstSourceLater();
+      return;
+    }
+    if (this.hiding?.afterFailure) return;
+    if (audio && this.source === 'backup') {
+      this.audioReturn = true;
+      if (this.returnForAudio(Date.now())) return;
+    }
+    if (audio && audioBefore) return;
     // The other source follows the chosen height, as the macOS app's applyQuality opens it anew – a
     // second source that failed included.
     this.backupDropped = false;

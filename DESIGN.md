@@ -177,10 +177,14 @@ Built (stage 1, part 2):
     switch, a new start after a failure and the end of a hidden break keep it. The second source and
     the ad-break switch's channels play the picture meanwhile, as on macOS: the second source as it
     plays for "Automatisch" (macOS plays its tallest variant there, for both), the switch's channels
-    in 720p. Chosen while the stream plays from its second source, it applies once the stream is
-    back on its first – unlike macOS, whose choice goes back to the first source at once and opens
-    the second anew, so the break the second source was avoiding shows for a moment until it is
-    hidden. A stream without an audio-only variant plays automatically, as on macOS.
+    in 720p. Chosen while the stream plays from its second source, it goes back to the first source,
+    as on macOS, without a toast and without counting a break: at once when the first source's live
+    edge has 8 s of content again (the rule for switching sources), which is the usual case; while
+    the first source is still in the break the second source was avoiding, the picture plays on
+    until that break is over, and then the sound alone – macOS goes back at once and opens the
+    second source anew, so that break shows for a moment until it is hidden. Chosen while the
+    ad-break switch shows another channel, the stream returns to its first source, with sound alone.
+    A stream without an audio-only variant plays automatically, as on macOS.
   - Fullscreen is the cinema layout: no sidebar, no title-bar row, no info strip; the channel badge
     top left while the bar shows (also beside an offline channel; its ring for every live channel,
     as on macOS). During the ad-break switch it names the channel in the picture with that

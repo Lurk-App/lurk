@@ -25,7 +25,7 @@ import enChat from '../locales/en/chat.json' with { type: 'json' };
 import enPlayer from '../locales/en/player.json' with { type: 'json' };
 import enSettings from '../locales/en/settings.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
-import { askAgain, channelShown, front, playFromSearch, searchableLiveStreams, shown } from './live';
+import { askAgain, channelShown, chooseQuality, front, playFromSearch, searchableLiveStreams, shown } from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 let app: ElectronApplication;
@@ -397,37 +397,6 @@ test('a stream started now plays the preferred quality, its own session without 
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 });
 
-/**
- * Picks `label` from the bar's quality menu, a system menu (Playwright cannot click it), and answers
- * with the labels the menu listed. Only that menu is answered; the app menu, rebuilt on a settings
- * change meanwhile, passes.
- */
-async function chooseQuality(label: string): Promise<string[]> {
-  await app.evaluate(
-    ({ Menu }, { label, auto }) => {
-      const original = Menu.buildFromTemplate;
-      Menu.buildFromTemplate = ((template: Electron.MenuItemConstructorOptions[]) => {
-        if (template[0]?.label !== auto) return original(template);
-        Menu.buildFromTemplate = original;
-        (globalThis as unknown as { tourMenu: string[] }).tourMenu = template.map((entry) => String(entry.label));
-        return {
-          popup: (options: Electron.PopupOptions = {}) => {
-            (template.find((entry) => entry.label === label)?.click as (() => void) | undefined)?.();
-            options.callback?.();
-          },
-        } as unknown as Electron.Menu;
-      }) as typeof Menu.buildFromTemplate;
-    },
-    { label, auto: player.auto },
-  );
-  await page.getByRole('region', { name: player.player }).hover();
-  await page.getByTitle(player.quality).click();
-  const listed = await app.evaluate(() => (globalThis as unknown as { tourMenu: string[] }).tourMenu);
-  // The bar's button keeps the focus after the click, and focus keeps the bar open.
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  return listed;
-}
-
 /** The stream's picture, time and decoded media, as the video element reports them. */
 const media = () =>
   video().evaluate((element: HTMLVideoElement) => ({
@@ -478,7 +447,7 @@ test('"Nur Audio" from the bar plays the audio-only playlist without a picture, 
   const who = ((await page.locator('.chat-channel').textContent()) ?? '').trim().replace(/^#/, '');
   // As the macOS app's picker: "Automatisch", the video variants as the master lists them (by
   // bandwidth), "Nur Audio" last.
-  const listed = await chooseQuality(player.audioOnly);
+  const listed = await chooseQuality(app, page, player.audioOnly);
   expect(listed[0]).toBe(player.auto);
   expect(listed.at(-1)).toBe(player.audioOnly);
   const levels = listed.slice(1, -1);
@@ -507,7 +476,7 @@ test('"Nur Audio" from the bar plays the audio-only playlist without a picture, 
   await expect(popover).toBeHidden();
   await expectAudioOnly(who);
   // "Automatisch" from the bar: the picture again, from the master.
-  await chooseQuality(player.auto);
+  await chooseQuality(app, page, player.auto);
   await expect(page.getByTitle(player.quality)).toContainText(player.auto);
   await expect.poll(async () => (await media()).height, { timeout: 30_000 }).toBeGreaterThan(0);
 });
@@ -522,16 +491,16 @@ test('with "Nur Audio" preferred, a stream starts with sound alone; a level brin
   await expectAudioOnly(next, before);
   // A level from the bar brings the picture back in that very variant: the smallest, the last video
   // level ("Nur Audio" again changes nothing and answers with the menu).
-  const smallest = (await chooseQuality(player.audioOnly)).slice(1, -1).at(-1) ?? '';
+  const smallest = (await chooseQuality(app, page, player.audioOnly)).slice(1, -1).at(-1) ?? '';
   const height = Number(/^(\d{3,4})p/.exec(smallest)?.[1]);
   expect(height, `the smallest level "${smallest}"`).toBeGreaterThan(0);
-  await chooseQuality(smallest);
+  await chooseQuality(app, page, smallest);
   await expect(page.getByTitle(player.quality)).toHaveText(smallest);
   await expect.poll(async () => (await media()).height, { timeout: 30_000 }).toBe(height);
   // Back to the defaults for the steps after this one: the setting, and "Automatisch" from the bar
   // for the stream that plays (it keeps the quality it started with).
   await page.evaluate(() => window.lurk.settings.update({ player: { quality: 'auto' } }));
-  await chooseQuality(player.auto);
+  await chooseQuality(app, page, player.auto);
   await expect(page.getByTitle(player.quality)).toContainText(player.auto);
   await expect.poll(async () => (await media()).height, { timeout: 30_000 }).toBeGreaterThan(0);
 });
