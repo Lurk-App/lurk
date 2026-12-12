@@ -50,14 +50,17 @@ const openHermes = () => hermes.filter((connection) => !connection.socket.isClos
  */
 type Refresh = { login: string; mode: 'ended' | 'marker'; title: string; rewritten: number };
 /**
- * Usher's playlist requests in order: the channel, Twitch's player_type, fast_bread, and the video
- * variants of Twitch's answer (audio only has no height).
+ * Usher's playlist requests in order: the channel, Twitch's player_type, fast_bread, the video
+ * variants of Twitch's answer (audio only has no height), and the address of its audio-only variant
+ * (without its query) with how often it was read since.
  */
 type Usher = {
   login: string;
   type: string;
   fastBread: string | null;
   variants: { height: number; bandwidth: number }[];
+  audio: string | null;
+  audioReads: number;
 };
 /** The state of the file's one https handler (D19), switched through app.evaluate. */
 type TourHttps = { ushers: Usher[]; refresh: Refresh | null };
@@ -92,8 +95,8 @@ test.beforeAll(async () => {
   loginId = top!.broadcaster.id;
   second = next!.broadcaster.login;
   // The file's one https handler (D19), everything passed through to Twitch: it notes usher's playlist
-  // requests, and rewrites Twitch's answers to the minute's question about the playing channel while
-  // a step switches that on.
+  // requests and the reads of their audio-only playlists, and rewrites Twitch's answers to the
+  // minute's question about the playing channel while a step switches that on.
   await app.evaluate(({ net, session }) => {
     const state: TourHttps = { ushers: [], refresh: null };
     (globalThis as unknown as { tourHttps: TourHttps }).tourHttps = state;
@@ -106,19 +109,30 @@ test.beforeAll(async () => {
               type: /"player_type":"(\w+)"/.exec(url.searchParams.get('token') ?? '')?.[1] ?? '',
               fastBread: url.searchParams.get('fast_bread'),
               variants: [],
+              audio: null,
+              audioReads: 0,
             }
           : null;
       if (usher) state.ushers.push(usher);
+      const address = `${url.origin}${url.pathname}`;
+      for (const noted of state.ushers) if (noted.audio === address) noted.audioReads += 1;
       const response = await net.fetch(request, { bypassCustomProtocolHandlers: true });
       if (usher && response.ok) {
-        usher.variants = (await response.clone().text())
-          .split('\n')
+        const lines = (await response.clone().text()).split('\n').map((line) => line.trim());
+        usher.variants = lines
           .filter((line) => line.startsWith('#EXT-X-STREAM-INF:'))
           .map((line) => ({
             height: Number(/RESOLUTION=\d+x(\d+)/.exec(line)?.[1] ?? 0),
             bandwidth: Number(/[:,]BANDWIDTH=(\d+)/.exec(line)?.[1] ?? 0),
           }))
           .filter((variant) => variant.height > 0);
+        // Twitch's audio-only variant: the address on the line after its stream info.
+        const audio = lines.findIndex((line) => line.startsWith('#EXT-X-STREAM-INF:') && line.includes('"audio_only"'));
+        const audioUrl = audio >= 0 ? lines[audio + 1] : undefined;
+        if (audioUrl) {
+          const parsed = new URL(audioUrl, request.url);
+          usher.audio = `${parsed.origin}${parsed.pathname}`;
+        }
       }
       const refresh = state.refresh;
       if (!refresh || url.host !== 'gql.twitch.tv' || !response.ok) return response;
@@ -381,6 +395,145 @@ test('a stream started now plays the preferred quality, its own session without 
   await quality.click();
   await expect(quality).toContainText(player.auto);
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+});
+
+/**
+ * Picks `label` from the bar's quality menu, a system menu (Playwright cannot click it), and answers
+ * with the labels the menu listed. Only that menu is answered; the app menu, rebuilt on a settings
+ * change meanwhile, passes.
+ */
+async function chooseQuality(label: string): Promise<string[]> {
+  await app.evaluate(
+    ({ Menu }, { label, auto }) => {
+      const original = Menu.buildFromTemplate;
+      Menu.buildFromTemplate = ((template: Electron.MenuItemConstructorOptions[]) => {
+        if (template[0]?.label !== auto) return original(template);
+        Menu.buildFromTemplate = original;
+        (globalThis as unknown as { tourMenu: string[] }).tourMenu = template.map((entry) => String(entry.label));
+        return {
+          popup: (options: Electron.PopupOptions = {}) => {
+            (template.find((entry) => entry.label === label)?.click as (() => void) | undefined)?.();
+            options.callback?.();
+          },
+        } as unknown as Electron.Menu;
+      }) as typeof Menu.buildFromTemplate;
+    },
+    { label, auto: player.auto },
+  );
+  await page.getByRole('region', { name: player.player }).hover();
+  await page.getByTitle(player.quality).click();
+  const listed = await app.evaluate(() => (globalThis as unknown as { tourMenu: string[] }).tourMenu);
+  // The bar's button keeps the focus after the click, and focus keeps the bar open.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  return listed;
+}
+
+/** The stream's picture, time and decoded media, as the video element reports them. */
+const media = () =>
+  video().evaluate((element: HTMLVideoElement) => ({
+    width: element.videoWidth,
+    height: element.videoHeight,
+    time: element.currentTime,
+    frames: element.getVideoPlaybackQuality().totalVideoFrames,
+    audioBytes:
+      (element as HTMLVideoElement & { webkitAudioDecodedByteCount?: number }).webkitAudioDecodedByteCount ?? -1,
+  }));
+
+/**
+ * The newest session of `who` that the player itself opened ("embed" while the blocker is on) since
+ * the usher request at `from`, as the https handler noted it.
+ */
+const ownSession = async (who: string, from = 0) =>
+  (await ushers())
+    .slice(from)
+    .filter((usher) => usher.login === who && usher.type === 'embed')
+    .at(-1);
+
+/**
+ * "Nur Audio" plays: the bar says so, the session's audio-only playlist (usher's audio_only variant)
+ * is read again and again, the time moves and sound is decoded – and no picture, not a single frame
+ * since it was attached.
+ */
+async function expectAudioOnly(who: string, from = 0): Promise<void> {
+  const quality = page.getByTitle(player.quality);
+  await page.getByRole('region', { name: player.player }).hover();
+  await expect(quality).toHaveText(player.audioOnly);
+  const session = await ownSession(who, from);
+  expect(session?.audio, `the audio-only variant of ${who}'s session`).toBeTruthy();
+  const reads = session!.audioReads;
+  await expect
+    .poll(async () => (await ownSession(who, from))?.audioReads ?? 0, {
+      timeout: 20_000,
+      message: 'reads of the audio-only playlist',
+    })
+    .toBeGreaterThan(reads + 1);
+  const start = await media();
+  await expect.poll(async () => (await media()).time, { timeout: 20_000 }).toBeGreaterThan(start.time + 2);
+  const now = await media();
+  expect(now.audioBytes, 'decoded sound').toBeGreaterThan(Math.max(start.audioBytes, 0));
+  expect({ width: now.width, height: now.height, frames: now.frames }).toEqual({ width: 0, height: 0, frames: 0 });
+}
+
+test('"Nur Audio" from the bar plays the audio-only playlist without a picture, also after the shield', async () => {
+  const who = ((await page.locator('.chat-channel').textContent()) ?? '').trim().replace(/^#/, '');
+  // As the macOS app's picker: "Automatisch", the video variants as the master lists them (by
+  // bandwidth), "Nur Audio" last.
+  const listed = await chooseQuality(player.audioOnly);
+  expect(listed[0]).toBe(player.auto);
+  expect(listed.at(-1)).toBe(player.audioOnly);
+  const levels = listed.slice(1, -1);
+  expect(levels.length, `the video levels of ${who}'s stream`).toBeGreaterThan(0);
+  for (const level of levels) expect(level).toMatch(/^\d{3,4}p/);
+  const heights = levels.map((level) => Number(/^(\d{3,4})p/.exec(level)?.[1]));
+  expect(heights, 'the video levels, tallest first').toEqual([...heights].sort((a, b) => b - a));
+  await expectAudioOnly(who);
+  // The stage stays dark under the bar and the controls, as AVKit shows sound alone on macOS.
+  await page.getByRole('region', { name: player.player }).hover();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(screenshots, 'player-audio-only.png') });
+  // The shield's switch plays the stream again from its session, off and on: sound alone still.
+  const source = () => video().evaluate((element: HTMLVideoElement) => element.currentSrc);
+  await page.getByRole('region', { name: player.player }).hover();
+  await page.getByRole('button', { name: player.blocker.name, exact: true }).click();
+  const popover = page.getByRole('dialog', { name: player.blocker.name });
+  const shield = popover.getByRole('switch', { name: player.blocker.name });
+  for (const detail of [player.blocker.offDetail, player.blocker.onDetail]) {
+    const before = await source();
+    await shield.click();
+    await expect(popover).toContainText(detail);
+    await expect.poll(source, { timeout: 30_000 }).not.toBe(before);
+  }
+  await page.keyboard.press('Escape');
+  await expect(popover).toBeHidden();
+  await expectAudioOnly(who);
+  // "Automatisch" from the bar: the picture again, from the master.
+  await chooseQuality(player.auto);
+  await expect(page.getByTitle(player.quality)).toContainText(player.auto);
+  await expect.poll(async () => (await media()).height, { timeout: 30_000 }).toBeGreaterThan(0);
+});
+
+test('with "Nur Audio" preferred, a stream starts with sound alone; a level brings the picture back', async () => {
+  await page.evaluate(() => window.lurk.settings.update({ player: { quality: 'audio' } }));
+  // The other of the two channels: a new session reads the settings (a running one keeps its own).
+  const playing = ((await page.locator('.chat-channel').textContent()) ?? '').trim().replace(/^#/, '');
+  const next = playing === second ? login : second;
+  const before = (await ushers()).length;
+  await playFromSearch(page, next);
+  await expectAudioOnly(next, before);
+  // A level from the bar brings the picture back in that very variant: the smallest, the last video
+  // level ("Nur Audio" again changes nothing and answers with the menu).
+  const smallest = (await chooseQuality(player.audioOnly)).slice(1, -1).at(-1) ?? '';
+  const height = Number(/^(\d{3,4})p/.exec(smallest)?.[1]);
+  expect(height, `the smallest level "${smallest}"`).toBeGreaterThan(0);
+  await chooseQuality(smallest);
+  await expect(page.getByTitle(player.quality)).toHaveText(smallest);
+  await expect.poll(async () => (await media()).height, { timeout: 30_000 }).toBe(height);
+  // Back to the defaults for the steps after this one: the setting, and "Automatisch" from the bar
+  // for the stream that plays (it keeps the quality it started with).
+  await page.evaluate(() => window.lurk.settings.update({ player: { quality: 'auto' } }));
+  await chooseQuality(player.auto);
+  await expect(page.getByTitle(player.quality)).toContainText(player.auto);
+  await expect.poll(async () => (await media()).height, { timeout: 30_000 }).toBeGreaterThan(0);
 });
 
 test('the bar shows quality and hides after a while', async () => {

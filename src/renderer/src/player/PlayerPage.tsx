@@ -36,7 +36,7 @@ import type { MenuEntry, Platform } from '@shared/ipc';
 import { twitchUrl } from '@shared/links';
 import { formatDuration, formatNumber, formatRelative, formatUptime } from '@shared/format';
 import { failureText, LoadError, readFailure, type LoadFailure } from '@shared/loadFailure';
-import { qualityMaxHeight } from '@shared/quality';
+import { audioOnlyLevel, qualityMaxHeight } from '@shared/quality';
 import type { HistoryRecord } from '@shared/library';
 import type { ChannelDetails, ChannelRef, GameRef, PlayTarget, VideoDetails } from '@shared/models';
 import { Avatar, EmptyState, FloatingPanel, Icon, Spinner } from '../components';
@@ -461,16 +461,16 @@ export function PlayerPage({
     detour && ref ? t('chat:detourNote', { primary: ref.displayName, channel: detour.channel.displayName }) : null;
 
   async function showQualityMenu(event: MouseEvent<HTMLButtonElement>) {
+    // As the macOS app's picker: "Automatisch", the stream's variants as its master lists them, "Nur
+    // Audio" last.
     const entries: MenuEntry[] = [
       { type: 'item', id: '-1', label: t('auto'), checked: chosenLevel === -1 },
-      ...[...levels]
-        .sort((a, b) => b.bitrate - a.bitrate)
-        .map((level): MenuEntry => ({
-          type: 'item',
-          id: String(level.index),
-          label: levelLabel(level, t),
-          checked: chosenLevel === level.index,
-        })),
+      ...levels.map((level): MenuEntry => ({
+        type: 'item',
+        id: String(level.index),
+        label: levelLabel(level, t),
+        checked: chosenLevel === level.index,
+      })),
     ];
     const chosen = await controls.withMenu(() => window.lurk.showMenu(entries, below(event.currentTarget)));
     if (chosen === null) return;
@@ -499,13 +499,15 @@ export function PlayerPage({
 
   const shown = levels.find((level) => level.index === (chosenLevel === -1 ? shownLevel : chosenLevel));
   const qualityLabel =
-    chosenLevel === -1
-      ? shown
-        ? t('autoWith', { level: levelLabel(shown, t) })
-        : t('auto')
-      : shown
-        ? levelLabel(shown, t)
-        : t('auto');
+    chosenLevel === audioOnlyLevel
+      ? t('audioOnly')
+      : chosenLevel === -1
+        ? shown
+          ? t('autoWith', { level: levelLabel(shown, t) })
+          : t('auto')
+        : shown
+          ? levelLabel(shown, t)
+          : t('auto');
   const shortcut = fullScreenShortcut[platform];
   const failureLine = failure ? failureText(failure) : null;
   /** Ads are being skipped: the pre-roll wait or a hidden mid-roll. */
@@ -746,10 +748,9 @@ export function PlayerPage({
 }
 
 function levelLabel(level: QualityLevel, t: (key: string) => string): string {
+  if (level.index === audioOnlyLevel) return t('audioOnly');
   // Twitch's own name ("1080p60", "720p60", "480p"), as the macOS app shows it.
-  const name = level.name ?? (level.height ? `${level.height}p` : 'audio_only');
-  if (name === 'audio_only' || !level.height) return t('audioOnly');
-  return `${name}${level.isSource ? ` (${t('source')})` : ''}`;
+  return `${level.name}${level.isSource ? ` (${t('source')})` : ''}`;
 }
 
 /** The point below a button, in window coordinates, for a native menu. */

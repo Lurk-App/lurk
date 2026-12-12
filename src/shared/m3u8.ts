@@ -123,6 +123,11 @@ export function parseMaster(text: string, base: string): StreamVariant[] {
   });
 }
 
+/** A master playlist (variants), not a media playlist (segments). */
+export function isMasterPlaylist(text: string): boolean {
+  return text.includes('#EXT-X-STREAM-INF:');
+}
+
 export function isAudioOnly(variant: StreamVariant): boolean {
   return variant.name === 'audio_only';
 }

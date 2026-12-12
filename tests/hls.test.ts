@@ -8,12 +8,24 @@ import {
   edgeHasAd,
   estimatedAdEnd,
   isAdFree,
+  isMasterPlaylist,
   parseMaster,
   parseMedia,
   pickVariant,
 } from '@shared/m3u8';
 import { waitForPreroll } from '@shared/preroll';
-import { candidateQuality, pickQuality, qualityMaxHeight, secondSourceHeight, warmVariant } from '@shared/quality';
+import {
+  audioOnlyLevel,
+  candidateQuality,
+  entryUrl,
+  levelIndexFor,
+  menuEntryFor,
+  pickQuality,
+  qualityMaxHeight,
+  qualityMenu,
+  secondSourceHeight,
+  warmVariant,
+} from '@shared/quality';
 
 describe('M3U8 parser', () => {
   it('reads variants in the right order', () => {
@@ -174,6 +186,91 @@ https://example.com/audio.m3u8`,
     const plain = variants.map((variant) => ({ ...variant, height: null }));
     expect(secondSourceHeight(null, plain)).toBeNull();
     expect(warmVariant('auto', plain, secondSourceHeight(null, plain))?.name).toBe('1080p60');
+  });
+});
+
+describe('the bar\'s quality menu and "Nur Audio"', () => {
+  // Twitch's order is not the menu's: the audio-only variant comes first here, as it may in a master.
+  const variants = parseMaster(
+    `#EXTM3U
+#EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID="audio_only",NAME="audio_only",AUTOSELECT=NO,DEFAULT=NO
+#EXT-X-STREAM-INF:BANDWIDTH=160000,CODECS="mp4a.40.2",VIDEO="audio_only"
+https://example.com/audio.m3u8
+#EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID="160p30",NAME="160p",AUTOSELECT=YES,DEFAULT=YES
+#EXT-X-STREAM-INF:BANDWIDTH=230000,RESOLUTION=284x160,CODECS="avc1.4D401F,mp4a.40.2",VIDEO="160p30",FRAME-RATE=30.000
+https://example.com/160p30.m3u8
+#EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID="chunked",NAME="1080p60 (source)",AUTOSELECT=YES,DEFAULT=YES
+#EXT-X-STREAM-INF:BANDWIDTH=8226154,RESOLUTION=1920x1080,CODECS="avc1.64002A,mp4a.40.2",VIDEO="chunked",FRAME-RATE=60.000
+https://example.com/source.m3u8
+#EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID="720p60",NAME="720p60",AUTOSELECT=YES,DEFAULT=YES
+#EXT-X-STREAM-INF:BANDWIDTH=3422999,RESOLUTION=1280x720,CODECS="avc1.4D401F,mp4a.40.2",VIDEO="720p60",FRAME-RATE=60.000
+https://example.com/720p60.m3u8`,
+    'https://example.com/master.m3u8',
+  );
+  const master = { url: 'https://example.com/master.m3u8', variants };
+
+  it('lists the video variants by bandwidth, then "Nur Audio" last (TwitchAPI.swift:801-804)', () => {
+    const menu = qualityMenu(variants);
+    expect(menu.map((entry) => entry.name)).toEqual(['1080p60', '720p60', '160p', 'audio_only']);
+    // The video entries are keyed by their place, "Nur Audio" by its own sentinel – never -1, which
+    // is "Automatisch", and never a place, so the chosen level stays a number either way.
+    expect(menu.map((entry) => entry.index)).toEqual([0, 1, 2, audioOnlyLevel]);
+    expect(audioOnlyLevel).toBe(-2);
+    expect(menu[0]).toEqual({ index: 0, name: '1080p60', height: 1080, bitrate: 8226154, isSource: true });
+    expect(menu.at(-1)).toEqual({
+      index: audioOnlyLevel,
+      name: 'audio_only',
+      height: null,
+      bitrate: 160000,
+      isSource: false,
+    });
+    // A master without an audio-only variant offers no "Nur Audio".
+    const video = variants.filter((variant) => variant.name !== 'audio_only');
+    expect(qualityMenu(video).map((entry) => entry.index)).toEqual([0, 1, 2]);
+    expect(qualityMenu([])).toEqual([]);
+  });
+
+  it('matches the levels of hls.js to the menu and back, by bandwidth, else by height', () => {
+    const menu = qualityMenu(variants);
+    // hls.js's levels of the same session: by bandwidth, in hls.js's own order.
+    const levels = [
+      { bitrate: 230000, height: 160 },
+      { bitrate: 3422999, height: 720 },
+      { bitrate: 8226154, height: 1080 },
+    ];
+    expect(menuEntryFor(menu, levels[1]!)?.name).toBe('720p60');
+    expect(levelIndexFor(levels, menu[0]!)).toBe(2);
+    expect(levelIndexFor(levels, menu[2]!)).toBe(0);
+    // The second session of the stream may differ in bandwidth: its height decides – the widest level.
+    const other = [
+      { bitrate: 3000000, height: 720 },
+      { bitrate: 3500000, height: 720 },
+      { bitrate: 8000000, height: 1080 },
+    ];
+    expect(menuEntryFor(menu, other[0]!)?.name).toBe('720p60');
+    expect(levelIndexFor(other, menu[1]!)).toBe(1);
+    // Neither: automatic, and no entry. "Nur Audio" is never a level: hls.js's single level of the
+    // audio-only playlist (bitrate and height 0) finds none.
+    expect(levelIndexFor(other, menu[2]!)).toBe(-1);
+    expect(levelIndexFor(levels, menu.at(-1)!)).toBe(-1);
+    expect(menuEntryFor(menu, { bitrate: 0, height: 0 })).toBeNull();
+    expect(menuEntryFor(menu, { bitrate: 160000, height: 0 })).toBeNull();
+  });
+
+  it('gives hls.js the audio-only playlist for "Nur Audio", else the master', () => {
+    expect(entryUrl(master, true)).toBe('https://example.com/audio.m3u8');
+    expect(entryUrl(master, false)).toBe(master.url);
+    // No audio-only variant: the master, as the macOS app plays it when the pick finds none.
+    const video = { ...master, variants: variants.filter((variant) => variant.name !== 'audio_only') };
+    expect(entryUrl(video, true)).toBe(master.url);
+  });
+
+  it('tells a master from a media playlist, so the audio-only playlist given as the source is filtered', () => {
+    // hls.js asks for the playlist it is given as a "manifest": the loader filters it unless it is a master.
+    expect(isMasterPlaylist('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=160000\nhttps://example.com/audio.m3u8')).toBe(true);
+    expect(isMasterPlaylist('#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:2.000,live\nhttps://example.com/1.ts')).toBe(
+      false,
+    );
   });
 });
 

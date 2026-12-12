@@ -18,7 +18,10 @@ All notable changes to Lurk are listed here. The format follows
 - Settings → Wiedergabe → Video, as in the macOS app: "Bevorzugte Qualität" (Automatisch, Quelle,
   1080p down to 160p, Nur Audio), which a stream starts in, and "Niedrige Latenz bei Live-Streams"
   (on), which can be turned off for the player's own live stream. Both apply from the next stream.
-  "Nur Audio" still plays the stream automatically for now.
+- "Nur Audio" in the player bar's quality menu, last, as in the macOS app, and as the preferred
+  quality from a stream's start: the stream's sound alone, from Twitch's audio-only playlist, on a
+  dark stage. The second source and the ad-break switch play the picture meanwhile, as in the macOS
+  app.
 - The preferred quality also applies to the channel the ad-break switch shows (720p for
   "Automatisch" and "Nur Audio") and to the channel's clips during skipped ads, as in the macOS app.
 - When the ad filter fails and the stream plays on unfiltered, a warning says so for 7 s, as in the

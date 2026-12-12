@@ -158,17 +158,29 @@ Built (stage 1, part 2):
   - The browser's own video controls at the bottom take the place of AVKit's; their fullscreen and
     download buttons are off.
   - Lurk's bar at the top right, 14 px in: a translucent dark capsule with quality (the system's
-    own menu: "Automatisch" and every variant; a stream starts in the preferred quality of the
-    settings, read at its start as on macOS – the variant itself, matched by bandwidth – and the bar
-    then names that level, "480p" alone; "Automatisch" adds the level that plays, "Automatisch ·
-    720p60", where macOS says only "Auto". A choice here holds for this stream only. During the
-    ad-break switch the bar keeps the stream's own quality, as on macOS; a choice made then is kept
-    and applies when the stream returns, and the other channel stays – unlike macOS, whose choice
-    restarts the switch: A's stream shows its ad for a moment, then the switch moves to the other
-    channel again. Lurk spares that back and forth), the chat switch (live), the ad blocker's
-    shield, "…" (Link kopieren, Auf twitch.tv öffnen; live also "Bei Werbepausen Kanal wechseln"
-    with a check mark, at once) and fullscreen. It shows on mouse movement and hides 2.5 s later
-    (0.8 s after the pointer leaves), never while one of its menus or the shield's popover is open.
+    own menu, as on macOS: "Automatisch", every variant of the stream as its master lists them, and
+    "Nur Audio" last; a stream starts in the preferred quality of the settings, read at its start as
+    on macOS – the variant itself, matched by bandwidth – and the bar then names that level, "480p"
+    alone; "Automatisch" adds the level that plays, "Automatisch · 720p60", where macOS says only
+    "Auto". A choice here holds for this stream only. During the ad-break switch the bar keeps the
+    stream's own quality, as on macOS; a choice made then is kept and applies when the stream
+    returns, and the other channel stays – unlike macOS, whose choice restarts the switch: A's
+    stream shows its ad for a moment, then the switch moves to the other channel again. Lurk spares
+    that back and forth), the chat switch (live), the ad blocker's shield, "…" (Link kopieren, Auf
+    twitch.tv öffnen; live also "Bei Werbepausen Kanal wechseln" with a check mark, at once) and
+    fullscreen. It shows on mouse movement and hides 2.5 s later (0.8 s after the pointer leaves),
+    never while one of its menus or the shield's popover is open.
+  - "Nur Audio" (part 9a; from the bar, or from the start as the preferred quality) plays the
+    stream's audio-only playlist – hls.js leaves it out of a master's levels, so Lurk hands it the
+    playlist itself – and the bar says "Nur Audio". The stage stays black under the bar and the
+    video's own controls, as on macOS, where AVKit shows no picture for sound alone. The shield's
+    switch, a new start after a failure and the end of a hidden break keep it. The second source and
+    the ad-break switch's channels play the picture meanwhile, as on macOS: the second source as it
+    plays for "Automatisch" (macOS plays its tallest variant there, for both), the switch's channels
+    in 720p. Chosen while the stream plays from its second source, it applies once the stream is
+    back on its first – unlike macOS, whose choice goes back to the first source at once and opens
+    the second anew, so the break the second source was avoiding shows for a moment until it is
+    hidden. A stream without an audio-only variant plays automatically, as on macOS.
   - Fullscreen is the cinema layout: no sidebar, no title-bar row, no info strip; the channel badge
     top left while the bar shows (also beside an offline channel; its ring for every live channel,
     as on macOS). During the ad-break switch it names the channel in the picture with that
@@ -189,7 +201,8 @@ Built (stage 1, part 2):
     it; a start from them is paused again like any other (where the focus goes then: part 9a's
     keyboard step).
   - The second source (part 7b): a second Twitch session of the channel, read in the height of the
-    chosen quality, also after a choice in the bar (for "Automatisch" the tallest, as on macOS);
+    chosen quality, also after a choice in the bar (for "Automatisch" and "Nur Audio" the tallest,
+    as on macOS);
     when it is ad-free while the first shows ads, the stream continues from it, with the toast
     "Werbepause umgangen – derselbe Stream läuft aus einer zweiten Quelle weiter" (bottom centre,
     74 px up).
@@ -306,14 +319,13 @@ Built (stage 1, part 2):
   `--text-tertiary`, so its track stands out from the group.
   - "Video": "Bevorzugte Qualität" as a `PickerRow` with the macOS app's choices and raw values
     (Automatisch, Quelle (beste Qualität), 1080p, 720p, 480p, 360p, 160p, Nur Audio; default
-    Automatisch) – a fixed height plays the best variant no taller, else the smallest. Until "Nur
-    Audio" plays from its own playlist, it starts the stream automatically, as macOS does when a
-    stream offers no audio-only variant. Then the switch "Niedrige Latenz bei Live-Streams" (on):
-    Twitch's `fast_bread` for the player's own live session; the second source, the ad-break
-    switch's channels and the tile previews always ask for low latency, and the player's buffering
-    stays as it is (as on macOS). Both apply from the next stream. Its note is only the first
-    sentence of the macOS caption („Weniger Verzögerung zum Streamer, puffert bei schwacher
-    Verbindung aber eher.“) – the sentence about Kick and YouTube follows with them.
+    Automatisch) – a fixed height plays the best variant no taller, else the smallest; "Nur Audio"
+    plays the stream's sound alone (see the player). Then the switch "Niedrige Latenz bei
+    Live-Streams" (on): Twitch's `fast_bread` for the player's own live session; the second source,
+    the ad-break switch's channels and the tile previews always ask for low latency, and the
+    player's buffering stays as it is (as on macOS). Both apply from the next stream. Its note is
+    only the first sentence of the macOS caption („Weniger Verzögerung zum Streamer, puffert bei
+    schwacher Verbindung aber eher.“) – the sentence about Kick and YouTube follows with them.
 - **List pages** (part 5a: Entdecken, Kategorien, a category, the search's "Alle Ergebnisse"):
   - Header controls: sort and language as a name with a button that opens a system menu (the
     macOS menu picker: "⇅ Sortierung [Viele Zuschauer ⌃⌄]"), then refresh. Filters are kept in
