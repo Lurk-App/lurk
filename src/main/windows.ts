@@ -53,6 +53,29 @@ function baseOptions(): BrowserWindowConstructorOptions {
   };
 }
 
+const shown = new WeakMap<BrowserWindow, Promise<void>>();
+
+/** A window is created hidden and shown with its first picture, so it never shows empty. */
+function showWhenReady(window: BrowserWindow): void {
+  shown.set(
+    window,
+    new Promise((resolve) =>
+      window.once('ready-to-show', () => {
+        window.show();
+        resolve();
+      }),
+    ),
+  );
+}
+
+/**
+ * Once the window has been shown. Asked of Lurk itself: on macOS, Electron's 'show' event waits until
+ * the window can be seen, and does not come while the display sleeps (measured).
+ */
+export async function whenVisible(window: BrowserWindow | null): Promise<void> {
+  if (window) await shown.get(window);
+}
+
 export function createMainWindow(): BrowserWindow {
   // Like the macOS app: 1360 × 860 at most, never larger than the screen's work area.
   const area = screen.getPrimaryDisplay().workAreaSize;
@@ -71,7 +94,7 @@ export function createMainWindow(): BrowserWindow {
       ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 18, y: 18 } }
       : { autoHideMenuBar: true }),
   });
-  window.once('ready-to-show', () => window.show());
+  showWhenReady(window);
   window.on('closed', () => {
     if (mainWindow === window) mainWindow = null;
   });
@@ -133,7 +156,7 @@ export function openSettingsWindow(tab?: SettingsTab): void {
     title: menuText('settingsWindowTitle'),
     ...(process.platform === 'darwin' ? {} : { autoHideMenuBar: true }),
   });
-  window.once('ready-to-show', () => window.show());
+  showWhenReady(window);
   window.on('closed', () => {
     if (settingsWindow === window) settingsWindow = null;
   });
@@ -164,7 +187,7 @@ export function openFollowsWindow(): void {
     title: menuText('followsWindowTitle'),
     ...(process.platform === 'darwin' ? {} : { autoHideMenuBar: true }),
   });
-  window.once('ready-to-show', () => window.show());
+  showWhenReady(window);
   // A crashed page must not leave the polling running unseen.
   window.webContents.on('render-process-gone', () => {
     if (!window.isDestroyed()) window.destroy();

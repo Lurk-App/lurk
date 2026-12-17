@@ -32,6 +32,10 @@ All notable changes to Lurk are listed here. The format follows
   channel's picture is named "Stream von …" for screen readers. Keyboard focus follows the picture:
   during a hidden ad break to the clip or the player, and back to the stream afterwards. Lurk adds
   no single-key shortcuts; the video's own keys stay as they are.
+- When a data file could not be used at the start, a notice at the bottom of the window says which data
+  is missing and what happens now, for 7 s, with "Im Finder zeigen" (Explorer on Windows, file manager
+  on Linux) for the file. After a broken settings.json it says to check "Datenschutz", as the settings
+  are back to their defaults. The macOS app says nothing.
 
 ### Changed
 

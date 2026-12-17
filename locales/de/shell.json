@@ -39,6 +39,19 @@
     "history": "Verlauf",
     "clip": "Clip"
   },
+  "dataFile": {
+    "setAside": "Lurk konnte {{data, list}} nicht lesen und beginnt ohne sie.",
+    "blocked": "Lurk kann {{data, list}} nicht lesen, beginnt ohne sie und speichert dort bis zum nächsten Start nichts.",
+    "settingsReset": "Die Einstellungen sind auf Standard zurückgesetzt – bitte prüfe „{{tab}}“.",
+    "kept_one": "Die alte Datei ist unter neuem Namen aufbewahrt.",
+    "kept_other": "Die alten Dateien sind unter neuen Namen aufbewahrt.",
+    "data": {
+      "library": "deine Abos, den Verlauf und die Sehzeit",
+      "settings": "die Einstellungen",
+      "userFilters": "deine eigenen Filter",
+      "blockerTotals": "die Statistik des Werbeblockers"
+    }
+  },
   "placeholder": {
     "title": "Noch nicht da",
     "twitch": "Diese Seite kommt in einer der nächsten Vorschauversionen. Bis dahin kannst du sie auf twitch.tv öffnen.",

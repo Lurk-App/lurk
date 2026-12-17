@@ -111,11 +111,24 @@ Built (stage 1, part 2):
   `FloatingPanel`, `Popover` (a floating panel at its button: below it, right edges aligned, 8
   apart, inside the window; a named `dialog`; Esc, a click outside or Tab past its edge close it),
   `Toast` (a short notice: a capsule on the floating surface with a symbol and the text, at most
-  two lines, maybe one action; it rises in, goes after 6 s – 7 for an error – and is read out
-  through a live region), `Spinner`, `Icon`. `.fade-toggle` fades a panel in and out (shown with `.is-visible`; hidden, it
+  two lines, maybe one action that stays on one line; it rises in, goes after 6 s – 7 for an error –
+  and is read out through a live region), `Spinner`, `Icon`. `.fade-toggle` fades a panel in and out (shown with `.is-visible`; hidden, it
   leaves the Tab order and takes no clicks): the suggestion panel, the player's control bar, the
   popover, the toast. `.message-area` centres a message in an area (the player's stage message, the import
   window's phases). `.switch` is the one switch (settings rows, the shield's popover).
+- **The window's notices** (part 9b, `shell/windowToasts.ts`): one `Toast` for the whole main window,
+  centred on it, 24 px above its bottom edge, over every page and the sidebar, under popovers, in the
+  window's light or dark colours, as on macOS. Every source has its own place and its own time; one
+  notice shows at a time, in the order hiding, downloads, multiview (as on macOS), data files, and a
+  lower one follows while its time still runs. So far only the data files have something to say (see
+  "Data files"). Nothing shows, and no time runs, before the window is on the screen. An error stays
+  7 s here too, as everywhere in Lurk (the macOS app's window notices stay 6 s).
+  - With the player on top, its own notices stay on its stage, 74 px above the stage's bottom, as on
+    macOS. The window's notice lies below them, over the info strip, so both can show at once and
+    neither covers the other. In fullscreen, where the stage ends at the window's edge, the window's
+    notice moves down to 16 px, so that two lines of it still end below the stage's notice and the
+    banners, whatever the system's font (the macOS app keeps 24 px, where the two can touch); for its
+    few seconds it lies over the middle of the video's own controls, as on macOS.
 - **Pages not built yet** show their header and an `EmptyState` ("Noch nicht da"). Channels,
   videos and clips offer "Auf twitch.tv öffnen" meanwhile.
 - **Settings window** (decided 2026-11-23: its own window on all three systems): 600 × 560, tabs
@@ -275,8 +288,7 @@ Built (stage 1, part 2):
     "Erneut versuchen" and the shield's switch, while hiding and the second source go on; the error
     toast „Werbeblocker konnte diesen Stream nicht filtern – er läuft ungefiltert.“ says so (bottom
     centre like the second source's, the warning symbol in `--warning`, 7 s, once per player and
-    channel, not in the blocker's log – as on macOS; it stays on the stage's own toast when the
-    window gets a toast host of its own); on another channel of the ad-break switch, back to the
+    channel, not in the blocker's log – as on macOS; on the stage, not among the window's notices); on another channel of the ad-break switch, back to the
     stream; otherwise the error screen. At most four new starts after failures in 60 s, then the
     error screen. A filtered playlist with nothing but ads (a fresh filter at a break) is asked
     again every 1.5 s for up to 12 s before hls.js gets it, as the macOS app's gateway waits. A live
@@ -448,7 +460,9 @@ Built (stage 1, part 2):
   used once.
   - Content nobody can make sense of (half a file, an empty one, no JSON): the file is set aside in
     the same folder, byte for byte, as `library-unlesbar-<Unix time>.json`, and Lurk begins without
-    it. So does the macOS app with its library; its other files it writes over.
+    it. So does the macOS app with its library; its other files it writes over. Where it can be neither
+    renamed nor copied (a full disk, a folder without write permission), it is left alone like one that
+    cannot be read.
   - Readable, with single entries Lurk does not know or cannot use (library.json, settings.json), or
     with characters that are no UTF-8 (any of the files, such as own filters saved in Windows-1252):
     the rest stays, and the first write first copies the original to
@@ -461,6 +475,15 @@ Built (stage 1, part 2):
     Lurk quits; for the own filters the tab says that nothing was saved. When Windows shuts down,
     restarts or logs off, Lurk saves what is pending before its windows go (tested as a unit; not
     checked on Windows by hand).
+  - When a file was set aside or cannot be read, the window says so at the start – the macOS app says
+    nothing, but a limitation is stated openly here: one notice for all files (an error: the warning
+    symbol, 7 s from the moment the window is visible) with which data it is, the file's name when it
+    is one, that Lurk begins without it, and whether it was kept under a new name or nothing is saved
+    to it until the next start. For the settings it adds that they are back to their defaults and to
+    check "Datenschutz": "Wiedergabeverlauf speichern" is on again then. "Im Finder zeigen" ("Im
+    Explorer zeigen", "Im Dateimanager zeigen") shows the file – with several the one that matters
+    most, those that cannot be read first – and closes the notice. In a window at its smallest, three
+    or four files at once can be more than the two lines hold; screen readers get the whole text.
 - **Dates** read in numbers, as the macOS app writes them: "vor 1 Tag", not "gestern".
 - **Settings "Datenschutz"** (part 5b, a raised hand as its tab symbol): the intro row "Kein Konto, keine Cookies", "Speichern"
   (Wiedergabeverlauf speichern, Position in Videos merken) and "Löschen" (both destructive, off while

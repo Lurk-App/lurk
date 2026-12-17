@@ -47,6 +47,7 @@ export const Channel = {
   beep: 'app:beep',
   setFullScreen: 'window:set-full-screen',
   fullScreenChanged: 'window:full-screen-changed',
+  windowVisible: 'window:visible',
   chatEmotes: 'chat:third-party-emotes',
   settingsShowTab: 'settings:show-tab',
   browseStreams: 'browse:streams',
@@ -155,6 +156,8 @@ export interface LurkApi {
   showMenu(entries: MenuEntry[], at: { x: number; y: number }): Promise<string | null>;
   setFullScreen(on: boolean): void;
   onFullScreenChange(listener: (on: boolean) => void): () => void;
+  /** Resolves once this window is on the screen: the page is ready before its window shows. */
+  whenVisible(): Promise<void>;
   chat: {
     /** Emotes of BTTV, 7TV and FFZ for a channel (global ones included): name → id and image. */
     thirdPartyEmotes(roomId: string): Promise<Record<string, { id: string; url: string }>>;

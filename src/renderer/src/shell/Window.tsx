@@ -18,17 +18,21 @@ import { ChevronLeft, Flame, Heart, History, LayoutGrid, PanelLeft, Settings, ty
 import type { Platform } from '@shared/ipc';
 import type { Suggestion } from '@shared/search';
 import { Icon } from '../components';
+import { Toast } from '../components/Toast';
 import { livePreviewer } from '../components/livePreview';
 import { OpenRouteContext } from '../components/navigation';
 import { useReducedMotion } from '../useAppearance';
 import { useSettings } from '../useSettings';
 import { liveStreams } from '@shared/subscriptions';
+import { showInFolderLabel } from '../showInFolderLabel';
 import { useLibrary, useLive } from '../useLibrary';
+import { dataNotices, dataNoticeText } from './dataNotices';
 import { LiveRow } from './LiveRow';
 import { PageFor } from './pages';
 import { initialNavigation, navigate, routeForLink, sections, type Route, type Section } from './router';
 import { SearchField, type SearchFieldHandle } from './SearchField';
 import { useSearch } from './useSearch';
+import { allowWindowToasts, showWindowToast, useWindowToast } from './windowToasts';
 import './shell.css';
 
 const navIcons: Record<(typeof sections)[number], LucideIcon> = {
@@ -66,6 +70,22 @@ export function Window({ platform }: { platform: Platform }) {
   const [fullScreen, setFullScreen] = useState(false);
   useEffect(() => window.lurk.onFullScreenChange(setFullScreen), []);
   const openRoute = useCallback((route: Route) => dispatch({ type: 'open', route }), []);
+
+  // The window's notices (windowToasts.ts). They wait until the window is on the screen.
+  const windowToast = useWindowToast();
+  useEffect(() => void window.lurk.whenVisible().then(allowWindowToasts), []);
+  // What happened to the data files at the start; asked once the live region is in the page.
+  useEffect(() => {
+    void dataNotices().then((notices) => {
+      const text = dataNoticeText(notices, t);
+      if (text === null) return;
+      showWindowToast('data', {
+        text,
+        error: true,
+        action: { label: showInFolderLabel(t), onClick: () => window.lurk.data.showInFolder({ kind: 'notice' }) },
+      });
+    });
+  }, [t]);
 
   // "Live aus deinen Abos" and the number on "Abos" (the macOS sidebar shows at most 20 rows).
   const library = useLibrary();
@@ -253,6 +273,7 @@ export function Window({ platform }: { platform: Platform }) {
             onSelect={(section) => dispatch({ type: 'select', section })}
           />
         </main>
+        <Toast toast={windowToast} className="window-toast" />
       </div>
     </OpenRouteContext.Provider>
   );

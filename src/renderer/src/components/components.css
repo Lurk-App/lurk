@@ -719,3 +719,9 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
+
+/* The action stays whole beside a long text. */
+.toast .link {
+  flex: none;
+  white-space: nowrap;
+}

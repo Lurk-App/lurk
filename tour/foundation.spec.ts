@@ -51,6 +51,7 @@ test('the page has no Node, only the bridge', async () => {
       'showMenu',
       'setFullScreen',
       'onFullScreenChange',
+      'whenVisible',
       'chat',
       'subscriptions',
       'blocker',

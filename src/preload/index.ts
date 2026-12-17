@@ -32,6 +32,7 @@ const api: LurkApi = {
   showMenu: (entries, at) => ipcRenderer.invoke(Channel.menuPopup, entries, at),
   setFullScreen: (on) => void ipcRenderer.invoke(Channel.setFullScreen, on),
   onFullScreenChange: (listener) => subscribe<boolean>(Channel.fullScreenChanged, listener),
+  whenVisible: () => ipcRenderer.invoke(Channel.windowVisible),
   chat: {
     thirdPartyEmotes: (roomId) => ipcRenderer.invoke(Channel.chatEmotes, roomId),
   },

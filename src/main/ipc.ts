@@ -42,7 +42,7 @@ import { blocker } from './blocker';
 import { dataNotices } from './dataNotices';
 import { showInFolder } from './showInFolder';
 import { followsClientId, followsImport } from './followsImport';
-import { closeFollowsWindow, isFollowsPage, openFollowsWindow, openSettingsWindow } from './windows';
+import { closeFollowsWindow, isFollowsPage, openFollowsWindow, openSettingsWindow, whenVisible } from './windows';
 
 /** Registers a handler that refuses every caller except the app's own top frames. */
 function handle<T>(channel: Channel, listener: (event: IpcMainInvokeEvent, ...args: unknown[]) => T): void {
@@ -295,6 +295,7 @@ export function registerIpc(): void {
   handle(Channel.setFullScreen, (event, on) => {
     BrowserWindow.fromWebContents(event.sender)?.setFullScreen(on === true);
   });
+  handle(Channel.windowVisible, (event) => whenVisible(BrowserWindow.fromWebContents(event.sender)));
 }
 
 function requireLogin(value: unknown): string {
