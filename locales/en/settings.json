@@ -5,7 +5,8 @@
     "playback": "Playback",
     "replay": "Replay & Ads",
     "blocker": "Ad Blocker",
-    "privacy": "Privacy"
+    "privacy": "Privacy",
+    "data": "Data"
   },
   "appearance": {
     "introTitle": "Customize Lurk",
@@ -49,6 +50,7 @@
     "lowLatency": "Low latency for live streams",
     "lowLatencyNote": "Less delay to the streamer, but buffers more readily on a weak connection.",
     "browseSection": "Browse & Categories",
+    "languageLabel": "Stream language",
     "hoverPreview": "Live preview when hovering over a tile",
     "hoverPreviewNote": "When the pointer rests on a live stream for a moment, the tile plays it muted in low quality. This uses some data. With “Reduce motion” turned on in the system, the still image stays.",
     "raidsSection": "Raids",
@@ -139,5 +141,13 @@
     "minutes": "{{minutes}} min",
     "hours": "{{hours}} h {{minutes}} min",
     "reset": "Reset Watch Time …"
+  },
+  "data": {
+    "blocked": "Lurk cannot read library.json and saves nothing to it until the next start. Until then, subscriptions can be neither imported nor removed.",
+    "subscriptionsSection": "Subscriptions ({{number}})",
+    "importNote": "The import takes Lurk JSON, text lists of channel names (one per line or separated by commas) and twitch.tv links.",
+    "folderSection": "Storage Location",
+    "folder": "Folder",
+    "removeAll": "Remove all subscriptions …"
   }
 }

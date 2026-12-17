@@ -1,15 +1,31 @@
 // Tour, part "data folder": what Lurk finds there at its start. A broken library.json is set aside and
 // the window says so; Lurk works on, and the next start finds what was saved, and opens its windows where
-// they were left. Needs no network.
+// they were left. A library.json nobody can read stays untouched, and nothing claims to be done to it.
+// Needs no network.
 // Screenshots in tour/out/<platform>/.
 
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import deBrowse from '../locales/de/browse.json' with { type: 'json' };
 import deCommon from '../locales/de/common.json' with { type: 'json' };
+import deMenu from '../locales/de/menu.json' with { type: 'json' };
+import deSettings from '../locales/de/settings.json' with { type: 'json' };
 import deShell from '../locales/de/shell.json' with { type: 'json' };
+import enBrowse from '../locales/en/browse.json' with { type: 'json' };
 import enCommon from '../locales/en/common.json' with { type: 'json' };
+import enMenu from '../locales/en/menu.json' with { type: 'json' };
+import enSettings from '../locales/en/settings.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
 import { restartLurk, startLurk } from './launch';
 
@@ -194,4 +210,78 @@ test('a maximised window opens maximised, and goes back to the size it had', asy
   await own.evaluate((win) => win.unmaximize());
   await expect.poll(() => own.evaluate((win) => win.isMaximized())).toBe(false);
   expectNear(await frameOf(page), before);
+});
+
+test('a library.json that cannot be read: no import, deletion or reset claims to be done', async () => {
+  await app.close();
+  // A folder in its place: no system reads it, and none needs other rights for the tour.
+  rmSync(inFolder('library.json'), { force: true });
+  mkdirSync(inFolder('library.json'));
+  ({ app, page } = await startLurk(dataDir));
+  const german = (await page.evaluate(() => document.documentElement.lang)) === 'de';
+  const [browse, menu, text] = german ? [deBrowse, deMenu, deSettings.data] : [enBrowse, enMenu, enSettings.data];
+  // Never a real dialog: the tour notes what Lurk asks and tells, and would agree to everything.
+  type Told = { message: string; buttons?: string[] };
+  await app.evaluate(({ dialog }) => {
+    const state = { told: [] as Told[], opened: 0 };
+    (globalThis as unknown as { tourDialogs: typeof state }).tourDialogs = state;
+    dialog.showMessageBox = (async (...args: unknown[]) => {
+      const { message, buttons } = args.at(-1) as Electron.MessageBoxOptions;
+      state.told.push({ message, buttons });
+      return { response: 0, checkboxChecked: false };
+    }) as typeof dialog.showMessageBox;
+    dialog.showOpenDialog = (async () => {
+      state.opened++;
+      return { canceled: true, filePaths: [] };
+    }) as typeof dialog.showOpenDialog;
+  });
+
+  // Subscribing works for the session (a system message would be no answer to a heart).
+  await page.evaluate(() =>
+    window.lurk.subscriptions.subscribe({
+      id: '99999999999999',
+      login: 'lurktour',
+      displayName: 'Lurktour',
+      profileImageURL: null,
+    }),
+  );
+  const [settings] = await Promise.all([
+    app.waitForEvent('window'),
+    page.evaluate(() => window.lurk.openSettings('data')),
+  ]);
+  const button = (name: string) => settings.getByRole('button', { name, exact: true });
+  await expect(settings.getByRole('status')).toHaveText(text.blocked);
+  await expect(
+    settings.getByRole('heading', {
+      level: 2,
+      name: text.subscriptionsSection.replace('{{number}}', '1'),
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(button(browse.subs.import)).toBeDisabled();
+  await expect(button(text.removeAll)).toBeDisabled();
+  // What this session subscribed to can still be saved to a file of its own.
+  await expect(button(browse.subs.exportJson)).toBeEnabled();
+  await settings.screenshot({ path: path.join(screenshots, 'settings-data-blocked.png') });
+  await settings.close();
+
+  // Everywhere else – the Abos page, Verlauf, the other tabs – the main process is the guard.
+  await page.evaluate(async () => {
+    const { library, subscriptions } = window.lurk;
+    await subscriptions.importFile();
+    await subscriptions.importFromTwitch();
+    await subscriptions.removeAll();
+    await library.clearHistory();
+    await library.clearProgress();
+    await library.resetWatchTime();
+  });
+  expect(await app.evaluate(() => (globalThis as unknown as { tourDialogs: unknown }).tourDialogs)).toEqual({
+    told: Array.from({ length: 6 }, () => ({ message: menu.libraryBlockedTitle, buttons: ['OK'] })),
+    opened: 0,
+  });
+  expect(app.windows()).toHaveLength(1);
+  expect(await page.evaluate(async () => (await window.lurk.library.get()).subscriptions.length)).toBe(1);
+  await app.close();
+  expect(statSync(inFolder('library.json')).isDirectory()).toBe(true);
+  expect(readdirSync(inFolder('library.json'))).toEqual([]);
 });

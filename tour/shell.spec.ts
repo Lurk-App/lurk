@@ -13,6 +13,7 @@ import deShell from '../locales/de/shell.json' with { type: 'json' };
 import enBrowse from '../locales/en/browse.json' with { type: 'json' };
 import enSettings from '../locales/en/settings.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
+import { settingsTabs } from '../src/shared/ipc';
 import { channelShown, front, shown } from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
@@ -150,6 +151,17 @@ test('the settings window changes the appearance in every window at once', async
   await expect(appearanceTab).toHaveAttribute('aria-selected', 'true');
   await expect(appearanceTab).toBeFocused();
   await expect.poll(() => settings.title()).toBe(settingsText.tabs.appearance);
+  // All tabs fit side by side, none cut, in this system's font.
+  const tabs = settings.getByRole('tab');
+  await expect(tabs).toHaveText(settingsTabs.map((tab) => settingsText.tabs[tab]));
+  expect(
+    await tabs.evaluateAll((all) =>
+      all.every((tab) => {
+        const { left, right } = tab.getBoundingClientRect();
+        return left >= 0 && right <= innerWidth && tab.scrollWidth <= tab.clientWidth;
+      }),
+    ),
+  ).toBe(true);
   await settle();
   await settings.screenshot({ path: path.join(screenshots, 'settings-dark.png') });
 

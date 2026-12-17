@@ -159,7 +159,9 @@ Built (stage 1, part 2):
   Rows (`settings/form.tsx`): `ToggleRow` (label left, switch right) and `PickerRow` (the macOS menu
   Picker: label left, on the right the list pages' picker button with the chosen value and ⌃⌄ that
   opens a system menu, the choice checked – the button is `MenuPickerButton`, shared with
-  `MenuButton`), each with its note below; the label belongs to its control.
+  `MenuButton`), each with its note below; the label belongs to its control; `ValueRow` (label left,
+  value right in `--text-secondary`). At this width the six tabs stand in one line each, in German and
+  English (measured on macOS, in German also with Verdana, a wider font).
   - **Anpassen:** appearance as a segmented radio group; seven round accent swatches (24 px, the
     selected with a ring and a check); "Eigene Farbe"; three tone previews (left light, right
     dark); "Auf Standard zurücksetzen …" with a system confirmation dialog. Every change applies
@@ -180,7 +182,19 @@ Built (stage 1, part 2):
     number), "Protokoll" (the newest 50 entries: a symbol, the detail and the rule in one line
     each, shortened in the middle, the time on the right; requests, removed segments, skipped
     breaks and breaks avoided through the second source).
-  - Other tabs (Daten) arrive with their parts.
+  - **Daten** (part 9b, `HardDrive`, the last tab), in the macOS app's order:
+    - "Abos (12)", the number of subscriptions in the section's title: "Abos importieren …", "Als JSON
+      exportieren …" and "Als Textliste exportieren …" (the words of the Abos page's "Import/Export";
+      the exports are off without a subscription), and what an import takes. The result comes as a
+      system message, as on the Abos page; the macOS app writes it as a line into the form. A message
+      whose window was closed meanwhile (a text list waits for Twitch) stands on its own.
+    - "Speicherort": the folder's path to copy, whole and over as many lines as it needs (the macOS app:
+      at most two, shortened in the middle), and "Im Finder zeigen", which shows library.json.
+    - "Alle Abos entfernen …" (destructive, off without a subscription), with a system confirmation that
+      names the number and the tip to export first. History, positions and watch time stay, as on macOS.
+      For a single one it asks "1 Abo entfernen?" (the macOS app: "Alle 1 Abos entfernen?").
+    - While library.json cannot be read, a `.warning-line` with `role="status"` stays at the top and says
+      so; importing and removing are off (see "Data files").
 - **Menus:** translated. macOS: Lurk (Über, Einstellungen ⌘,, Lurk anpassen ⌥⌘,), Bearbeiten
   (Suchen ⌘F), Darstellung (Seitenleiste ⌃⌘S, Zurück ⌘[, Vollbild), Fenster. Windows and Linux:
   Datei (Einstellungen Ctrl+,, Lurk anpassen Ctrl+Alt+,, Beenden), Bearbeiten, Darstellung
@@ -405,7 +419,7 @@ Built (stage 1, part 2):
   playlist the filter pruned – B while it shows, as on macOS.
 - **Watch time**: 5 s for every 5 s the picture actually plays (the channel on screen; never a clip,
   a hidden break, a pause, a stall or a preview), live and videos; kept in library.json.
-- **Settings "Wiedergabe"**: sections "Video", "Entdecken & Kategorien" (live preview), "Raids",
+- **Settings "Wiedergabe"**: sections "Video", "Entdecken & Kategorien" (language, live preview), "Raids",
   "Chat" and "Mitteilungen", as on macOS – whose "Anbieter" section before "Video" arrives with Kick
   and YouTube. Switches: label left, switch right, note below. An off switch has an edge in
   `--text-tertiary`, so its track stands out from the group.
@@ -418,10 +432,18 @@ Built (stage 1, part 2):
     player's buffering stays as it is (as on macOS). Both apply from the next stream. Its note is
     only the first sentence of the macOS caption („Weniger Verzögerung zum Streamer, puffert bei
     schwacher Verbindung aber eher.“) – the sentence about Kick and YouTube follows with them.
+  - "Entdecken & Kategorien": "Sprache der Streams" as a `PickerRow` (part 9b; "Alle Sprachen" and
+    twelve languages), the same choice as "Sprache" in the headers of Entdecken and a category: changed
+    in one place, the others follow at once, and the open list loads anew. It changes which streams Lurk
+    asks Twitch for on Entdecken (every content type, with a tag as well) and on a category's page. It
+    changes neither the categories' list, the search, the subscriptions nor the player, and not the
+    language of Lurk itself. (In the macOS app it also chooses clips, schedules, recommendations and
+    YouTube's topics; they take it when they arrive here.)
 - **List pages** (part 5a: Entdecken, Kategorien, a category, the search's "Alle Ergebnisse"):
   - Header controls: sort and language as a name with a button that opens a system menu (the
     macOS menu picker: "⇅ Sortierung [Viele Zuschauer ⌃⌄]"), then refresh. Filters are kept in
-    settings.json; the language is shared by Entdecken and every category.
+    settings.json; the language is shared by Entdecken, every category and the settings ("Sprache der
+    Streams").
   - Filter bar under the header: the content type as a segmented radio group on the left; on
     Entdecken the tag search on the right (a combobox like the sidebar search, 210 px, suggestions
     from Twitch after 250 ms); a chosen tag becomes a capsule in `--accent-selected` with ×.
@@ -474,7 +496,8 @@ Built (stage 1, part 2):
 - **Sidebar live section:** "Live aus deinen Abos" (caption semibold, tertiary) with at most 20
   rows: avatar 26, name, category, a red dot and the viewers; the row that plays in
   `--accent-selected`. "Abos" carries the number of live subscriptions as a red capsule.
-- **Warnings** in a page use `--warning` (orange; readable on canvas and surface).
+- **Warnings** in a page or a settings tab use `--warning` (orange; readable on canvas and surface), as
+  a line with a symbol: `.warning-line`.
 - **Notifications** (off by default): "… ist jetzt live", with title and category, when a
   subscribed channel goes live; Lurk asks every two minutes while it runs.
 - **Data files** (part 9b; library.json, settings.json, eigene-filter.txt and werbeblocker.json in the
@@ -493,6 +516,12 @@ Built (stage 1, part 2):
   - There, but not readable (no permission, or in use by another program for longer than 0.1 s): Lurk
     begins without it and writes nothing to it until the next start. A deliberate deviation: the macOS
     app takes the file for missing and writes over it.
+  - While library.json is blocked like this, what would be undone at the next start does not claim to
+    be done: instead of an import (from a file or from Twitch), "Alle Abos entfernen",
+    "Wiedergabeverlauf löschen", "Gemerkte Videopositionen löschen" and "Sehzeit zurücksetzen", a system
+    message says why not, and nothing changes. Single changes – subscribing, unsubscribing, removing one
+    entry of the history – still work without a word, but only until Lurk quits, as the notice at the
+    start has said. The exports still write what this session subscribed to into a file of its own.
   - A write that fails leaves the old file as it was, and is tried again with the next change and when
     Lurk quits; for the own filters the tab says that nothing was saved. When Windows shuts down,
     restarts or logs off, Lurk saves what is pending before its windows go (tested as a unit; not

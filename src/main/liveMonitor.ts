@@ -82,6 +82,12 @@ class LiveMonitor {
     this.update({ ...this.state, statuses });
   }
 
+  /** Nobody is subscribed any more: the status empties at once, without asking Twitch. */
+  forgetAll(): void {
+    this.wasLive = {};
+    this.update({ ...this.state, statuses: {} });
+  }
+
   private notify(statuses: ChannelStatus[]) {
     const enabled = settingsStore.get().player.liveNotifications && Notification.isSupported();
     if (enabled) {

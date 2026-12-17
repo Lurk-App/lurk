@@ -57,5 +57,11 @@
   "exportDone": "{{count}} subscriptions exported to {{file}}.",
   "exportFailed": "Export failed. The file could not be written.",
   "liveNotification": "{{name}} is live now",
-  "exportDoneOne": "1 subscription exported to {{file}}."
+  "exportDoneOne": "1 subscription exported to {{file}}.",
+  "removeAllTitle": "Remove all {{count}} subscriptions?",
+  "removeAllTitleOne": "Remove 1 subscription?",
+  "removeAllDetail": "Tip: export them first in case you need them again later.",
+  "removeAllConfirm": "Remove all",
+  "libraryBlockedTitle": "Lurk cannot read library.json",
+  "libraryBlockedDetail": "So that nothing is lost, Lurk does not change the file until the next start. Until then, importing, deleting and resetting are not possible."
 }

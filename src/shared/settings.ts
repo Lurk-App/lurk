@@ -51,7 +51,7 @@ export interface PlayerSettings {
 
 /** The filters of Entdecken, Kategorien and a category's page, kept like the macOS app's. */
 export interface BrowseSettings {
-  /** Shared by Entdecken and every category's page. */
+  /** Shared by Entdecken, every category's page and the settings ("Sprache der Streams"). */
   language: StreamLanguage;
   browseContent: ContentType;
   browseSort: StreamSort;

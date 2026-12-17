@@ -537,6 +537,20 @@
   margin-top: 0;
 }
 
+/* A warning that stays: above a list, on top of a settings tab (the macOS app's orange label). */
+.warning-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--type-body);
+  color: var(--warning);
+}
+
+.warning-line svg {
+  flex: none;
+}
+
 /* MARK: A button that opens a system menu: a header's (sort, language, transfer) and the settings' PickerRow */
 
 .menu-picker {

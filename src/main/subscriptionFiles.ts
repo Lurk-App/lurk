@@ -9,16 +9,14 @@ import { exportJSON, exportText, parseImport } from '@shared/subscriptions';
 import { menuFormat, menuText } from './i18n';
 import { libraryStore } from './libraryStore';
 import { liveMonitor } from './liveMonitor';
+import { tell } from './messages';
 import { channelsByLogin } from './twitch';
 
 /** An import file larger than this is not a list of channels. */
 const maxImportBytes = 5_000_000;
 
-async function tell(owner: BrowserWindow | null, message: string) {
-  const options = { type: 'info' as const, message: menuText('subscriptionsTitle'), detail: message, buttons: ['OK'] };
-  if (owner) await dialog.showMessageBox(owner, options);
-  else await dialog.showMessageBox(options);
-}
+const report = (owner: BrowserWindow | null, result: string) =>
+  tell(owner, { type: 'info', message: menuText('subscriptionsTitle'), detail: result });
 
 export async function importSubscriptions(owner: BrowserWindow | null): Promise<void> {
   const options = {
@@ -39,14 +37,14 @@ export async function importSubscriptions(owner: BrowserWindow | null): Promise<
     const resolved = await channelsByLogin(logins.filter((login) => !known.has(login)));
     const added = libraryStore.subscribe([...channels, ...resolved]);
     if (added) void liveMonitor.refresh();
-    await tell(
+    await report(
       owner,
       added === 0
         ? menuText('importNone')
         : menuFormat(added === 1 ? 'importDoneOne' : 'importDone', { count: String(added) }),
     );
   } catch {
-    await tell(owner, menuText('importFailed'));
+    await report(owner, menuText('importFailed'));
   }
 }
 
@@ -68,7 +66,7 @@ export async function exportSubscriptions(owner: BrowserWindow | null, format: '
   if (canceled || !filePath) return;
   try {
     await writeFile(filePath, format === 'json' ? exportJSON(list) : exportText(list), 'utf8');
-    await tell(
+    await report(
       owner,
       menuFormat(list.length === 1 ? 'exportDoneOne' : 'exportDone', {
         count: String(list.length),
@@ -76,6 +74,6 @@ export async function exportSubscriptions(owner: BrowserWindow | null, format: '
       }),
     );
   } catch {
-    await tell(owner, menuText('exportFailed'));
+    await report(owner, menuText('exportFailed'));
   }
 }

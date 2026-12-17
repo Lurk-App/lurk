@@ -41,7 +41,8 @@ independent, unofficial project, not affiliated with Twitch, Kick or YouTube.
 
 - **Data:** settings in `settings.json`; subscriptions, history, positions in videos and watch time in
   `library.json`; own filters in `eigene-filter.txt`, the ad blocker's totals in `werbeblocker.json`,
-  where the windows were left in `window.json` – readable files, all in Lurk's data folder. A file
+  where the windows were left in `window.json` – readable files, all in Lurk's data folder, which the
+  settings name and show ("Daten"). A file
   Lurk cannot use is never written over: it is kept beside the new one (`…-unlesbar-…`,
   `…-sicherung-…`) or left alone; only `window.json`, which holds nothing to lose, is simply written
   anew.

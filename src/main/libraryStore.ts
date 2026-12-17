@@ -81,6 +81,12 @@ class LibraryStore {
       this.change({ ...state, subscriptions: state.subscriptions.filter((entry) => entry.id !== id) });
   }
 
+  /** "Alle Abos entfernen": history, positions and watch time stay, as on macOS. */
+  removeAllSubscriptions(): void {
+    const state = this.get();
+    if (state.subscriptions.length) this.change({ ...state, subscriptions: [] });
+  }
+
   /** Renamed channels and new avatars from the live status. */
   updateChannels(statuses: ChannelStatus[]): void {
     const state = this.get();

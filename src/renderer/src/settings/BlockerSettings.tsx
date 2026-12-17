@@ -11,7 +11,7 @@ import type { FilterIssueReason } from '@shared/filterEngine';
 import { formatDecimal, formatNumber } from '@shared/format';
 import type { BlockerSettings as BlockerChoices } from '@shared/settings';
 import { Icon, Intro } from '../components';
-import { FormSection, ToggleRow } from './form';
+import { FormSection, ToggleRow, ValueRow } from './form';
 
 /** The log shows the newest entries, as on macOS. */
 const shownEntries = 50;
@@ -197,16 +197,6 @@ export function BlockerSettings({ blocker }: { blocker: BlockerChoices }) {
           state.entries.slice(0, shownEntries).map((entry) => <LogRow key={entry.id} entry={entry} />)
         )}
       </FormSection>
-    </div>
-  );
-}
-
-/** A label on the left, its value on the right (the reference's LabeledContent). */
-function ValueRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="form-row form-line">
-      <span>{label}</span>
-      <span className="form-value">{value}</span>
     </div>
   );
 }

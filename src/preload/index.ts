@@ -39,6 +39,7 @@ const api: LurkApi = {
   subscriptions: {
     subscribe: (channel) => void ipcRenderer.invoke(Channel.subscribe, channel),
     unsubscribe: (id) => void ipcRenderer.invoke(Channel.unsubscribe, id),
+    removeAll: () => ipcRenderer.invoke(Channel.unsubscribeAll),
     live: () => ipcRenderer.invoke(Channel.liveGet),
     onLive: (listener) => subscribe<LiveState>(Channel.liveChanged, listener),
     refresh: () => void ipcRenderer.invoke(Channel.liveRefresh),

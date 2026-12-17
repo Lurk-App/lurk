@@ -1,7 +1,8 @@
 // Tour, part "lists": Entdecken with its filters and the live preview, Kategorien and a category's
 // page, the search's "Alle Ergebnisse". Needs network (as the GitHub runners have). Screenshots in
 // tour/out/<platform>/. The sort and language pickers open system menus, which Playwright cannot
-// click; the tour changes those settings directly and checks what the page makes of them.
+// click; the tour changes those settings directly and checks what the page makes of them, and answers
+// the language's menu itself once, in the settings and on the page.
 
 import {
   _electron as electron,
@@ -16,10 +17,13 @@ import os from 'node:os';
 import path from 'node:path';
 import deBrowse from '../locales/de/browse.json' with { type: 'json' };
 import deCommon from '../locales/de/common.json' with { type: 'json' };
+import deSettings from '../locales/de/settings.json' with { type: 'json' };
 import deShell from '../locales/de/shell.json' with { type: 'json' };
 import enBrowse from '../locales/en/browse.json' with { type: 'json' };
 import enCommon from '../locales/en/common.json' with { type: 'json' };
+import enSettings from '../locales/en/settings.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
+import { streamLanguages } from '../src/shared/browse';
 import { shown } from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
@@ -29,6 +33,7 @@ let dataDir: string;
 let browse: typeof enBrowse;
 let common: typeof enCommon;
 let shell: typeof enShell;
+let settingsText: typeof enSettings;
 
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
 
@@ -41,6 +46,7 @@ test.beforeAll(async () => {
   browse = language === 'de' ? deBrowse : enBrowse;
   common = language === 'de' ? deCommon : enCommon;
   shell = language === 'de' ? deShell : enShell;
+  settingsText = language === 'de' ? deSettings : enSettings;
   await page.evaluate(() => window.lurk.settings.update({ player: { muted: true } }));
   mkdirSync(screenshots, { recursive: true });
 });
@@ -119,6 +125,51 @@ test('the content type, sort and language change the context line and the list',
   await expect(subtitle()).toHaveText(
     [browse.contentStreams.all, browse.sort.VIEWER_COUNT, browse.language.all].join(' · '),
   );
+});
+
+test('"Sprache der Streams" in the settings and the language on the page are one choice', async () => {
+  const [settings] = await Promise.all([
+    app.waitForEvent('window'),
+    page.evaluate(() => window.lurk.openSettings('playback')),
+  ]);
+  const { all, DE: german } = browse.language;
+  const inSettings = (name: string) =>
+    settings.getByRole('button', { name: `${settingsText.playback.languageLabel}: ${name}`, exact: true });
+  const onPage = (name: string) =>
+    front().getByRole('button', { name: `${browse.language.label}: ${name}`, exact: true });
+  // Only the picker's menu is answered; the app menu, rebuilt on a settings change meanwhile, passes.
+  const answerMenu = (label: string) =>
+    app.evaluate(({ Menu }, chosen) => {
+      const original = Menu.buildFromTemplate;
+      Menu.buildFromTemplate = ((template: Electron.MenuItemConstructorOptions[]) => {
+        if (!template.some((entry) => entry.label === chosen)) return original(template);
+        Menu.buildFromTemplate = original;
+        (globalThis as unknown as { tourMenu: unknown }).tourMenu = template.map((entry) => entry.label);
+        return {
+          popup: (options: Electron.PopupOptions = {}) => {
+            (template.find((entry) => entry.label === chosen)?.click as (() => void) | undefined)?.();
+            options.callback?.();
+          },
+        } as unknown as Electron.Menu;
+      }) as typeof Menu.buildFromTemplate;
+    }, label);
+
+  await expect(inSettings(all)).toHaveText(all);
+  await answerMenu(german);
+  await inSettings(all).click();
+  // The open page behind the settings window takes it, and the other way round.
+  await expect(onPage(german)).toBeVisible();
+  await expect(subtitle()).toContainText(german);
+  await expect(inSettings(german)).toHaveText(german);
+  const choices = streamLanguages.map((language) => browse.language[language || 'all']);
+  const listed = () => app.evaluate(() => (globalThis as unknown as { tourMenu: unknown }).tourMenu);
+  expect(await listed()).toEqual(choices);
+  await answerMenu(all);
+  await onPage(german).click();
+  await expect(inSettings(all)).toHaveText(all);
+  await expect(subtitle()).toContainText(all);
+  expect(await listed()).toEqual(choices);
+  await settings.close();
 });
 
 test('a tag from the suggestions filters and shows as a capsule', async () => {

@@ -27,6 +27,8 @@ export interface DataNotice {
 export interface DataState {
   /** library.json is blocked (see DataNotice): subscriptions, history and positions are not saved. */
   libraryBlocked: boolean;
+  /** Where Lurk keeps its files, to show. */
+  folder: string;
 }
 
 /** What "Im Finder zeigen" shows. A page names it; the path is the main process's business. */

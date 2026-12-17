@@ -1,16 +1,20 @@
 // Tour, part "subscriptions": the empty Abos page, subscribing on a channel page and with the heart
 // in the search, the sidebar's live section and badge, export and import (the system's file dialogs
-// answered by the tour), unsubscribing and the notification switch. Needs network. Screenshots in
-// tour/out/<platform>/.
+// answered by the tour), unsubscribing, the notification switch and the settings tab "Daten". Needs
+// network. Screenshots in tour/out/<platform>/.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import deBrowse from '../locales/de/browse.json' with { type: 'json' };
+import deCommon from '../locales/de/common.json' with { type: 'json' };
+import deMenu from '../locales/de/menu.json' with { type: 'json' };
 import deSettings from '../locales/de/settings.json' with { type: 'json' };
 import deShell from '../locales/de/shell.json' with { type: 'json' };
 import enBrowse from '../locales/en/browse.json' with { type: 'json' };
+import enCommon from '../locales/en/common.json' with { type: 'json' };
+import enMenu from '../locales/en/menu.json' with { type: 'json' };
 import enSettings from '../locales/en/settings.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
 import type { LiveState } from '../src/shared/subscriptions';
@@ -21,6 +25,8 @@ let app: ElectronApplication;
 let page: Page;
 let dataDir: string;
 let browse: typeof enBrowse;
+let common: typeof enCommon;
+let menu: typeof enMenu;
 let shell: typeof enShell;
 let settingsText: typeof enSettings;
 let live: { login: string; displayName: string };
@@ -34,6 +40,8 @@ test.beforeAll(async () => {
   await expect(page.getByRole('navigation')).toBeVisible();
   const language = await page.evaluate(() => document.documentElement.lang);
   browse = language === 'de' ? deBrowse : enBrowse;
+  common = language === 'de' ? deCommon : enCommon;
+  menu = language === 'de' ? deMenu : enMenu;
   shell = language === 'de' ? deShell : enShell;
   settingsText = language === 'de' ? deSettings : enSettings;
   await page.evaluate(() => window.lurk.settings.update({ player: { muted: true } }));
@@ -246,5 +254,107 @@ test('the notification switch sits in "Wiedergabe"', async () => {
   await expect
     .poll(() => page.evaluate(async () => (await window.lurk.settings.get()).player.liveNotifications))
     .toBe(true);
+  await settings.close();
+});
+
+test('the tab "Daten" imports and exports, shows the folder and removes every subscription', async () => {
+  await nav()
+    .getByRole('button', { name: new RegExp(shell.nav.subscriptions) })
+    .click();
+  const [settings] = await Promise.all([
+    app.waitForEvent('window'),
+    page.evaluate(() => window.lurk.openSettings('data')),
+  ]);
+  const text = settingsText.data;
+  // Exact: "Daten" is the beginning of "Datenschutz".
+  await expect(settings.getByRole('tab', { name: settingsText.tabs.data, exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  const heading = (count: number) =>
+    settings.getByRole('heading', {
+      level: 2,
+      name: text.subscriptionsSection.replace('{{number}}', String(count)),
+      exact: true,
+    });
+  const button = (name: string) => settings.getByRole('button', { name, exact: true });
+  const files = ['json', 'txt'].map((type) => path.join(dataDir, `daten.${type}`)) as [string, string];
+  // What Lurk asks and tells, with the tour's answer (1: "Abbrechen"), and what it would show: never a
+  // real dialog or Finder window. The import reads the file of the step before.
+  await app.evaluate(
+    ({ dialog, shell }, [json, txt, earlier]) => {
+      const state = { messages: [] as Electron.MessageBoxOptions[], shown: [] as string[], answer: 1 };
+      (globalThis as unknown as { tourData: typeof state }).tourData = state;
+      dialog.showOpenDialog = (async () => ({
+        canceled: false,
+        filePaths: [earlier],
+      })) as typeof dialog.showOpenDialog;
+      dialog.showSaveDialog = (async (...args: unknown[]) => {
+        const { defaultPath } = args.at(-1) as Electron.SaveDialogOptions;
+        return { canceled: false, filePath: defaultPath?.endsWith('.json') ? json : txt };
+      }) as typeof dialog.showSaveDialog;
+      dialog.showMessageBox = (async (...args: unknown[]) => {
+        state.messages.push(args.at(-1) as Electron.MessageBoxOptions);
+        return { response: state.answer, checkboxChecked: false };
+      }) as typeof dialog.showMessageBox;
+      shell.showItemInFolder = (file) => void state.shown.push(file);
+    },
+    [...files, path.join(dataDir, 'export.json')] as const,
+  );
+  type Tour = { messages: Electron.MessageBoxOptions[]; shown: string[]; answer: number };
+  const tour = () => app.evaluate(() => (globalThis as unknown as { tourData: Tour }).tourData);
+  const messages = async () => (await tour()).messages.map(({ detail }) => detail);
+
+  // The offline channel of the step before is left; the file brings the live one back.
+  await expect(heading(1)).toBeVisible();
+  await button(browse.subs.import).click();
+  await expect(heading(2)).toBeVisible();
+  await expect.poll(messages).toEqual([menu.importDoneOne]);
+  for (const [name, file] of [
+    [browse.subs.exportJson, files[0]],
+    [browse.subs.exportText, files[1]],
+  ] as const) {
+    await button(name).click();
+    const told = menu.exportDone.replace('{{count}}', '2').replace('{{file}}', path.basename(file));
+    await expect.poll(async () => (await messages()).at(-1)).toBe(told);
+    expect(existsSync(file)).toBe(true);
+  }
+  expect(readFileSync(files[1], 'utf8')).toContain(live.login);
+
+  // The folder, whole and to copy; the button shows the file itself.
+  const folder = settings.locator('.form-line', { hasText: text.folder }).locator('.form-value');
+  await expect(folder).toHaveText(dataDir);
+  await expect(folder).toHaveCSS('user-select', 'text');
+  await settings.waitForTimeout(300);
+  await settings.screenshot({ path: path.join(screenshots, 'settings-data.png') });
+  const system = process.platform as 'darwin' | 'win32' | 'linux';
+  await button(common.showInFolder[system]).click();
+  await expect.poll(async () => (await tour()).shown).toEqual([path.join(dataDir, 'library.json')]);
+
+  // "Abbrechen", the default, keeps them all; then "Alle entfernen".
+  await button(text.removeAll).click();
+  await expect.poll(async () => (await tour()).messages.length).toBe(4);
+  expect((await tour()).messages.at(-1)).toMatchObject({
+    type: 'warning',
+    message: menu.removeAllTitle.replace('{{count}}', '2'),
+    detail: menu.removeAllDetail,
+    buttons: [menu.removeAllConfirm, menu.cancel],
+    defaultId: 1,
+    cancelId: 1,
+  });
+  await expect(heading(2)).toBeVisible();
+  await app.evaluate(() => void ((globalThis as unknown as { tourData: Tour }).tourData.answer = 0));
+  await button(text.removeAll).click();
+  await expect(heading(0)).toBeVisible();
+  for (const name of [browse.subs.exportJson, browse.subs.exportText, text.removeAll])
+    await expect(button(name)).toBeDisabled();
+  await expect(button(browse.subs.import)).toBeEnabled();
+  // The main window knows at once, the file a moment later.
+  await expect(front().getByRole('heading', { level: 2, name: browse.subs.emptyTitle })).toBeVisible();
+  await expect(page.locator('.nav-badge, .live-row')).toHaveCount(0);
+  const stored = () =>
+    (JSON.parse(readFileSync(path.join(dataDir, 'library.json'), 'utf8')) as { subscriptions: unknown[] })
+      .subscriptions;
+  await expect.poll(stored, { timeout: 10_000 }).toEqual([]);
   await settings.close();
 });

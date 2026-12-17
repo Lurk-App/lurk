@@ -73,6 +73,7 @@ export const Channel = {
   adSwitchCandidates: 'subscriptions:ad-switch-candidates',
   subscribe: 'subscriptions:subscribe',
   unsubscribe: 'subscriptions:unsubscribe',
+  unsubscribeAll: 'subscriptions:unsubscribe-all',
   liveGet: 'subscriptions:live',
   liveChanged: 'subscriptions:live-changed',
   liveRefresh: 'subscriptions:refresh',
@@ -126,8 +127,8 @@ export const appCommands: readonly AppCommand[] = [
   'tab',
 ];
 
-export type SettingsTab = 'appearance' | 'playback' | 'replay' | 'blocker' | 'privacy';
-export const settingsTabs: readonly SettingsTab[] = ['appearance', 'playback', 'replay', 'blocker', 'privacy'];
+export type SettingsTab = 'appearance' | 'playback' | 'replay' | 'blocker' | 'privacy' | 'data';
+export const settingsTabs: readonly SettingsTab[] = ['appearance', 'playback', 'replay', 'blocker', 'privacy', 'data'];
 
 /** An entry of a native menu the page asks the main process to show. */
 export type MenuEntry =
@@ -213,6 +214,8 @@ export interface LurkApi {
   subscriptions: {
     subscribe(channel: ChannelRef): void;
     unsubscribe(id: string): void;
+    /** Asks in a system dialog first; true when all were removed. */
+    removeAll(): Promise<boolean>;
     live(): Promise<LiveState>;
     onLive(listener: (state: LiveState) => void): () => void;
     /** Asks Twitch now (⌘R on the Abos page). */

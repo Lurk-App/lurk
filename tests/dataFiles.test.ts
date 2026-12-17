@@ -186,6 +186,23 @@ describe('a start with files that are in order', () => {
   });
 });
 
+describe('"Alle Abos entfernen"', () => {
+  it('empties the subscriptions alone, says so once, and is saved', async () => {
+    put('library.json', fileText(library));
+    const { libraryStore } = await start();
+    const { history, progress, watchTime } = libraryStore.get();
+    const heard = vi.fn<(state: LibraryState) => void>();
+    libraryStore.onChange(heard);
+    libraryStore.removeAllSubscriptions();
+    expect(heard.mock.calls).toEqual([[{ subscriptions: [], history, progress, watchTime }]]);
+    await libraryStore.flush();
+    expect(stored()).toEqual({ ...library, subscriptions: [] });
+    // Nothing is left to remove.
+    libraryStore.removeAllSubscriptions();
+    expect(heard).toHaveBeenCalledOnce();
+  });
+});
+
 describe('a file nobody can make sense of', () => {
   const whole = fileText(library);
   const broken: [string, DataFileId, string | Buffer][] = [

@@ -231,18 +231,6 @@
   background: var(--quiet-fill);
 }
 
-/* MARK: Abos */
-
-/* A warning above a list (the macOS app's orange label). */
-.warning-line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  font-size: var(--type-body);
-  color: var(--warning);
-}
-
 /* A section title with more room above (the macOS app's padding 10 over its own 6): the Abos page's
    "Offline", the history's days. */
 .section-head {

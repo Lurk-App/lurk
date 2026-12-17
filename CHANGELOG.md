@@ -40,6 +40,10 @@ All notable changes to Lurk are listed here. The format follows
   maximised, on the display it filled –, as long as that place can be reached on the displays there
   are; the settings window comes back to its place. On Linux under Wayland only the size comes back;
   under X11 the place has not been checked yet.
+- Settings → Daten, as in the macOS app: import and export of the subscriptions with their number, the
+  folder Lurk keeps its files in, with "Im Finder zeigen", and "Alle Abos entfernen …", which asks first.
+- Settings → Wiedergabe → "Sprache der Streams", as in the macOS app: the language of the streams on
+  Entdecken and in the categories, the same choice as on those pages.
 - The window is called like its page, as in the macOS app: the section, the search's term, the
   category or the channel, not only "Lurk".
 
@@ -93,7 +97,11 @@ All notable changes to Lurk are listed here. The format follows
   werbeblocker.json is set aside under a new name in the data folder, as the macOS app does with its
   library; before library.json or settings.json with single unknown or broken entries, or a file that is
   not in UTF-8, is written for the first time, Lurk keeps a copy; and a file that is there but cannot be
-  read is left alone until the next start (the macOS app writes over it).
+  read is left alone until the next start (the macOS app writes over it). While that is library.json,
+  Lurk says so instead of importing subscriptions or deleting history, positions or watch time, which
+  would be back at the next start.
+- The result of an import of subscriptions could get lost when its window was closed before Twitch had
+  answered.
 - The last changes and up to 30 seconds of watch time were lost when Windows shut down, restarted or
   logged off with Lurk open; Lurk now saves them first (not checked on Windows by hand). A change that
   could not be saved is tried again when Lurk quits.

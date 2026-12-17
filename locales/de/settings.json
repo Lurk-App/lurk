@@ -5,7 +5,8 @@
     "playback": "Wiedergabe",
     "replay": "Replay & Werbung",
     "blocker": "Werbeblocker",
-    "privacy": "Datenschutz"
+    "privacy": "Datenschutz",
+    "data": "Daten"
   },
   "appearance": {
     "introTitle": "Lurk anpassen",
@@ -49,6 +50,7 @@
     "lowLatency": "Niedrige Latenz bei Live-Streams",
     "lowLatencyNote": "Weniger Verzögerung zum Streamer, puffert bei schwacher Verbindung aber eher.",
     "browseSection": "Entdecken & Kategorien",
+    "languageLabel": "Sprache der Streams",
     "hoverPreview": "Live-Vorschau beim Überfahren einer Kachel",
     "hoverPreviewNote": "Verweilt der Mauszeiger kurz auf einem Live-Stream, spielt die Kachel ihn ohne Ton in niedriger Qualität ab. Das kostet etwas Datenvolumen. Ist im System „Bewegung reduzieren“ eingeschaltet, bleibt das Standbild.",
     "raidsSection": "Raids",
@@ -139,5 +141,13 @@
     "minutes": "{{minutes}} min",
     "hours": "{{hours}} h {{minutes}} min",
     "reset": "Sehzeit zurücksetzen …"
+  },
+  "data": {
+    "blocked": "Lurk kann library.json nicht lesen und speichert dort bis zum nächsten Start nichts. So lange lassen sich Abos weder importieren noch entfernen.",
+    "subscriptionsSection": "Abos ({{number}})",
+    "importNote": "Der Import nimmt Lurk-JSON, Textlisten mit Kanalnamen (eine pro Zeile oder durch Komma getrennt) und twitch.tv-Links.",
+    "folderSection": "Speicherort",
+    "folder": "Ordner",
+    "removeAll": "Alle Abos entfernen …"
   }
 }
