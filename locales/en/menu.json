@@ -63,5 +63,6 @@
   "removeAllDetail": "Tip: export them first in case you need them again later.",
   "removeAllConfirm": "Remove all",
   "libraryBlockedTitle": "Lurk cannot read library.json",
-  "libraryBlockedDetail": "So that nothing is lost, Lurk does not change the file until the next start. Until then, importing, deleting and resetting are not possible."
+  "libraryBlockedDetail": "So that nothing is lost, Lurk does not change the file until the next start. Until then, importing, deleting and resetting are not possible.",
+  "aboutNotice": "Lurk is an independent, unofficial project, not affiliated with Twitch, Kick or YouTube."
 }

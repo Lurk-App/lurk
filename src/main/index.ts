@@ -4,6 +4,7 @@
 
 import { app, BrowserWindow, nativeTheme, session } from 'electron';
 import path from 'node:path';
+import { describeApp } from './about';
 import { registerIpc } from './ipc';
 import { installMenu } from './menu';
 import { handleAppScheme, registerAppScheme } from './protocol';
@@ -82,6 +83,7 @@ if (!app.requestSingleInstanceLock()) {
     blocker.install(session.defaultSession);
     handleAppScheme(session.defaultSession, path.join(import.meta.dirname, '../renderer'));
     registerIpc();
+    describeApp();
     installMenu();
     // The checkmark of "Chat anzeigen" follows the setting, whoever changed it.
     settingsStore.onChange(installMenu);

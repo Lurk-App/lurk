@@ -200,6 +200,12 @@ Built (stage 1, part 2):
   Datei (Einstellungen Ctrl+,, Lurk anpassen Ctrl+Alt+,, Beenden), Bearbeiten, Darstellung
   (Seitenleiste Ctrl+Shift+S, Zurück Alt+←, Aktualisieren, Vollbild), Hilfe. "Aktualisieren"
   (⌘R / Ctrl+R) reloads the list of the page in front, not the window; no developer tools.
+  - "Über Lurk" (part 9b; macOS: the Lurk menu; Windows and Linux: Hilfe) opens the system's own panel:
+    the name, the version and "Lurk ist ein unabhängiges, inoffizielles Projekt, nicht mit Twitch, Kick
+    oder YouTube verbunden.", in the interface's language: the sentence of Lurk's releases, where the
+    macOS app says "Nicht mit Twitch verbunden." only. It stands in the copyright line, the one free text
+    Electron documents for the panels of all three systems (the panel itself has not been checked by
+    hand).
 
 - **Player** (stage 1, part 3): a black stage over the info strip; it stays dark in light mode
   (`.dark-scope`: every role takes its dark version; the stage's own values are the `--stage-*`

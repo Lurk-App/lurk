@@ -44,6 +44,8 @@ All notable changes to Lurk are listed here. The format follows
   folder Lurk keeps its files in, with "Im Finder zeigen", and "Alle Abos entfernen …", which asks first.
 - Settings → Wiedergabe → "Sprache der Streams", as in the macOS app: the language of the streams on
   Entdecken and in the categories, the same choice as on those pages.
+- "Über Lurk" says in the system's panel that Lurk is an independent, unofficial project, not affiliated
+  with Twitch, Kick or YouTube, with the name and the version.
 - The window is called like its page, as in the macOS app: the section, the search's term, the
   category or the channel, not only "Lurk".
 

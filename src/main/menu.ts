@@ -105,7 +105,8 @@ export function installMenu(): void {
   const helpMenu: MenuItemConstructorOptions = {
     label: t('help'),
     role: 'help',
-    submenu: [{ role: 'about', label: t('about') }],
+    // Electron names no system for showAboutPanel(), but does not say what its role does on Linux.
+    submenu: [{ label: t('about'), click: () => app.showAboutPanel() }],
   };
 
   Menu.setApplicationMenu(
