@@ -70,20 +70,41 @@ export function readFrames(text: string): WindowFrames {
 /** Wayland reports 0,0 wherever a window is, and lets no program place it: there only the size counts. */
 const placeUnknown = (frame: WindowFrame, platform: Platform) => platform === 'linux' && frame.x === 0 && frame.y === 0;
 
+/** Width and height of what two areas share; 0 or less where they do not meet. */
+function shared(a: Area, b: Area): Size {
+  return {
+    width: Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x),
+    height: Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y),
+  };
+}
+
+/** How much of the frame lies in a work area. */
+function overlap(frame: Area, area: Area): number {
+  const { width, height } = shared(frame, area);
+  return Math.max(0, width) * Math.max(0, height);
+}
+
 /** How much of the frame's top strip lies in a work area; 0 when the title bar cannot be reached there. */
 function shownStrip(frame: Area, area: Area): number {
-  const width = Math.min(frame.x + frame.width, area.x + area.width) - Math.max(frame.x, area.x);
-  const height = Math.min(frame.y + strip.height, area.y + area.height) - Math.max(frame.y, area.y);
+  const { width, height } = shared({ ...frame, height: strip.height }, area);
   return width >= strip.shownWidth && height >= strip.shownHeight ? width * height : 0;
 }
 
-/** The work area that shows most of the frame's title bar, or null when it can be reached on none. */
-function reachedArea(frame: Area, workAreas: readonly Area[]): Area | null {
-  let reached: Area | null = null;
-  for (const area of workAreas)
-    if (shownStrip(frame, area) > (reached ? shownStrip(frame, reached) : 0)) reached = area;
-  return reached;
+/** The work area with the largest share of the frame, or null when every share is 0. */
+function largest(frame: Area, workAreas: readonly Area[], share: (frame: Area, area: Area) => number): Area | null {
+  let best: Area | null = null;
+  for (const area of workAreas) if (share(frame, area) > (best ? share(frame, best) : 0)) best = area;
+  return best;
 }
+
+/** The work area that shows most of the frame's title bar, or null when it can be reached on none. */
+const reachedArea = (frame: Area, workAreas: readonly Area[]) => largest(frame, workAreas, shownStrip);
+
+/** The work area that holds most of the frame: there the system maximises the window. */
+const fullestArea = (frame: Area, workAreas: readonly Area[]) => largest(frame, workAreas, overlap);
+
+const sameArea = (a: Area | null, b: Area) => a !== null && a.x === b.x && a.y === b.y;
+const exceeds = (size: Size, area: Area) => size.width > area.width || size.height > area.height;
 
 /** A length that does not fit leaves the margin free. */
 const fitted = (length: number, room: number) => (length > room ? room - margin : length);
@@ -99,8 +120,9 @@ function centredIn(area: Area, { width, height }: Size, platform: Platform): { x
 
 /**
  * What is kept of a window that fills the display with the work area `display`: `normal`, the frame it
- * goes back to. Its place also decides on which display the window is maximised at the next start, so a
- * window that was taken to another one, maximised or just before, gets a place in the middle of that one.
+ * goes back to. Its place also decides on which display the window is maximised at the next start: on the
+ * one that holds most of it. So a window that was taken to another one, maximised or just before, gets a
+ * place in the middle of that one – as does one placeWindow() would not open in this very place.
  */
 export function maximizedFrame(
   normal: WindowFrame,
@@ -109,7 +131,8 @@ export function maximizedFrame(
   platform: Platform,
 ): WindowFrame {
   const reached = reachedArea(normal, workAreas);
-  const there = reached !== null && reached.x === display.x && reached.y === display.y;
+  const opensThere = reached !== null && (sameArea(reached, display) || !exceeds(normal, reached));
+  const there = opensThere && sameArea(fullestArea(normal, workAreas), display);
   if (there || placeUnknown(normal, platform)) return { ...normal, maximized: true };
   const size = { width: fitted(normal.width, display.width), height: fitted(normal.height, display.height) };
   return { ...centredIn(display, size, platform), ...size, maximized: true };
@@ -131,7 +154,7 @@ export function placeWindow(
   const area = reached ?? primary;
 
   const { initial, smallest } = shape;
-  const tooLarge = saved !== null && (saved.width > area.width || saved.height > area.height);
+  const tooLarge = saved !== null && exceeds(saved, area);
   const size = (along: keyof Size): number => {
     if (!smallest) return initial[along];
     const wanted = saved ? fitted(saved[along], area[along]) : Math.min(initial[along], area[along] - margin);

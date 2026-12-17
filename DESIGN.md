@@ -79,8 +79,9 @@ decorative (hidden from screen readers) unless they are the only label of a cont
   - Windows and Linux: a maximised window opens maximised on the display it filled, and goes back to the
     size and place it had before. Taken to another display while it was maximised, or maximised there
     within half a second, it goes back to the middle of that one after the next start, smaller where it
-    does not fit (tested as a unit; not checked by hand there). On macOS a zoomed window is a size like
-    any other. Fullscreen and minimised do not come back: Lurk then opens as the window was before
+    does not fit. A window across two displays counts as on the one that holds most of it, as Windows
+    maximises it there (tested as a unit; not checked by hand there). On macOS a zoomed window is a size
+    like any other. Fullscreen and minimised do not come back: Lurk then opens as the window was before
     (measured on macOS for fullscreen).
   - Linux under Wayland does not say where a window is, and lets no program place it: there only the
     size comes back. Under X11 the place comes back too, but that has not been checked: the window could

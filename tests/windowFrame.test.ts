@@ -194,6 +194,29 @@ describe('maximizedFrame', () => {
     );
   });
 
+  it('goes by the display that holds most of the frame, not by its title bar', () => {
+    // Its title bar is on the upper display, 480 of its 700 px height are on the lower one.
+    const upper = { x: 0, y: 0, width: 1920, height: 1040 };
+    const lower = { x: 0, y: 1080, width: 1920, height: 1040 };
+    const two = [upper, lower];
+    const across = frame(300, 860, 1000, 700);
+    expect(maximizedFrame(across, lower, two, 'win32')).toEqual({ ...across, maximized: true });
+    expect(placeWindow(main, { ...across, maximized: true }, two, upper, 'win32')).toMatchObject({ x: 300, y: 860 });
+    // Left on the upper one, where its title bar is: Windows would maximise it on the lower one.
+    const kept = maximizedFrame(across, upper, two, 'win32');
+    expect(kept).toEqual(frame(460, 150, 1000, 700, true));
+    expect(maximizedFrame(kept, upper, two, 'win32')).toEqual(kept);
+  });
+
+  it('does not keep a frame that would open on the display of its title bar, as it is too large for it', () => {
+    // 560 px of its height on the low display above, 900 on the one below.
+    const low = { x: 0, y: 0, width: 1280, height: 680 };
+    const below = { x: 0, y: 720, width: 1920, height: 1040 };
+    const tall = frame(100, 120, 1100, 1500);
+    expect(placeWindow(main, { ...tall, maximized: true }, [low, below], low, 'win32')).toMatchObject({ x: 90, y: 0 });
+    expect(maximizedFrame(tall, below, [low, below], 'win32')).toEqual(frame(410, 720, 1100, 1000, true));
+  });
+
   it('makes it fit a smaller display, as opening there would', () => {
     const kept = maximizedFrame(frame(10, 40, 1900, 1000), left, both, 'win32');
     expect(kept).toEqual(frame(-1420, -100, 1400, 835, true));
