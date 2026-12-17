@@ -1440,6 +1440,9 @@ export class PlayerEngine {
     this.chosenHeight = entry && !audio ? entry.height : null;
     this.chosenBitrate = entry && !audio ? entry.bitrate : null;
     this.audioReturn = false;
+    // A second source that failed may open again, as the macOS app's applyQuality opens it anew – once
+    // the stream plays, when another channel shows or a break is hidden now.
+    this.backupDropped = false;
     if (this.showing) {
       if (audio) this.returnToFirstSourceLater();
       return;
@@ -1450,9 +1453,6 @@ export class PlayerEngine {
       if (this.returnForAudio(Date.now())) return;
     }
     if (audio && audioBefore) return;
-    // The other source follows the chosen height, as the macOS app's applyQuality opens it anew – a
-    // second source that failed included.
-    this.backupDropped = false;
     if (this.source === 'primary' && audio !== audioBefore) {
       // From the picture to the audio-only playlist or back: the first source plays anew, from the
       // other playlist (as the macOS app's applyQuality plays the chosen variant); a video keeps its
@@ -1466,6 +1466,7 @@ export class PlayerEngine {
     // nextLevel switches at the next fragment without flushing what is buffered.
     hls.nextLevel = level;
     if (level === -1) hls.currentLevel = -1;
+    // The other source follows the chosen height, as the macOS app's applyQuality opens it anew.
     this.watchOther(true);
   }
 

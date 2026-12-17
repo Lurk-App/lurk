@@ -107,7 +107,8 @@ const ads = () => app.evaluate(() => (globalThis as unknown as { tourAds: TourAd
 /**
  * Marked from this far back, so every session's live edge has the ad at once: Twitch's sessions lag
  * by different amounts, and one still showing what came before the start would be ad-free – Lurk
- * would rightly go on from it (CI, 2026-11-24).
+ * would rightly go on from it (CI, 2026-11-24). Lurk's last read of the source that does not play may
+ * still be up to 3 s older than the plan, and ad-free: planAdOnBoth() rules that out.
  */
 const adLeadMs = 20_000;
 
@@ -156,15 +157,17 @@ async function setGql(answer: TourAds['gql']): Promise<void> {
   }, answer);
 }
 
-/** An ad at the live edge, for `seconds` from now. */
-async function planAd(sessions: TourAds['sessions'], seconds: number): Promise<void> {
-  await app.evaluate(
+/** An ad at the live edge, for `seconds` from now; returns when, in the main process's clock. */
+async function planAd(sessions: TourAds['sessions'], seconds: number): Promise<number> {
+  return app.evaluate(
     (_electron, { sessions: which, length, lead }) => {
       const state = (globalThis as unknown as { tourAds: TourAds }).tourAds;
       state.sessions = which;
       // afterPreviousBreak() keeps the breaks apart; this floor only guards against forgetting it.
-      state.start = Math.max(Date.now() - lead, state.end + 2_000);
-      state.end = Date.now() + length * 1000;
+      const now = Date.now();
+      state.start = Math.max(now - lead, state.end + 2_000);
+      state.end = now + length * 1000;
+      return now;
     },
     { sessions, length: seconds, lead: adLeadMs },
   );
@@ -628,11 +631,13 @@ const blockerTotals = async () => (await page.evaluate(() => window.lurk.blocker
 /** The blocker log's newest entry, to tell what comes after it. */
 const logMark = async () => (await page.evaluate(() => window.lurk.blocker.state())).entries[0]?.id ?? 0;
 
-/** Whether the stream went on from the second source since `mark` (the log's 'switch'). */
-const switchedSince = async (mark: number) =>
-  (await page.evaluate(() => window.lurk.blocker.state())).entries.some(
-    (entry) => entry.detail.kind === 'switch' && entry.id > mark,
-  );
+/** When the stream went on from the other source since `mark` (the log's 'switch' entries, newest first). */
+const switchTimes = async (mark: number) =>
+  (await page.evaluate(() => window.lurk.blocker.state())).entries
+    .filter((entry) => entry.detail.kind === 'switch' && entry.id > mark)
+    .map((entry) => entry.at);
+
+const switchedSince = async (mark: number) => (await switchTimes(mark)).length > 0;
 
 /**
  * Until the second source is read and has no ad of Twitch's, so the stream goes on from it at the
@@ -993,6 +998,46 @@ async function firstSourcePlays(): Promise<void> {
 }
 
 /**
+ * As planAd('all'), for a break to be hidden on the first source, which plays: the second source gets
+ * the ad first, and the first only once Lurk has read it on the second. Planned for both at once,
+ * Lurk's last read of the second source (one every 3 s) can be from just before the plan, without an
+ * ad; the first source's next answer then brings an ad that is already reached (it starts adLeadMs
+ * back), and Lurk – rightly, by what it knows – goes on from the second source and hides the break
+ * there. Most likely that failed the next step on Windows CI (2026-12-12): its log shows no times,
+ * but the same order forced on macOS fails at the same check. With Twitch's own breaks the ad comes
+ * to the live edge some 17 s before playback reaches it, and the second source is read several times
+ * in between.
+ *
+ * Returns the order in words, for the messages of the checks that no switch came.
+ */
+async function planAdOnBoth(seconds: number): Promise<string> {
+  const planned = await planAd('popout', seconds);
+  // Two reads: the first is noted when it is answered, before Lurk has it; the second is asked only
+  // once Lurk has taken the first in.
+  const reads = new Set<number>();
+  await expect
+    .poll(
+      async () => {
+        const readAt = (await ads()).readAt['popout'] ?? 0;
+        if (readAt > planned) reads.add(readAt);
+        return reads.size;
+      },
+      { timeout: 30_000, message: 'the second source to be read twice with the ad' },
+    )
+    .toBeGreaterThanOrEqual(2);
+  const both = await app.evaluate(() => {
+    (globalThis as unknown as { tourAds: TourAds }).tourAds.sessions = 'all';
+    return Date.now();
+  });
+  const after = (at: number) => `${((at - planned) / 1000).toFixed(1)} s`;
+  const order =
+    `the ad planned on the second source at ${new Date(planned).toISOString()}, ` +
+    `read there ${[...reads].map(after).join(' and ')} later, on the first source from ${after(both)} on`;
+  test.info().annotations.push({ type: 'the order of the break', description: order });
+  return order;
+}
+
+/**
  * Once the break is hidden (the first source playing): its playlists and segments get 404s ('gone').
  * hls.js reloads its playlist while the break is hidden, so it gives up – fatal – and the ladder keeps
  * the break hidden after the failure, reading the first source in the background. Returns once a
@@ -1026,8 +1071,11 @@ test('a failure while a break is hidden keeps it hidden; after the break the str
   await firstSourcePlays();
   const before = await videoSource();
   const mark = await logMark();
-  await planAd('all', 60);
+  const order = await planAdOnBoth(60);
   await goneWhileHidden();
+  // Hidden on the first source: on the second, the 404s would have reached Lurk's background reads
+  // alone, and nothing would have failed.
+  expect(await switchTimes(mark), `no switch before the failure (${order})`).toEqual([]);
   await setFault('none');
   // The break stays hidden after the failure, without the error screen.
   await expect(banners()).toContainText(player.midrollTitle);
@@ -1042,7 +1090,7 @@ test('a failure while a break is hidden keeps it hidden; after the break the str
   await expect.poll(videoSource, { timeout: 30_000 }).not.toBe(before);
   const resumed = await currentTime();
   await expect.poll(currentTime, { timeout: 30_000 }).toBeGreaterThan(resumed + 1);
-  expect(await switchedSince(mark), 'the stream went on from the second source instead').toBe(false);
+  expect(await switchTimes(mark), `the stream went on from the first source, without a switch (${order})`).toEqual([]);
   await expect(page.getByText(player.failedTitle)).toHaveCount(0);
   await expect.poll(async () => (await ads()).end < Date.now(), { timeout: 60_000 }).toBe(true);
 });
@@ -1051,8 +1099,11 @@ test('a break hidden after a failure whose stream can no longer be read ends in 
   test.setTimeout(300_000);
   await twitchAdsOver();
   await firstSourcePlays();
-  await planAd('all', 60);
+  const mark = await logMark();
+  const order = await planAdOnBoth(60);
   await goneWhileHidden();
+  // Hidden on the first source, as in the step before.
+  expect(await switchTimes(mark), `no switch before the failure (${order})`).toEqual([]);
   // From now on the first source's playlists get no answer: read on in the background, it can no
   // longer be read. After 10 s the break ends in the error screen (unlike macOS, which stays
   // hidden): a playback failure, so the title and "Erneut versuchen" alone (D9). Without the
