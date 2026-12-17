@@ -180,8 +180,12 @@ test('a tile opens the player; back shows Entdecken as it was', async () => {
   const count = await tiles().count();
   await tiles().nth(1).click();
   await expect(page.locator('.player-page')).toBeVisible();
+  // The player names the window (the channel, or the login until Twitch answers), and takes the name
+  // with it when it goes.
+  await expect.poll(() => page.title()).not.toBe(shell.pages.browse);
   await page.getByRole('button', { name: shell.back }).click();
   await expect(page.locator('.player-page')).toHaveCount(0);
+  await expect.poll(() => page.title()).toBe(shell.pages.browse);
   // Kept, not loaded again: the same tiles at once.
   expect(await tiles().count()).toBe(count);
 });
@@ -196,6 +200,7 @@ test('Kategorien opens a category with its streams', async () => {
   const name = (await categories.first().locator('.tile-title').textContent())!.trim();
   await categories.first().click();
   await expect(front().getByRole('heading', { level: 1, name })).toBeVisible();
+  await expect.poll(() => page.title()).toBe(name);
   await shown(page, tiles().first());
   await expect(subtitle()).toContainText(browse.sort.VIEWER_COUNT);
   await page.screenshot({ path: path.join(screenshots, '14-kategorie.png') });

@@ -1,5 +1,6 @@
 // Tour, part "data folder": what Lurk finds there at its start. A broken library.json is set aside and
-// the window says so; Lurk works on, and the next start finds what was saved. Needs no network.
+// the window says so; Lurk works on, and the next start finds what was saved, and opens its windows where
+// they were left. Needs no network.
 // Screenshots in tour/out/<platform>/.
 
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
@@ -101,4 +102,96 @@ test('Lurk works on without it, and the next start finds what was saved and says
   await page.evaluate(() => window.lurk.whenVisible());
   await expect(page.locator('.window-toast').getByRole('status')).toHaveText('');
   await expect(page.locator('.window-toast .toast')).toBeHidden();
+});
+
+type Frame = { x: number; y: number; width: number; height: number };
+
+/** Where a page's window is: its corner and its content's size, as window.json keeps them. */
+async function frameOf(target: Page): Promise<Frame> {
+  const frame = await app.browserWindow(target);
+  return frame.evaluate((own) => {
+    const [x = 0, y = 0] = own.getPosition();
+    const [width = 0, height = 0] = own.getContentSize();
+    return { x, y, width, height };
+  });
+}
+
+type KeptFrame = Frame & { maximized: boolean };
+const keptFrames = () =>
+  existsSync(inFolder('window.json'))
+    ? (JSON.parse(readFileSync(inFolder('window.json'), 'utf8')) as Record<'main' | 'settings', KeptFrame | null>)
+    : null;
+
+/** Sizes and places go through the screen's scale (125 % on Windows) and back: 2 px either way. */
+function expectNear(actual: Partial<Frame>, expected: Partial<Frame>): void {
+  for (const key of Object.keys(expected) as (keyof Frame)[])
+    expect(Math.abs(actual[key]! - expected[key]!), `${key}: ${actual[key]}, not ${expected[key]}`).toBeLessThan(3);
+}
+
+/** Linux in CI has no window manager (xvfb), and Wayland lets no program place a window: the size only. */
+const placed = process.platform !== 'linux';
+
+test('a window made smaller and moved comes back at the next start', async () => {
+  const before = await frameOf(page);
+  const own = await app.browserWindow(page);
+  // Small enough for every screen the tour runs on (1024 × 768 on some), and not where it opens.
+  await own.evaluate((win, move) => {
+    win.setContentSize(990, 630);
+    if (move) win.setPosition(win.getPosition()[0]! + 7, win.getPosition()[1]! + 5);
+  }, placed);
+  await expect(async () => expectNear(await frameOf(page), { width: 990, height: 630 })).toPass({ timeout: 5_000 });
+  // Written a moment after the window came to rest, not only when Lurk quits.
+  await expect(async () => expect(keptFrames()?.main).toEqual({ ...(await frameOf(page)), maximized: false })).toPass({
+    timeout: 10_000,
+  });
+  const moved = await frameOf(page);
+  if (placed) expect([moved.x, moved.y]).not.toEqual([before.x, before.y]);
+
+  ({ app, page } = await restartLurk(app, dataDir));
+  await page.evaluate(() => window.lurk.whenVisible());
+  const { x, y, width, height } = moved;
+  expectNear(await frameOf(page), placed ? { x, y, width, height } : { width, height });
+});
+
+test('the settings window comes back to its place, in its own size', async () => {
+  test.skip(!placed, 'no place to come back to on Linux without a window manager');
+  const open = async () => {
+    const [settings] = await Promise.all([
+      app.waitForEvent('window'),
+      page.evaluate(() => window.lurk.openSettings('privacy')),
+    ]);
+    await settings.waitForLoadState();
+    await settings.evaluate(() => window.lurk.whenVisible());
+    return settings;
+  };
+  let settings = await open();
+  const first = await frameOf(settings);
+  const own = await app.browserWindow(settings);
+  await own.evaluate((win) => win.setPosition(win.getPosition()[0]! - 60, win.getPosition()[1]! + 30));
+  const moved = await frameOf(settings);
+  expect([moved.x, moved.y]).not.toEqual([first.x, first.y]);
+  // Closed and opened again in the same session, then in the next one. At once, and as its red button
+  // closes it: Playwright's close() ends the page, and the window goes without Electron's 'close'.
+  await Promise.all([settings.waitForEvent('close'), own.evaluate((win) => win.close())]);
+  settings = await open();
+  expectNear(await frameOf(settings), moved);
+  ({ app, page } = await restartLurk(app, dataDir));
+  settings = await open();
+  expectNear(await frameOf(settings), moved);
+  await settings.close();
+});
+
+test('a maximised window opens maximised, and goes back to the size it had', async () => {
+  // On macOS a zoomed window is a frame like any other; under xvfb nothing maximises a window.
+  test.skip(process.platform !== 'win32', 'Windows only');
+  const before = await frameOf(page);
+  await (await app.browserWindow(page)).evaluate((win) => win.maximize());
+  await expect.poll(() => keptFrames()?.main?.maximized).toBe(true);
+  ({ app, page } = await restartLurk(app, dataDir));
+  await page.evaluate(() => window.lurk.whenVisible());
+  const own = await app.browserWindow(page);
+  expect(await own.evaluate((win) => win.isMaximized())).toBe(true);
+  await own.evaluate((win) => win.unmaximize());
+  await expect.poll(() => own.evaluate((win) => win.isMaximized())).toBe(false);
+  expectNear(await frameOf(page), before);
 });

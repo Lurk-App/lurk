@@ -14,6 +14,7 @@ import type { FollowsPhase } from '@shared/follows';
 import { followsImport } from './followsImport';
 import { liveMonitor } from './liveMonitor';
 import { settingsStore } from './settingsStore';
+import { windowFrames } from './windowFrame';
 import {
   broadcastBlocker,
   broadcastLibrary,
@@ -96,9 +97,10 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-// The library and the ad blocker's totals write a moment after a change; what is pending is written
-// before Lurk quits. An open "Von Twitch übernehmen" ends its sign-in at Twitch (at most 3 s). Quit is
-// held for all of it, then the app exits (a second app.quit() would not end it on every system).
+// The library, the ad blocker's totals and the windows' places are written a moment after a change; what
+// is pending is written before Lurk quits. An open "Von Twitch übernehmen" ends its sign-in at Twitch
+// (at most 3 s). Quit is held for all of it, then the app exits (a second app.quit() would not end it on
+// every system).
 let flushed = false;
 app.on('will-quit', (event) => {
   if (flushed) return;
@@ -109,6 +111,7 @@ app.on('will-quit', (event) => {
     libraryStore.flush(),
     settingsStore.flush(),
     blocker.flush(),
+    windowFrames.flush(),
     followsImport.forget(),
   ]).finally(() => app.exit(0));
 });
@@ -121,5 +124,6 @@ app.on('browser-window-created', (_event, window) => {
     libraryStore.flushSync();
     settingsStore.flushSync();
     blocker.flushSync();
+    windowFrames.flushSync();
   });
 });

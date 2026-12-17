@@ -24,6 +24,7 @@ export function PageFor({
   cinema,
   open,
   onSelect,
+  onChannelName,
 }: {
   state: NavigationState;
   platform: Platform;
@@ -32,6 +33,8 @@ export function PageFor({
   open(route: Route): void;
   /** Select a sidebar section ("Streams entdecken" on the empty Abos page). */
   onSelect(section: (typeof sections)[number]): void;
+  /** A channel's page knows how Twitch writes the channel's name (the window's title). */
+  onChannelName(login: string, displayName: string): void;
 }) {
   // Every page of the stack stays as it was – its list, its filters, where it was scrolled to – and
   // only the top one shows, as in the macOS app's navigation stack. A player that another page
@@ -61,7 +64,7 @@ export function PageFor({
             ) : route.kind === 'category' ? (
               <CategoryPage game={route.game} platform={platform} active={active} />
             ) : route.kind === 'channel' ? (
-              <ChannelPage login={route.login} active={active} />
+              <ChannelPage login={route.login} active={active} onName={onChannelName} />
             ) : (
               <RoutePage route={route} />
             )}

@@ -220,7 +220,9 @@ test('a live channel from the search opens the player and plays', async () => {
     .poll(() => video().evaluate((element: HTMLVideoElement) => element.currentTime), { timeout: 60_000 })
     .toBeGreaterThan(2);
   await expect(page.locator('.info-strip')).toContainText(shell.search.viewers.split(' ')[1]!);
-  expect(await page.title()).not.toBe('Lurk');
+  // The player names the window: the channel, as Twitch writes it.
+  const name = (await page.locator('.info-strip .link').first().textContent())!.trim();
+  await expect.poll(() => page.title()).toBe(name);
   // Low latency is on by default, as on macOS: the player's own session ("embed" while the blocker
   // is on) asks usher for fast_bread=true.
   const own = (await ushers()).filter((usher) => usher.login === login && usher.type === 'embed');
@@ -860,12 +862,16 @@ test('the info strip leads to the channel page, Back returns to the player', asy
   // The channel page asks Twitch for the channel again; "Erneut versuchen" asks once more when
   // Twitch answers "service error" (as the player's did, CI 2026-11-24), up to three times.
   test.setTimeout(180_000);
+  const name = (await page.locator('.info-strip .link').first().textContent())!.trim();
   await page.locator('.info-strip .link').first().click();
   // The channel page (part 5b): avatar beside the header.
   await channelShown(page);
+  // The player has gone and its title with it; the window is called like the channel's page.
+  await expect.poll(() => page.title()).toBe(name);
   // Exact: the live title ("WE'RE BACK") or a video's title may contain the word too.
   await page.getByRole('button', { name: shell.back, exact: true }).click();
   await expect(page.getByRole('region', { name: player.player })).toBeVisible();
+  await expect.poll(() => page.title()).toBe(name);
 });
 
 test('the stage stays dark in light mode', async () => {
@@ -928,6 +934,7 @@ test('beside an offline channel the chat shows too, also in fullscreen', async (
   await row.click({ button: 'right' });
   // The offline view; "Erneut versuchen" when Twitch fails the channel's question (a person asks again).
   await shown(page, page.getByRole('heading', { name: player.offline.replace('{{name}}', name), exact: true }), 10_000);
+  await expect.poll(() => page.title()).toBe(name);
   // As the macOS app: the chat stands beside every live channel, offline too; no bar without a stream.
   const panel = page.getByRole('complementary', { name: chat.title });
   await expect(panel).toBeVisible();
@@ -955,6 +962,10 @@ test('beside an offline channel the chat shows too, also in fullscreen', async (
   expect(hermes).toHaveLength(hermesBefore);
   await expect.poll(() => openHermes().length).toBe(0);
   await page.getByRole('button', { name: shell.back, exact: true }).click();
+  // The search again, and the window is called like its term.
+  const term = await front(page).getByRole('heading', { level: 1 }).textContent();
+  await expect.poll(async () => term?.includes(await page.title())).toBe(true);
+  await expect.poll(() => page.title()).not.toBe(name);
 });
 
 test('picture-in-picture from the video: the shield keeps it, another channel and "Zurück" end it', async () => {

@@ -68,6 +68,24 @@ decorative (hidden from screen readers) unless they are the only label of a cont
 - **Window:** sidebar | content. The sidebar is 260 px wide at first and can be dragged between
   230 and 340 px (also with the arrow keys on its edge). Window at most 1360 × 860 at first,
   never larger than the screen, at least 980 × 620.
+  - At the next start, and when it is opened again, the window comes back where it was left, in its
+    size, as on macOS; so does the settings window to its place, as on macOS (part 9b, `window.json`,
+    `@shared/windowFrame.ts`). The import window always opens centred.
+  - Lurk's own rules for a place that no longer fits (the macOS app leaves this to the system): also
+    partly off the screen the window stays where somebody put it, as long as its title bar can be
+    reached – 100 px of its width and half of its top 32 px. Otherwise, when its display is gone, say,
+    it opens centred on the main display, in its size. Larger than its display, it gets 40 px less
+    than that in the direction that does not fit, and opens centred there.
+  - Windows and Linux: a maximised window opens maximised, and goes back to the size and place it had
+    before (not checked by hand there). On macOS a zoomed window is a size like any other. Fullscreen
+    and minimised do not come back: Lurk then opens as the window was before (measured on macOS for
+    fullscreen).
+  - Linux under Wayland does not say where a window is, and lets no program place it: there only the
+    size comes back.
+- **Window titles** (part 9b): the window is called like the page in front, as on macOS: the section,
+  the search's term ("Suche" without one), the category, the channel as Twitch writes it, the player's
+  channel or "Kanal – Titel" of a video. The system's lists of windows use it, on Windows and Linux
+  also the title bar; on macOS the window itself shows no title.
 - **Title bar:**
   - **macOS:** no title. The traffic lights sit inset in a 52 px row; the sidebar toggle sits
     beside them, the back button at the start of the content column.

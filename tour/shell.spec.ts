@@ -58,6 +58,7 @@ test('starts dark on Abos, with the navigation of this stage', async () => {
   await expect(nav.getByRole('button', { name: shell.nav.subscriptions })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(shell.pages.subscriptions);
   expect(await canvas()).toBe('rgb(18, 16, 22)');
+  await expect.poll(() => page.title()).toBe(shell.pages.subscriptions);
   await page.screenshot({ path: path.join(screenshots, 'window-dark.png') });
 });
 
@@ -68,6 +69,11 @@ test('switches pages from the sidebar; a second click returns to the root', asyn
   await expect(nav.getByRole('button', { name: shell.nav.browse })).toHaveAttribute('aria-current', 'page');
   // Exact: Entdecken's live titles may hold the word too ("I'M BACK").
   await expect(page.getByRole('button', { name: shell.back, exact: true })).toBeDisabled();
+  // The window is called like its page: in the taskbar and in the system's lists of windows.
+  await expect.poll(() => page.title()).toBe(shell.pages.browse);
+  await expect
+    .poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => window.getTitle())))
+    .toEqual([shell.pages.browse]);
 });
 
 test('search: a twitch.tv link opens the channel, Back returns', async () => {
@@ -83,12 +89,16 @@ test('search: a twitch.tv link opens the channel, Back returns', async () => {
   await channelShown(page);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/gronkh/i, { timeout: 15_000 });
   await expect(page.locator('.page-layer:not(.is-covered) .art-head')).toBeVisible();
+  // The window's title takes the channel's name from its page ("Gronkh", not the link's "gronkh").
+  const name = (await page.getByRole('heading', { level: 1 }).textContent())!;
+  await expect.poll(() => page.title()).toBe(name);
   await expect(search).toHaveValue('');
   // On a page above the sections, no navigation entry claims to be the current page.
   await expect(page.locator('nav [aria-current]')).toHaveCount(0);
   // Exact: the live title, the game or a video's title may hold the word too.
   await page.getByRole('button', { name: shell.back, exact: true }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(shell.pages.browse);
+  await expect.poll(() => page.title()).toBe(shell.pages.browse);
 });
 
 test('search: arrow keys, Escape and "all results"', async () => {
@@ -109,6 +119,8 @@ test('search: arrow keys, Escape and "all results"', async () => {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
     browse.search.title.replace('{{term}}', 'zzzlurktour'),
   );
+  // The window's title is the bare term, as on macOS.
+  await expect.poll(() => page.title()).toBe('zzzlurktour');
   // Twitch's search is fuzzy: whatever it finds, the channels section is there. When Twitch fails
   // both halves of the search, Lurk shows its failure view; "Erneut versuchen" asks again.
   const channels = front(page).getByRole('heading', { level: 2, name: new RegExp(browse.search.channelsSection) });

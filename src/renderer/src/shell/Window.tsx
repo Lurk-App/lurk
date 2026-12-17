@@ -32,6 +32,7 @@ import { PageFor } from './pages';
 import { initialNavigation, navigate, routeForLink, sections, type Route, type Section } from './router';
 import { SearchField, type SearchFieldHandle } from './SearchField';
 import { useSearch } from './useSearch';
+import { windowTitle } from './windowTitle';
 import { allowWindowToasts, showWindowToast, useWindowToast } from './windowToasts';
 import './shell.css';
 
@@ -70,6 +71,19 @@ export function Window({ platform }: { platform: Platform }) {
   const [fullScreen, setFullScreen] = useState(false);
   useEffect(() => window.lurk.onFullScreenChange(setFullScreen), []);
   const openRoute = useCallback((route: Route) => dispatch({ type: 'open', route }), []);
+
+  // The window's title names the page in front. The player names the window itself, and this effect,
+  // which runs after the player's, then leaves it alone. When the player goes, its own clean-up comes
+  // first, and the page below it has another title than null: the effect runs.
+  const [channelNames, setChannelNames] = useState<ReadonlyMap<string, string>>(new Map());
+  const nameChannel = useCallback(
+    (login: string, displayName: string) => setChannelNames((names) => new Map(names).set(login, displayName)),
+    [],
+  );
+  const title = windowTitle(state, channelNames, t);
+  useEffect(() => {
+    if (title !== null) document.title = title;
+  }, [title]);
 
   // The window's notices (windowToasts.ts). They wait until the window is on the screen.
   const windowToast = useWindowToast();
@@ -271,6 +285,7 @@ export function Window({ platform }: { platform: Platform }) {
             cinema={cinema}
             open={openRoute}
             onSelect={(section) => dispatch({ type: 'select', section })}
+            onChannelName={nameChannel}
           />
         </main>
         <Toast toast={windowToast} className="window-toast" />
