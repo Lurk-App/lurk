@@ -64,6 +64,7 @@
   },
   "categories": {
     "allTopics": "Games and topics",
+    "genrePlaceholder": "Search a genre, e.g. Shooter",
     "emptyText": "No category matches this selection."
   },
   "search": {

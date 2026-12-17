@@ -86,8 +86,10 @@ const api: LurkApi = {
   },
   browse: {
     streams: (content, language, sort, tag) => ipcRenderer.invoke(Channel.browseStreams, content, language, sort, tag),
-    categories: (content) => ipcRenderer.invoke(Channel.browseCategories, content),
-    categoryStreams: (name, language, sort) => ipcRenderer.invoke(Channel.browseCategoryStreams, name, language, sort),
+    categories: (content, genreId) => ipcRenderer.invoke(Channel.browseCategories, content, genreId),
+    genres: () => ipcRenderer.invoke(Channel.browseGenres),
+    categoryStreams: (name, language, sort, tag) =>
+      ipcRenderer.invoke(Channel.browseCategoryStreams, name, language, sort, tag),
     tags: (query) => ipcRenderer.invoke(Channel.browseTags, query),
   },
   twitch: {

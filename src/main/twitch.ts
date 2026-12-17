@@ -20,6 +20,7 @@ import type {
 import { LoadError } from '@shared/loadFailure';
 import { twitchWebClientId as clientId } from '@shared/twitchClient';
 import { asksLowLatency, isPlaylistHost, usherUrl, type PlaybackToken } from '@shared/usher';
+import { currentLanguage } from './i18n';
 import { settingsStore } from './settingsStore';
 
 const timeoutMs = 10_000;
@@ -42,12 +43,13 @@ export function gqlQuery<T>(query: string, variables: Record<string, unknown>): 
  * A GraphQL query. What Twitch answered instead of data is thrown as a LoadError (the macOS app's
  * TwitchError), which the page translates; no connection or a timeout stays the system's error –
  * also while the answer's body arrives (the timeout covers it), as the macOS app reads the whole
- * body before it looks at it.
+ * body before it looks at it. Asked in the interface language: Twitch translates the genres and some
+ * categories' displayName ("Art" → "Kunst"); their `name`, which Lurk asks by, stays.
  */
 async function gql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
   const response = await net.fetch('https://gql.twitch.tv/gql', {
     method: 'POST',
-    headers: { 'Client-ID': clientId, 'Content-Type': 'application/json' },
+    headers: { 'Client-ID': clientId, 'Content-Type': 'application/json', 'Accept-Language': currentLanguage() },
     body: JSON.stringify({ query, variables }),
     signal: AbortSignal.timeout(timeoutMs),
   });

@@ -6,21 +6,27 @@ import {
   categoriesOfType,
   creativeTag,
   esportsTag,
+  genresOf,
   irlTag,
+  maxTagLength,
   mergeStreams,
+  ofGenre,
   rankByStreams,
   type CategoryWithTags,
   type ContentType,
   type BrowseStream,
+  type GameTag,
   type StreamLanguage,
   type StreamSort,
 } from '@shared/browse';
 import type { Game } from '@shared/models';
+import { currentLanguage } from './i18n';
 import { gqlQuery } from './twitch';
 
 const streamFields = `id title viewersCount createdAt previewImageURL(width: 640, height: 360)
   game { id name displayName } broadcaster { id login displayName profileImageURL(width: 150) }`;
-const gameFields = 'id name displayName boxArtURL(width: 285, height: 380) viewersCount tags(tagType: CONTENT) { id }';
+const gameFields =
+  'id name displayName boxArtURL(width: 285, height: 380) viewersCount tags(tagType: CONTENT) { id localizedName }';
 
 interface RawStream {
   id: string;
@@ -37,7 +43,7 @@ interface RawGame {
   displayName?: string | null;
   boxArtURL?: string | null;
   viewersCount?: number | null;
-  tags?: ({ id: string } | null)[] | null;
+  tags?: ({ id: string; localizedName?: string | null } | null)[] | null;
 }
 type Edges<T> = { edges?: ({ node?: T | null } | null)[] | null } | null | undefined;
 
@@ -74,7 +80,7 @@ function toGame(raw: RawGame): CategoryWithTags {
     displayName: raw.displayName ?? raw.name,
     boxArtURL: raw.boxArtURL ?? null,
     viewersCount: raw.viewersCount ?? null,
-    tagIds: (raw.tags ?? []).flatMap((tag) => (tag ? [tag.id] : [])),
+    tags: (raw.tags ?? []).flatMap((tag) => (tag ? [{ id: tag.id, name: tag.localizedName || tag.id }] : [])),
   };
 }
 
@@ -130,29 +136,47 @@ export async function streamsInCategory(
   return nodes(data.game?.streams).flatMap(toStream);
 }
 
-/** A category's page: its box art and viewers (fresh, whoever opened it) and its live streams. */
+/**
+ * A category's page: its box art and viewers (fresh, whoever opened it; the viewers are the whole
+ * category's, whatever the filters) and its live streams, of one tag when given.
+ */
 export async function categoryPage(
   name: string,
   language: StreamLanguage,
   sort: StreamSort,
+  tag: string | null,
 ): Promise<{ game: Game | null; streams: BrowseStream[] }> {
   const data = await gqlQuery<{ game?: (RawGame & { streams?: Edges<RawStream> }) | null }>(
-    `query($name: String!, $languages: [String!]) {
+    `query($name: String!, $languages: [String!], $tags: [String!]) {
       game(name: $name) {
         id name displayName boxArtURL(width: 285, height: 380) viewersCount
-        streams(first: 100, options: { languages: $languages, sort: ${sort} }) { edges { node { ${streamFields} } } }
+        streams(first: 100, options: { languages: $languages, sort: ${sort}, freeformTags: $tags }) { edges { node { ${streamFields} } } }
       }
     }`,
-    { name, ...filterVariables(language, []) },
+    { name, ...filterVariables(language, tag ? [tag] : []) },
   );
   const game = data.game;
   if (!game) return { game: null, streams: [] };
-  const { tagIds: _tags, ...info } = toGame(game);
+  const { tags: _tags, ...info } = toGame(game);
   return { game: info, streams: nodes(game.streams).flatMap(toStream) };
 }
 
-/** Categories of a content type, most watched first. */
-export async function categories(content: ContentType): Promise<CategoryWithTags[]> {
+/**
+ * Categories of a content type, most watched first. With a genre (a content tag's id) only its own;
+ * the genre's further ones, which the content type's list does not hold, come after those.
+ */
+export async function categories(content: ContentType, genreId: string | null = null): Promise<CategoryWithTags[]> {
+  if (genreId === null) return contentCategories(content);
+  const [listed, tagged] = await Promise.all([contentCategories(content), gamesWithTag(genreId)]);
+  return ofGenre(content, listed, tagged, genreId);
+}
+
+/** The genres the search on Kategorien knows: those of the most watched categories. */
+export async function genres(): Promise<GameTag[]> {
+  return genresOf(await topGames(), currentLanguage());
+}
+
+async function contentCategories(content: ContentType): Promise<CategoryWithTags[]> {
   if (content === 'esports') {
     const [streams, known] = await Promise.all([
       topStreams('', 'VIEWER_COUNT', [esportsTag]),
@@ -193,7 +217,7 @@ export async function browseStreams(
 export async function searchTags(query: string): Promise<string[]> {
   const data = await gqlQuery<{ searchFreeformTags?: Edges<{ tagName?: string | null }> }>(
     `query($q: String!) { searchFreeformTags(userQuery: $q, first: 12) { edges { node { tagName } } } }`,
-    { q: query.slice(0, 50) },
+    { q: query.slice(0, maxTagLength) },
   );
   return nodes(data.searchFreeformTags).flatMap((node) => (node.tagName ? [node.tagName] : []));
 }

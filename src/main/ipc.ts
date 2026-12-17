@@ -17,9 +17,9 @@ import { currentLanguage, menuFormat, menuText } from './i18n';
 import { confirmed, tell } from './messages';
 import { isTrustedSender, openExternal } from './security';
 import { settingsStore } from './settingsStore';
-import { isContentType, isStreamLanguage, isStreamSort } from '@shared/browse';
+import { isContentType, isStreamLanguage, isStreamSort, maxTagLength } from '@shared/browse';
 import { thirdPartyEmotes } from './emotes';
-import { browseStreams, categories, categoryPage, searchTags } from './lists';
+import { browseStreams, categories, categoryPage, genres, searchTags } from './lists';
 import { adSwitchCandidates, normalizeRecord } from '@shared/library';
 import { videoKinds, type VideoKind } from '@shared/models';
 import { normalizeLogin } from '@shared/subscriptions';
@@ -303,13 +303,21 @@ export function registerIpc(): void {
       isContentType(content) ? content : 'all',
       isStreamLanguage(language) ? language : '',
       isStreamSort(sort) ? sort : 'VIEWER_COUNT',
-      typeof tag === 'string' && tag.length <= 50 ? tag : null,
+      tagOrNull(tag),
     ),
   );
-  handle(Channel.browseCategories, (_event, content) => categories(isContentType(content) ? content : 'all'));
-  handle(Channel.browseCategoryStreams, (_event, name, language, sort) => {
+  handle(Channel.browseCategories, (_event, content, genreId) =>
+    categories(isContentType(content) ? content : 'all', requireGenre(genreId)),
+  );
+  handle(Channel.browseGenres, () => genres());
+  handle(Channel.browseCategoryStreams, (_event, name, language, sort, tag) => {
     if (typeof name !== 'string' || name.length === 0 || name.length > 200) throw new Error('Invalid category');
-    return categoryPage(name, isStreamLanguage(language) ? language : '', isStreamSort(sort) ? sort : 'VIEWER_COUNT');
+    return categoryPage(
+      name,
+      isStreamLanguage(language) ? language : '',
+      isStreamSort(sort) ? sort : 'VIEWER_COUNT',
+      tagOrNull(tag),
+    );
   });
   handle(Channel.browseTags, (_event, query) =>
     typeof query === 'string' && query.trim() ? searchTags(query.trim()) : [],
@@ -333,6 +341,18 @@ function requireLogin(value: unknown): string {
 function requireId(value: unknown): string {
   if (typeof value === 'string' && /^\d{1,20}$/.test(value)) return value;
   throw new Error('Invalid video id');
+}
+
+/** A tag streamers give, as the field takes it; anything else is none. */
+function tagOrNull(value: unknown): string | null {
+  return typeof value === 'string' && value.length <= maxTagLength ? value : null;
+}
+
+/** A genre's id (a content tag of Twitch's), or null for every genre. */
+function requireGenre(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string' && /^[0-9a-f-]{36}$/.test(value)) return value;
+  throw new Error('Invalid genre');
 }
 
 function requireTarget(value: unknown): PlayTarget {

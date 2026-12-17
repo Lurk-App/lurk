@@ -51,10 +51,16 @@ All notable changes to Lurk are listed here. The format follows
 - The search's suggestions know the subscriptions, as in the macOS app: they are listed at once, before
   Twitch answers, with a heart, and rank higher, as do channels watched for long. The highlight stays on
   its suggestion when the list re-orders (in the macOS app it stays on the row).
+- Kategorien: a search for genres ("Shooter", "RPG") on the right of the filter bar, as in the macOS
+  app. The genre called exactly like the text comes first, so that "Shooter" with Return does not choose
+  "Egoshooter", as it does there.
+- A category's page: a search for the tags streamers give, as on Entdecken and in the macOS app.
 
 ### Changed
 
 - Lurk for macOS is built for Macs with an Apple chip only; Intel Macs are not supported.
+- Categories are named as Twitch names them in Lurk's language, as in the macOS app: in German "Kunst"
+  instead of "Art", for some of them.
 - The chat stands beside every live channel, as in the macOS app: also while the stream loads,
   beside an offline channel and when the stream fails; it no longer appears late and narrows the
   picture mid-load.
@@ -107,6 +113,8 @@ All notable changes to Lurk are listed here. The format follows
   would be back at the next start.
 - When suggestions appeared under a resting pointer, the highlight jumped to the row below it, and
   Return opened that one; now the pointer marks a row only when it moves.
+- A tag longer than 50 characters stood in the context line of Entdecken, but did not filter; the field
+  now takes no more than 50.
 - The result of an import of subscriptions could get lost when its window was closed before Twitch had
   answered.
 - The last changes and up to 30 seconds of watch time were lost when Windows shut down, restarted or

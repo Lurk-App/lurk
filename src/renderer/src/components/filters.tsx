@@ -1,5 +1,5 @@
-// Filters of the list pages: the bar under the page header (content type on the left, tag search
-// on the right) and the sort and language pickers of the header. Port of ContentTypePicker,
+// Filters of the list pages: the bar under the page header (content type on the left, tag or genre
+// search on the right) and the sort and language pickers of the header. Port of ContentTypePicker,
 // StreamSortPicker, TagSearchField, FilterBar and LanguagePicker of the macOS app (lurk-macos,
 // Sources/Lurk/Views/Filters.swift and Components.swift). The tag search is a combobox with a
 // listbox, written like the sidebar's search field.
@@ -7,7 +7,14 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowUpDown, CircleX, Globe, Hash } from 'lucide-react';
-import { contentTypes, streamLanguages, type ContentType, type StreamLanguage, type StreamSort } from '@shared/browse';
+import {
+  contentTypes,
+  maxTagLength,
+  streamLanguages,
+  type ContentType,
+  type StreamLanguage,
+  type StreamSort,
+} from '@shared/browse';
 import { Icon, MenuButton, Segmented, SuggestionPanel } from './index';
 import { SearchInput, blurGraceMs } from './SearchInput';
 import './filters.css';
@@ -15,27 +22,32 @@ import './filters.css';
 /** Typing settles for this long before suggestions are asked for. */
 const suggestDelayMs = 250;
 
-/** Under the page header: the content type on the left, whatever the page adds on the right. */
+/**
+ * Under the page header: the content type on the left (a category's page has none), whatever the page
+ * adds on the right.
+ */
 export function FilterBar({
   content,
   onContent,
   children,
 }: {
-  content: ContentType;
-  onContent(content: ContentType): void;
+  content?: ContentType;
+  onContent?(content: ContentType): void;
   children?: ReactNode;
 }) {
   const { t } = useTranslation('browse');
   return (
     <div className="filter-bar">
-      <Segmented
-        options={contentTypes}
-        value={content}
-        label={t('content.label')}
-        help={t('content.help')}
-        title={(option) => t(`content.${option}`)}
-        onChange={onContent}
-      />
+      {content !== undefined && onContent ? (
+        <Segmented
+          options={contentTypes}
+          value={content}
+          label={t('content.label')}
+          help={t('content.help')}
+          title={(option) => t(`content.${option}`)}
+          onChange={onContent}
+        />
+      ) : null}
       {children ? <div className="filter-bar-trailing">{children}</div> : null}
     </div>
   );
@@ -95,11 +107,17 @@ export function TagSearchField({
   onTag,
   placeholder,
   suggest,
+  normalize = (input) => input,
 }: {
   tag: string | null;
   onTag(tag: string | null): void;
   placeholder: string;
   suggest(query: string): Promise<string[]>;
+  /**
+   * Where only known tags can be chosen (the genres): the tag as it is called, or null for an unknown
+   * one. The system's beep then refuses it, and the text stays to be corrected.
+   */
+  normalize?(input: string): string | null;
 }) {
   const { t } = useTranslation('browse');
   const [text, setText] = useState('');
@@ -146,8 +164,13 @@ export function TagSearchField({
   function choose(value: string) {
     const trimmed = value.trim();
     if (!trimmed) return;
+    const known = normalize(trimmed);
+    if (known === null) {
+      window.lurk.beep();
+      return;
+    }
     window.clearTimeout(blurTimer.current);
-    onTag(trimmed);
+    onTag(known);
     setText('');
     setSuggestions({ query: '', items: [] });
     setPanelWanted(false);
@@ -217,6 +240,7 @@ export function TagSearchField({
           'aria-controls': listId,
           'aria-autocomplete': 'list',
           'aria-activedescendant': open ? `${listId}-${highlighted}` : undefined,
+          maxLength: maxTagLength,
           onKeyDown,
           onFocus: () => {
             window.clearTimeout(blurTimer.current);
@@ -236,7 +260,9 @@ export function TagSearchField({
             aria-selected={index === highlighted}
             className={`tag-option${index === highlighted ? ' is-highlighted' : ''}`}
             onMouseDown={(event) => event.preventDefault()}
-            onMouseEnter={() => setHighlighted(index)}
+            // As in the sidebar's search: a resting pointer does not move the mark to the row that
+            // appears under it.
+            onMouseMove={index === highlighted ? undefined : () => setHighlighted(index)}
             onClick={() => choose(suggestion)}
           >
             <Icon icon={Hash} size={12} />

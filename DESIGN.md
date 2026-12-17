@@ -113,9 +113,9 @@ Built (stage 1, part 2):
   selected), label 13 px (semibold when selected). Selected: `--accent-selected`; hover:
   `--field-fill`, 0.15 s. A second click on the selected row returns to its root.
 - **Search field** (`SearchInput`, decided 2026-11-23: one shared piece): the sidebar search, the
-  tag search of Entdecken and the history filter. `--field-fill`, hairline border, accent 80 % and
-  an accent symbol while focused, radius 8, height 30 (in a page header 26 and radius 6, as the
-  header's buttons); a mini spinner or a clear button at the end.
+  tag and genre search of the list pages and the history filter. `--field-fill`, hairline border,
+  accent 80 % and an accent symbol while focused, radius 8, height 30 (in a page header 26 and
+  radius 6, as the header's buttons); a mini spinner or a clear button at the end.
 - **Suggestion panel** (`SuggestionPanel`, decided 2026-11-23: one shared piece): the floating
   panel under the sidebar search and the tag search; it fades in and out (0.18 s) and, faded out,
   leaves the accessibility tree.
@@ -136,7 +136,8 @@ Built (stage 1, part 2):
     leaves the list. A deliberate deviation: the macOS app keeps the row, whoever stands there then.
     It re-orders the list only when Twitch answers; here the live status and the watch time (every
     30 s) do so too, and Return must open what was marked. For the same reason the pointer marks a row
-    only when it moves, not when the list changes under it (measured on macOS).
+    only when it moves, not when the list changes under it (measured on macOS); so it is in the tag
+    search.
 - **Page pieces** (`src/renderer/src/components/`): `Page`, `PageHeader` (title as `<h1>`),
   `HeaderIconButton`, `SectionTitle` (`<h2>`), `EmptyState` (with an optional slot between its
   text and its buttons; its text breaks anywhere, as it may carry Twitch's own message), `Intro`
@@ -462,9 +463,25 @@ Built (stage 1, part 2):
     macOS menu picker: "⇅ Sortierung [Viele Zuschauer ⌃⌄]"), then refresh. Filters are kept in
     settings.json; the language is shared by Entdecken, every category and the settings ("Sprache der
     Streams").
-  - Filter bar under the header: the content type as a segmented radio group on the left; on
-    Entdecken the tag search on the right (a combobox like the sidebar search, 210 px, suggestions
-    from Twitch after 250 ms); a chosen tag becomes a capsule in `--accent-selected` with ×.
+  - Filter bar under the header: the content type as a segmented radio group on the left (not on a
+    category's page), the tag search on the right (`TagSearchField`: a combobox like the sidebar
+    search, 210 px, suggestions after 250 ms, at most eight, the first one marked); what is chosen
+    becomes a capsule in `--accent-selected` with × and ends the context line ("… · #Deutsch"). One at
+    a time; it stays with another sort, language or content type and while other pages cover this one,
+    and is gone with the page, as on macOS.
+    - **Entdecken and a category's page** (there since part 9b): the tags streamers give. Twitch
+      suggests them, and any text can be one, up to 50 characters (the field takes no more; Twitch is
+      asked for no longer one). On a category's page the viewers in the context line stay the whole
+      category's.
+    - **Kategorien** (part 9b): the genres of the 100 most watched categories, as Twitch names them in
+      the interface language, without IRL and Creative, which are content types. The list then holds
+      the genre's categories, also those beyond the 100; with "E-Sport" all of the genre's, as Twitch
+      does not say which are played as esports (as on macOS). An unknown genre is refused with the
+      system's beep, and the text stays. The genre called exactly like the text is the first
+      suggestion, the others follow by name – deliberately not as on macOS, where "Shooter", the
+      field's own example, with Return chooses "Egoshooter" once the suggestions are there.
+  - Twitch is asked in the interface language (part 9b): some categories have a German name there
+    ("Kunst", "Musik"), shown wherever a category is named, as on macOS.
   - Stream grid: columns from 270 px, 14 px apart, rows 22 px apart. Category grid: from 140 px,
     rows 20 px apart. Channels in the search: from 300 px, 10 / 4 px apart.
   - Stream tile (a button, no card frame): 16 : 9 picture, radius 10; under the pointer the picture
@@ -583,11 +600,10 @@ Built (stage 1, part 2):
   (Werbepausen, Ausgeblendet, Gesperrte Anfragen); "Filter und Protokoll …" opens the tab. The
   switch restarts the stream in place – bar and popover stay.
 
-Planned (follow the macOS app until built): provider switcher and marks, hiding, scheduled tiles, the genre search on Kategorien and the
-tag search on a category's page, the rest of the player bar (replay, clip, recording),
-replay, logo and launch splash, onboarding, first-steps card, clip
-tiles and player, "Für dich" and "Clip-Feed", multiview, "Dein Geschmack", sidebar
-recommendations, clip download.
+Planned (follow the macOS app until built): provider switcher and marks, hiding, scheduled tiles,
+the rest of the player bar (replay, clip, recording), replay, logo and launch splash, onboarding,
+first-steps card, clip tiles and player, "Für dich" and "Clip-Feed", multiview, "Dein Geschmack",
+sidebar recommendations, clip download.
 
 ## Motion
 

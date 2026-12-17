@@ -5,7 +5,10 @@ import { channelStatuses, gqlQuery } from '../src/main/twitch';
 // The main process's Twitch requests, with Electron's fetch stubbed: what Twitch's GraphQL
 // interface answers, and what it does not.
 const fetch = vi.hoisted(() => vi.fn<(url: string, init?: RequestInit) => Promise<Response>>());
-vi.mock('electron', () => ({ net: { fetch }, app: { getPath: () => '' } }));
+vi.mock('electron', () => ({
+  net: { fetch },
+  app: { getPath: () => '', getPreferredSystemLanguages: () => ['de-AT', 'en-US'] },
+}));
 
 /** An answer whose body breaks off while it arrives (a timeout, a dropped connection). */
 function brokenOff(error: Error): Response {
@@ -36,6 +39,12 @@ describe('a GraphQL query (the macOS app’s TwitchError)', () => {
   it('hands back the data', async () => {
     fetch.mockResolvedValueOnce(Response.json({ data: { user: { id: '1' } } }));
     await expect(gqlQuery('query { user { id } }', {})).resolves.toEqual({ user: { id: '1' } });
+  });
+
+  it('asks in the interface language: the names of genres and of some categories come in it', async () => {
+    fetch.mockResolvedValueOnce(Response.json({ data: {} }));
+    await gqlQuery('query { games }', {});
+    expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get('Accept-Language')).toBe('de');
   });
 
   it('names Twitch’s status, its message, and an answer it cannot read', async () => {

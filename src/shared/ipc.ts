@@ -5,7 +5,7 @@
 // process only answers frames that belong to the app itself (see src/main/security.ts).
 
 import type { Language } from './language';
-import type { CategoryWithTags, ContentType, BrowseStream, StreamLanguage, StreamSort } from './browse';
+import type { CategoryWithTags, ContentType, BrowseStream, GameTag, StreamLanguage, StreamSort } from './browse';
 import type { AdSwitchCandidate, HistoryRecord, LibraryState } from './library';
 import type { BlockerEvent, BlockerState, FilterReport } from './blocker';
 import type { DataNotice, DataState, FolderTarget } from './dataFiles';
@@ -52,6 +52,7 @@ export const Channel = {
   settingsShowTab: 'settings:show-tab',
   browseStreams: 'browse:streams',
   browseCategories: 'browse:categories',
+  browseGenres: 'browse:genres',
   browseCategoryStreams: 'browse:category-streams',
   browseTags: 'browse:tags',
   twitchVideos: 'twitch:videos',
@@ -170,12 +171,16 @@ export interface LurkApi {
       sort: StreamSort,
       tag: string | null,
     ): Promise<BrowseStream[]>;
-    categories(content: ContentType): Promise<CategoryWithTags[]>;
-    /** A category's box art and viewers with its live streams. */
+    /** The categories of a content type, of one genre (its id) when given. */
+    categories(content: ContentType, genreId: string | null): Promise<CategoryWithTags[]>;
+    /** The genres of the most watched categories, by name. */
+    genres(): Promise<GameTag[]>;
+    /** A category's box art and viewers with its live streams, of one tag when given. */
     categoryStreams(
       name: string,
       language: StreamLanguage,
       sort: StreamSort,
+      tag: string | null,
     ): Promise<{ game: Game | null; streams: BrowseStream[] }>;
     tags(query: string): Promise<string[]>;
   };

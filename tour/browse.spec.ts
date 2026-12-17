@@ -1,5 +1,5 @@
-// Tour, part "lists": Entdecken with its filters and the live preview, Kategorien and a category's
-// page, the search's "Alle Ergebnisse". Needs network (as the GitHub runners have). Screenshots in
+// Tour, part "lists": Entdecken with its filters and the live preview, Kategorien with its genres, a
+// category's page with its tag, the search's "Alle Ergebnisse". Needs network (as the GitHub runners have). Screenshots in
 // tour/out/<platform>/. The sort and language pickers open system menus, which Playwright cannot
 // click; the tour changes those settings directly and checks what the page makes of them, and answers
 // the language's menu itself once, in the settings and on the page.
@@ -59,6 +59,10 @@ test.afterAll(async () => {
 const front = () => page.locator('.page-layer:not(.is-covered)');
 const tiles = () => front().locator('.stream-tile');
 const subtitle = () => front().locator('.page-subtitle');
+const tagField = () => front().getByRole('combobox', { name: browse.tag.label, exact: true });
+/** The × of the capsule a chosen tag or genre shows as (exact: the tiles are buttons named by their titles). */
+const removeTag = (tag: string) =>
+  front().getByRole('button', { name: browse.tag.removeNamed.replace('{{tag}}', tag), exact: true });
 
 /** Whether `locator` shows within `timeout`, for the steps that then ask Twitch again. */
 const within = (locator: Locator, timeout: number): Promise<boolean> =>
@@ -85,6 +89,28 @@ async function searchAnswered(): Promise<boolean> {
     // The failure gives way to a spinner until Twitch answers again.
     if (await within(section, 15_000)) return true;
   }
+}
+
+/** Types "Deutsch" into the page's tag field and takes a tag from Twitch's suggestions; its name. */
+async function chooseTag(): Promise<string> {
+  const options = front().getByRole('option');
+  // A tag in plain letters: Twitch suggests tags in decorative letters too ("DᴇᴜᴛꜱᴄʜEɴɢʟɪꜱᴄʜ"), and
+  // finds no stream for them (CI, 2026-11-24). "Deutsch" itself when listed: Twitch does not list it
+  // first, and a compound tag may have nobody live.
+  const plain = options.filter({ hasText: /^\s*[A-Za-zÄÖÜäöüß0-9]+\s*$/ });
+  const exact = options.filter({ hasText: /^\s*deutsch\s*$/i });
+  // Twitch now and then fails the suggestions or lets them time out (CI, 2026-11-24), and Lurk asks
+  // again only when the text changes: the tour types it again, as a person would.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await tagField().fill('');
+    await tagField().fill('Deutsch');
+    if (await within(plain.first(), 8_000)) break;
+  }
+  await expect(plain.first()).toBeVisible();
+  const option = (await exact.count()) > 0 ? exact.first() : plain.first();
+  const tag = (await option.textContent())!.trim();
+  await option.click();
+  return tag;
 }
 
 test('Entdecken shows live streams as tiles', async () => {
@@ -175,30 +201,11 @@ test('"Sprache der Streams" in the settings and the language on the page are one
 test('a tag from the suggestions filters and shows as a capsule', async () => {
   // Up to three rounds of suggestions, then the tag's list asked again by shown().
   test.setTimeout(240_000);
-  const field = front().getByRole('combobox', { name: browse.tag.label, exact: true });
-  const options = front().getByRole('option');
-  // A tag in plain letters: Twitch suggests tags in decorative letters too ("DᴇᴜᴛꜱᴄʜEɴɢʟɪꜱᴄʜ"), and
-  // finds no stream for them (CI, 2026-11-24). "Deutsch" itself when listed: Twitch does not list it
-  // first, and a compound tag may have nobody live.
-  const plain = options.filter({ hasText: /^\s*[A-Za-zÄÖÜäöüß0-9]+\s*$/ });
-  const exact = options.filter({ hasText: /^\s*deutsch\s*$/i });
-  // Twitch now and then fails the suggestions or lets them time out (CI, 2026-11-24), and Lurk asks
-  // again only when the text changes: the tour types it again, as a person would.
-  for (let attempt = 0; attempt < 3; attempt++) {
-    if (attempt > 0) await field.fill('');
-    await field.fill('Deutsch');
-    if (await within(plain.first(), 8_000)) break;
-  }
-  await expect(plain.first()).toBeVisible();
-  const option = (await exact.count()) > 0 ? exact.first() : plain.first();
-  const tag = (await option.textContent())!.trim();
-  await option.click();
+  const tag = await chooseTag();
   await expect(subtitle()).toContainText(`#${tag}`);
-  // Exact: the tiles are buttons named by their stream titles.
-  const remove = front().getByRole('button', { name: browse.tag.removeNamed.replace('{{tag}}', tag), exact: true });
-  await expect(remove).toBeVisible();
+  await expect(removeTag(tag)).toBeVisible();
   await shown(page, tiles().first());
-  await remove.click();
+  await removeTag(tag).click();
   await expect(subtitle()).not.toContainText('#');
 });
 
@@ -255,6 +262,98 @@ test('Kategorien opens a category with its streams', async () => {
   await shown(page, tiles().first());
   await expect(subtitle()).toContainText(browse.sort.VIEWER_COUNT);
   await page.screenshot({ path: path.join(screenshots, '14-kategorie.png') });
+});
+
+test('a tag filters the category page and stays with it', async () => {
+  // Three lists, each asked again by shown(), and up to three rounds of suggestions.
+  test.setTimeout(420_000);
+  const { categorySort, language } = { categorySort: 'RECENT', language: 'DE' } as const;
+  const tag = await chooseTag();
+  await expect(removeTag(tag)).toBeVisible();
+  // The line keeps the whole category's viewers in front; the tag comes last.
+  await expect(subtitle()).toHaveText(
+    new RegExp(`\\d.* · ${browse.sort.VIEWER_COUNT} · ${browse.language.all} · #${tag}$`),
+  );
+  await shown(page, tiles().first());
+  await page.screenshot({ path: path.join(screenshots, '14-kategorie-tag.png') });
+  // Another sort and language ask again with the tag.
+  await page.evaluate((patch) => window.lurk.settings.update({ browse: patch }), { categorySort, language });
+  await expect(subtitle()).toHaveText(
+    new RegExp(`${browse.sort[categorySort]} · ${browse.language[language]} · #${tag}$`),
+  );
+  await shown(page, front().locator('.stream-tile, .empty-state'));
+  // Covered by another page and back: as it was.
+  const search = page.getByRole('combobox', { name: shell.search.label, exact: true });
+  await search.fill('twitch.tv/twitch');
+  await search.press('Enter');
+  await expect(tagField()).toHaveCount(0);
+  await page.getByRole('button', { name: shell.back, exact: true }).click();
+  await expect(removeTag(tag)).toBeVisible();
+  await page.evaluate(() => window.lurk.settings.update({ browse: { categorySort: 'VIEWER_COUNT', language: '' } }));
+  await removeTag(tag).click();
+  await expect(subtitle()).not.toContainText('#');
+  await shown(page, tiles().first());
+  // Any text is a tag; nobody uses this one, and the page says so.
+  await tagField().fill('zzzlurktour');
+  await tagField().press('Enter');
+  await expect(subtitle()).toContainText('#zzzlurktour');
+  await shown(page, front().getByRole('heading', { level: 2, name: browse.streams.emptyTitle, exact: true }));
+  await expect(front().getByText(browse.streams.emptyText, { exact: true })).toBeVisible();
+  await removeTag('zzzlurktour').click();
+  await shown(page, tiles().first());
+});
+
+test('Kategorien finds a genre, and refuses an unknown one', async () => {
+  // Up to four lists, each asked again by shown(), and up to three rounds of typing.
+  test.setTimeout(420_000);
+  await page.getByRole('navigation').getByRole('button', { name: shell.nav.categories, exact: true }).click();
+  const categories = front().locator('.category-tile');
+  await shown(page, categories.first());
+  await expect(tagField()).toHaveAttribute('placeholder', browse.categories.genrePlaceholder);
+  // The field's own example, called so in German and English. In German "Egoshooter" holds it too and
+  // comes first by name, but the exact one is the first suggestion, marked for Return. The genres come
+  // a moment after the list; a text typed before gets its suggestions when it is typed again.
+  const genre = 'Shooter';
+  const options = front().getByRole('option');
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await tagField().fill('');
+    await tagField().fill(genre.toLowerCase());
+    if (await within(options.first(), 8_000)) break;
+  }
+  await expect(options.first()).toHaveText(genre);
+  await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(screenshots, '13-kategorien-genre-suche.png') });
+  await tagField().press('Enter');
+  await expect(subtitle()).toHaveText([browse.categories.allTopics, browse.sort.VIEWER_COUNT, `#${genre}`].join(' · '));
+  await expect(removeTag(genre)).toBeVisible();
+  await shown(page, categories.first());
+  // More than the most watched hundred hold: Twitch's own list of the genre, most watched first.
+  expect(await categories.count()).toBeGreaterThan(20);
+  await page.screenshot({ path: path.join(screenshots, '13-kategorien-genre.png') });
+  // The genre stays with another content type; music has no shooters, and the page says so.
+  await front().getByRole('radio', { name: browse.content.music }).click();
+  await expect(subtitle()).toHaveText([browse.content.music, browse.sort.VIEWER_COUNT, `#${genre}`].join(' · '));
+  await shown(page, front().getByText(browse.categories.emptyText, { exact: true }));
+  await front().getByRole('radio', { name: browse.content.all, exact: true }).click();
+  await removeTag(genre).click();
+  await expect(subtitle()).not.toContainText('#');
+  await shown(page, categories.first());
+
+  // An unknown genre: the system's beep – counted here, not heard – and the text stays in the field.
+  await app.evaluate(({ shell: system }) => {
+    const counted = globalThis as unknown as { tourBeeps: number };
+    counted.tourBeeps = 0;
+    system.beep = () => void (counted.tourBeeps += 1);
+  });
+  const beeps = () => app.evaluate(() => (globalThis as unknown as { tourBeeps: number }).tourBeeps);
+  await tagField().fill('zzzlurktour');
+  await tagField().press('Enter');
+  await expect.poll(beeps).toBe(1);
+  await expect(tagField()).toHaveValue('zzzlurktour');
+  await expect(tagField()).toBeFocused();
+  await expect(subtitle()).not.toContainText('#');
+  await tagField().fill('');
 });
 
 test('the search lists channels and categories on its own page', async () => {
