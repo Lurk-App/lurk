@@ -110,6 +110,8 @@ export function writeFileAtomicSync(file: string, text: string): void {
   const temporary = lastTemporaryOf(file);
   try {
     writeFlushedSync(temporary, text);
+    // The system may already have been asked to rename the other one, and would do it after this one.
+    removeQuietly(temporaryOf(file));
     whileLockedSync(() => renameSync(temporary, file));
   } catch (error) {
     removeQuietly(temporary);

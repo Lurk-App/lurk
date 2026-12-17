@@ -48,6 +48,8 @@ const files = () => fs.readdirSync(electron.folder).sort();
 const bytes = (name: string) => fs.readFileSync(inFolder(name));
 const text = (name: string) => fs.readFileSync(inFolder(name), 'utf8');
 const put = (name: string, content: string | Buffer) => fs.writeFileSync(inFolder(name), content);
+/** How Lurk called a write: with `flush`, it returns only once the file is on the disk. */
+const flushed = expect.objectContaining({ flush: true });
 /** The files a start kept: "library-unlesbar-…", "library-sicherung-…". */
 const kept = (word: 'unlesbar' | 'sicherung') => files().filter((name) => name.includes(`-${word}-`));
 
@@ -141,6 +143,10 @@ describe('a start with files that are in order', () => {
       fileText({ adBreaks: 4, adSeconds: 90.5, adSegments: 40, blockedRequests: 7 }),
     );
     expect(text('eigene-filter.txt')).toBe('||example.com^\n');
+    // Each was on the disk before it took the place of the old one.
+    expect(vi.mocked(lurk.writeFile).mock.calls).toEqual(
+      Array(3).fill([expect.anything(), expect.anything(), flushed]),
+    );
     // No copy, no temporary file, nothing to tell.
     expect(files()).toEqual(['eigene-filter.txt', 'library.json', 'settings.json', 'werbeblocker.json']);
     expect(dataNotices.take()).toEqual([]);
@@ -357,6 +363,8 @@ describe('a file that cannot be read', () => {
     put('library.json', fileText(library));
     fs.chmodSync(inFolder('library.json'), 0o000);
     const { libraryStore, dataNotices } = await start();
+    // Also when this is the first thing anybody asks.
+    expect(libraryStore.blocked).toBe(true);
     libraryStore.subscribe([channel('7', 'carla')]);
     await libraryStore.flush();
     libraryStore.unsubscribe('7');
@@ -463,6 +471,11 @@ describe('a file with single broken or unknown entries', () => {
     libraryStore.flushSync();
     expect(text(kept('sicherung')[0]!)).toBe(damaged);
     expect(logins(stored())).toEqual(['anna']);
+    // The copy and the new file: each on the disk before the next step.
+    expect(vi.mocked(lurk.writeFileSync).mock.calls).toEqual([
+      [inFolder(kept('sicherung')[0]!), expect.anything(), flushed],
+      [inFolder('library.json.last.tmp'), expect.anything(), flushed],
+    ]);
   });
 
   it('writes nothing without the copy, and tries again', async () => {
@@ -481,6 +494,30 @@ describe('a file with single broken or unknown entries', () => {
 
     // Room again: the change is still known.
     await libraryStore.flush();
+    expect(text(kept('sicherung')[0]!)).toBe(damaged);
+    expect(logins(stored())).toEqual(['anna']);
+  });
+
+  it('writes nothing while the original cannot be read for the copy', async () => {
+    put('library.json', damaged);
+    const { libraryStore } = await start();
+    libraryStore.unsubscribe('2');
+    // Another program took hold of the file after the start, and does not let go.
+    vi.mocked(lurk.readFileSync).mockImplementation(() => {
+      throw failure('EBUSY');
+    });
+    await libraryStore.flush();
+    libraryStore.flushSync();
+    await libraryStore.flush();
+    expect(files()).toEqual(['library.json']);
+    expect(text('library.json')).toBe(damaged);
+    expect(lurk.writeFile).not.toHaveBeenCalled();
+    expect(lurk.writeFileSync).not.toHaveBeenCalled();
+
+    // Free again: the change is still known, and the copy comes first.
+    vi.mocked(lurk.readFileSync).mockReset();
+    await libraryStore.flush();
+    expect(files()).toEqual([...kept('sicherung'), 'library.json'].sort());
     expect(text(kept('sicherung')[0]!)).toBe(damaged);
     expect(logins(stored())).toEqual(['anna']);
   });
@@ -574,13 +611,48 @@ describe('a write that fails', () => {
     expect(logins(stored())).toEqual(['anna']);
     expect(kept('sicherung')).toHaveLength(1);
     expect(console.error).not.toHaveBeenCalled();
+  });
 
-    // A full disk shows at the same moment on some systems, and is one.
-    vi.mocked(lurk.writeFile).mockRejectedValue(Object.assign(failure('ENOSPC'), { syscall: 'fsync' }));
-    libraryStore.unsubscribe('1');
+  it('is one where a full disk shows only with the question whether the file is on the disk', async () => {
+    put('library.json', fileText({ ...library, version: 2 }));
+    const { libraryStore } = await start();
+    const half = (file: unknown) => {
+      fs.writeFileSync(file as string, '{"subscr');
+      throw Object.assign(failure('ENOSPC'), { syscall: 'fsync' });
+    };
+    const unchanged = () => {
+      expect(files()).toEqual(['library.json']);
+      expect(text('library.json')).toBe(fileText({ ...library, version: 2 }));
+      expect(console.error).toHaveBeenCalled();
+      vi.mocked(console.error).mockClear();
+    };
+    // The copy of the original.
+    vi.mocked(lurk.writeFileSync).mockImplementation(half);
+    libraryStore.unsubscribe('2');
     await libraryStore.flush();
+    unchanged();
+    expect(lurk.writeFile).not.toHaveBeenCalled();
+
+    // The file itself, with room for the copy: the asynchronous write, then the one of the last moments.
+    vi.mocked(lurk.writeFileSync).mockReset();
+    vi.mocked(lurk.writeFile).mockImplementation(async (file) => half(file));
+    await libraryStore.flush();
+    const copy = kept('sicherung');
+    expect(copy).toHaveLength(1);
+    fs.rmSync(inFolder(copy[0]!));
+    unchanged();
+    vi.mocked(lurk.writeFileSync).mockImplementation(half);
+    libraryStore.flushSync();
+    unchanged();
+    await libraryStore.flush();
+    unchanged();
+
+    // Room again.
+    vi.mocked(lurk.writeFileSync).mockReset();
+    vi.mocked(lurk.writeFile).mockReset();
+    await libraryStore.flush();
+    expect(files()).toEqual(['library.json']);
     expect(logins(stored())).toEqual(['anna']);
-    expect(console.error).toHaveBeenCalled();
   });
 
   it.runIf(hasPermissions)('never rejects at the end, in a folder Lurk may not write to', async () => {
@@ -595,6 +667,7 @@ describe('a write that fails', () => {
     settingsStore.flushSync();
     blocker.flushSync();
     await expect(blocker.saveFilters('||neu.example^')).rejects.toThrow();
+    await Promise.all([libraryStore.flush(), settingsStore.flush(), blocker.flush()]);
     expect(files()).toEqual(['library.json']);
     expect(text('library.json')).toBe(fileText(library));
   });
@@ -674,6 +747,7 @@ describe('writes that meet', () => {
     blocker.flushSync();
     expect(lurk.writeFileSync).not.toHaveBeenCalled();
     await Promise.all([libraryStore.flush(), settingsStore.flush(), blocker.flush()]);
+    expect(lurk.writeFile).not.toHaveBeenCalled();
     expect(files()).toEqual(['library.json', 'settings.json', 'werbeblocker.json']);
   });
 
@@ -724,16 +798,104 @@ describe('writes that meet', () => {
     expect(text('settings.json')).toContain('"volume": 0.3');
   });
 
-  it('what a crash left of a write is not read, and goes once the file itself is whole', async () => {
+  it('at the end of a Windows session: nor does a rename the system was already asked for', async () => {
+    const { settingsStore } = await start();
+    let proceed = () => {};
+    const held = new Promise<void>((resolve) => (proceed = resolve));
+    vi.mocked(lurk.rename).mockImplementationOnce(async (from, to) => {
+      await held;
+      fs.renameSync(from, to);
+    });
+    settingsStore.update({ player: { volume: 0.1 } });
+    await vi.waitFor(() => expect(lurk.rename).toHaveBeenCalled());
+    settingsStore.update({ player: { volume: 0.2 } });
+    settingsStore.flushSync();
+    expect(text('settings.json')).toContain('"volume": 0.2');
+    proceed();
+    await settingsStore.flush();
+    expect(text('settings.json')).toContain('"volume": 0.2');
+    expect(files()).toEqual(['settings.json']);
+    // The newest state is in the file: nothing failed.
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it('at the end of a Windows session: a file in use is tried three times, then once more behind it', async () => {
     put('library.json', fileText(library));
+    const { libraryStore } = await start();
+    const locked = (code: string) => () => {
+      throw failure(code);
+    };
+    libraryStore.addWatchTime('1', 5);
+    vi.mocked(lurk.renameSync).mockImplementationOnce(locked('EACCES')).mockImplementationOnce(locked('EBUSY'));
+    libraryStore.flushSync();
+    expect(stored().watchTime).toEqual({ '1': 305, '2': 45 });
+    expect(console.error).not.toHaveBeenCalled();
+
+    libraryStore.unsubscribe('2');
+    vi.mocked(lurk.renameSync)
+      .mockImplementationOnce(locked('EPERM'))
+      .mockImplementationOnce(locked('EACCES'))
+      .mockImplementationOnce(locked('EPERM'));
+    libraryStore.flushSync();
+    // The old file, and nothing half beside it.
+    expect(files()).toEqual(['library.json']);
+    expect(logins(stored())).toEqual(['anna', 'bert']);
+    expect(console.error).toHaveBeenCalledTimes(1);
+    // Nobody asks again (no flush): the change is saved as soon as the file is free.
+    await vi.waitFor(() => expect(logins(stored())).toEqual(['anna']));
+    expect(files()).toEqual(['library.json']);
+  });
+
+  it('at the end of a Windows session: a full disk does not stop the write on its way', async () => {
+    const { settingsStore } = await start();
+    let proceed = () => {};
+    const held = new Promise<void>((resolve) => (proceed = resolve));
+    const full = (file: unknown) => {
+      fs.writeFileSync(file as string, '{"pri');
+      throw failure('ENOSPC');
+    };
+    vi.mocked(lurk.writeFile)
+      .mockImplementationOnce(async (file, content) => {
+        await held;
+        fs.writeFileSync(file as string, content as string);
+      })
+      .mockImplementation(async (file) => full(file));
+    settingsStore.update({ player: { volume: 0.1 } });
+    await vi.waitFor(() => expect(lurk.writeFile).toHaveBeenCalled());
+    // The disk had room for the first change only.
+    settingsStore.update({ player: { volume: 0.2 } });
+    vi.mocked(lurk.writeFileSync).mockImplementationOnce(full);
+    settingsStore.flushSync();
+    expect(files()).toEqual([]);
+    proceed();
+    await settingsStore.flush();
+    expect(text('settings.json')).toContain('"volume": 0.1');
+    expect(files()).toEqual(['settings.json']);
+
+    // Room again: the last change is still known.
+    vi.mocked(lurk.writeFile).mockReset();
+    await settingsStore.flush();
+    expect(text('settings.json')).toContain('"volume": 0.2');
+  });
+
+  it('what a crash left of a write is not read, and goes once the file itself is whole', async () => {
+    const whole = fileText(library);
+    put('library.json', whole);
     put('library.json.tmp', '{"subscriptions": [');
     put('library.json.last.tmp', '{"hist');
     const { libraryStore } = await start();
     expect(libraryStore.get()).toEqual(library);
     expect(files()).toEqual(['library.json']);
 
-    // Without the file itself they stay as they are, until a write needs the name.
-    fs.rmSync(inFolder('library.json'));
+    // Beside a broken file they stay until a write needs the name: one may be all there is of the library.
+    put('library.json', whole.slice(0, 40));
+    put('library.json.tmp', whole);
+    expect((await start()).libraryStore.get().subscriptions).toEqual([]);
+    expect(files()).toEqual([...kept('unlesbar'), 'library.json.tmp'].sort());
+    expect(text('library.json.tmp')).toBe(whole);
+    for (const name of files()) fs.rmSync(inFolder(name));
+
+    // Without the file itself as well.
     put('library.json.tmp', '{"subscriptions": [');
     const next = await start();
     expect(next.libraryStore.get().subscriptions).toEqual([]);

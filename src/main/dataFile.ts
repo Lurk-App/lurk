@@ -95,7 +95,10 @@ export class DataFile {
       this.copyOriginal();
       await writeFileAtomic(this.path, text, () => turn > this.overtaken);
       if (turn === this.turn) this.unsaved = null;
-    }).catch((error: unknown) => console.error(`Could not save ${this.name}`, error));
+    }).catch((error: unknown) => {
+      // What saveSync() overtook has nothing left to save.
+      if (turn > this.overtaken) console.error(`Could not save ${this.name}`, error);
+    });
   }
 
   /** Waits for the writes on their way; what a failed save() left is tried once more. Never rejects. */
@@ -108,18 +111,19 @@ export class DataFile {
 
   /**
    * Writes the text, or what save() has not finished, before it returns: at the end of a Windows
-   * session nothing waits for a promise. Never throws.
+   * session nothing waits for a promise. When that fails, the text is tried again behind a write still
+   * on its way, for as long as Lurk runs. Never throws.
    */
   saveSync(text: string | null = this.unsaved): void {
     if (this.isBlocked || text === null) return;
-    this.unsaved = text;
-    this.overtaken = ++this.turn;
     try {
       this.copyOriginal();
       writeFileAtomicSync(this.path, text);
+      this.overtaken = ++this.turn;
       this.unsaved = null;
     } catch (error) {
       console.error(`Could not save ${this.name}`, error);
+      this.save(text);
     }
   }
 

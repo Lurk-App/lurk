@@ -449,16 +449,18 @@ Built (stage 1, part 2):
   - Content nobody can make sense of (half a file, an empty one, no JSON): the file is set aside in
     the same folder, byte for byte, as `library-unlesbar-<Unix time>.json`, and Lurk begins without
     it. So does the macOS app with its library; its other files it writes over.
-  - Readable, with single entries Lurk does not know or cannot use (library.json, settings.json): the
-    others stay, and the first write first copies the original to `library-sicherung-<Unix time>.json`;
-    without the copy, nothing is written. Deliberately not as on macOS, where one broken entry sets the
-    whole library aside: it must not cost all subscriptions.
+  - Readable, with single entries Lurk does not know or cannot use (library.json, settings.json), or
+    with characters that are no UTF-8 (any of the files, such as own filters saved in Windows-1252):
+    the rest stays, and the first write first copies the original to
+    `library-sicherung-<Unix time>.json`; without the copy, nothing is written. Deliberately not as on
+    macOS, where one broken entry sets the whole library aside: it must not cost all subscriptions.
   - There, but not readable (no permission, or in use by another program for longer than 0.1 s): Lurk
     begins without it and writes nothing to it until the next start. A deliberate deviation: the macOS
     app takes the file for missing and writes over it.
   - A write that fails leaves the old file as it was, and is tried again with the next change and when
-    Lurk quits; for the own filters the tab says that nothing was saved. When Windows shuts down, restarts or logs off, Lurk saves what is pending before its
-    windows go (tested as a unit; not checked on Windows by hand).
+    Lurk quits; for the own filters the tab says that nothing was saved. When Windows shuts down,
+    restarts or logs off, Lurk saves what is pending before its windows go (tested as a unit; not
+    checked on Windows by hand).
 - **Dates** read in numbers, as the macOS app writes them: "vor 1 Tag", not "gestern".
 - **Settings "Datenschutz"** (part 5b, a raised hand as its tab symbol): the intro row "Kein Konto, keine Cookies", "Speichern"
   (Wiedergabeverlauf speichern, Position in Videos merken) and "Löschen" (both destructive, off while

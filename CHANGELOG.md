@@ -81,9 +81,9 @@ All notable changes to Lurk are listed here. The format follows
 - A data file that could not be used was taken for missing and written over, and the subscriptions and
   the history were gone. Now a broken library.json, settings.json, eigene-filter.txt or
   werbeblocker.json is set aside under a new name in the data folder, as the macOS app does with its
-  library; before library.json or settings.json with single unknown or broken entries is written for the
-  first time, Lurk keeps a copy; and a file that is there but cannot be read is left alone until the
-  next start (the macOS app writes over it).
+  library; before library.json or settings.json with single unknown or broken entries, or a file that is
+  not in UTF-8, is written for the first time, Lurk keeps a copy; and a file that is there but cannot be
+  read is left alone until the next start (the macOS app writes over it).
 - The last changes and up to 30 seconds of watch time were lost when Windows shut down, restarted or
   logged off with Lurk open; Lurk now saves them first (not checked on Windows by hand). A change that
   could not be saved is tried again when Lurk quits.
