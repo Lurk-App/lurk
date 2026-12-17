@@ -303,6 +303,7 @@ interface RawStatusUser {
   login: string;
   displayName?: string | null;
   profileImageURL?: string | null;
+  followers?: { totalCount?: number | null } | null;
   stream?: {
     id: string;
     title?: string | null;
@@ -314,7 +315,7 @@ interface RawStatusUser {
   lastBroadcast?: { startedAt?: string | null } | null;
 }
 
-const statusFields = `id login displayName profileImageURL(width: 150)
+const statusFields = `id login displayName profileImageURL(width: 150) followers { totalCount }
   stream { id title viewersCount createdAt previewImageURL(width: 640, height: 360) game { id name displayName } }
   lastBroadcast { startedAt }`;
 
@@ -327,6 +328,7 @@ function toStatus(raw: RawStatusUser): ChannelStatus {
   };
   return {
     ref,
+    followers: raw.followers?.totalCount ?? null,
     stream: raw.stream
       ? {
           id: raw.stream.id,

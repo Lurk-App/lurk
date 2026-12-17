@@ -1,9 +1,16 @@
-// The search model behind the sidebar field: suggestions while typing, the highlight for the arrow
-// keys, a short pause before Twitch is asked, and a cache per term.
+// The search model behind the sidebar field: suggestions while typing – the subscriptions at once,
+// Twitch's after a short pause –, the highlight for the arrow keys, and a cache per term.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SearchResults } from '@shared/models';
-import { buildSuggestions, moveHighlight, searchDebounceMs, type Suggestion } from '@shared/search';
+import {
+  buildSuggestions,
+  highlightedRow,
+  moveHighlight,
+  searchDebounceMs,
+  type SearchContext,
+  type Suggestion,
+} from '@shared/search';
 
 export interface SearchModel {
   text: string;
@@ -15,20 +22,24 @@ export interface SearchModel {
   move(delta: number): void;
 }
 
-export function useSearch(): SearchModel {
+/** `context`: what Lurk knows about the user's channels (searchContext); kept by the caller between renders. */
+export function useSearch(context: SearchContext): SearchModel {
   const [text, setTextState] = useState('');
-  const [highlighted, setHighlighted] = useState<number | null>(null);
+  // The suggestion's id, not its row: the list re-orders while it is open.
+  const [marked, setMarked] = useState<string | null>(null);
   const [cache, setCache] = useState<ReadonlyMap<string, SearchResults>>(new Map());
   const [pending, setPending] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
 
   const term = text.trim();
   const key = term.toLowerCase();
-  const suggestions = buildSuggestions(term, cache.get(key));
+  const answer = cache.get(key);
+  const suggestions = useMemo(() => buildSuggestions(term, answer, context), [term, answer, context]);
+  const highlighted = highlightedRow(suggestions, marked);
 
   const setText = useCallback((value: string) => {
     setTextState(value);
-    setHighlighted(null);
+    setMarked(null);
   }, []);
 
   useEffect(() => {
@@ -50,9 +61,10 @@ export function useSearch(): SearchModel {
     return () => window.clearTimeout(timer.current);
   }, [key, term, cache]);
 
+  // Gone from the list: not marked again should it come back.
   useEffect(() => {
-    if (highlighted !== null && highlighted >= suggestions.length) setHighlighted(null);
-  }, [highlighted, suggestions.length]);
+    if (marked !== null && highlighted === null) setMarked(null);
+  }, [marked, highlighted]);
 
   return {
     text,
@@ -60,7 +72,11 @@ export function useSearch(): SearchModel {
     suggestions,
     loading: pending !== null && pending === key,
     highlighted,
-    setHighlighted,
-    move: (delta) => setHighlighted((current) => moveHighlight(current, delta, suggestions.length)),
+    setHighlighted: (index) => setMarked(index === null ? null : (suggestions[index]?.id ?? null)),
+    move: (delta) =>
+      setMarked((current) => {
+        const row = moveHighlight(highlightedRow(suggestions, current), delta, suggestions.length);
+        return row === null ? null : (suggestions[row]?.id ?? null);
+      }),
   };
 }

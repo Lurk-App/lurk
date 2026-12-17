@@ -1,8 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { parseTwitchLink, twitchUrl } from '@shared/links';
+import { normalizeLibrary } from '@shared/library';
 import type { ChannelInfo } from '@shared/models';
-import { buildSuggestions, channelScore, emptySearchContext, moveHighlight, type SearchContext } from '@shared/search';
+import {
+  buildSuggestions,
+  channelScore,
+  emptySearchContext,
+  highlightedRow,
+  moveHighlight,
+  searchContext,
+  type SearchContext,
+  type Suggestion,
+} from '@shared/search';
 import { applyPatch, defaultSettings, normalizeSettings } from '@shared/settings';
+import { emptyLiveState, type ChannelStatus, type LiveState } from '@shared/subscriptions';
 
 function channel(login: string, options: { viewers?: number; followers?: number; id?: string } = {}): ChannelInfo {
   return {
@@ -99,6 +110,128 @@ describe('suggestions', () => {
     expect(moveHighlight(2, 1, 3)).toBe(0);
     expect(moveHighlight(0, -1, 3)).toBe(2);
     expect(moveHighlight(null, 1, 0)).toBeNull();
+  });
+});
+
+/** A library with these subscriptions (id = login here) and watch times. */
+function libraryOf(subscriptions: [id: string, login: string][], watchTime: Record<string, number> = {}) {
+  return normalizeLibrary({
+    subscriptions: subscriptions.map(([id, login]) => ({ id, login, displayName: login.toUpperCase() })),
+    watchTime,
+  });
+}
+
+/** The live status's answer about a channel: offline without `viewers`. */
+function status(id: string, login: string, followers: number | null, viewers?: number): ChannelStatus {
+  const ref = { id, login, displayName: login, profileImageURL: 'https://example.com/a.png' };
+  return {
+    ref,
+    followers,
+    stream:
+      viewers === undefined
+        ? null
+        : {
+            id: `s${id}`,
+            title: 'Live',
+            viewersCount: viewers,
+            startedAt: null,
+            previewImageURL: null,
+            game: null,
+            broadcaster: ref,
+          },
+    lastLiveAt: null,
+  };
+}
+
+const liveOf = (...statuses: ChannelStatus[]): LiveState => ({
+  ...emptyLiveState,
+  statuses: Object.fromEntries(statuses.map((entry) => [entry.ref.id, entry])),
+});
+
+const logins = (list: Suggestion[]) => list.flatMap((s) => (s.kind === 'channel' ? [s.channel.ref.login] : []));
+
+describe('suggestions that know the subscriptions', () => {
+  const library = libraryOf([
+    ['1', 'gronkh'],
+    ['2', 'gronky'],
+    ['3', 'other'],
+  ]);
+
+  it('lists a subscription before Twitch answers, with its followers and its stream', () => {
+    const context = searchContext(library, liveOf(status('1', 'gronkh', 1_800_000, 900), status('2', 'gronky', 5)));
+    const list = buildSuggestions('GRON', undefined, context);
+    expect(list.map((s) => s.kind)).toEqual(['channel', 'channel', 'all']);
+    expect(list[0]).toMatchObject({
+      subscribed: true,
+      channel: { ref: { login: 'gronkh' }, followers: 1_800_000, stream: { viewersCount: 900 } },
+    });
+    expect(list[1]).toMatchObject({ subscribed: true, channel: { followers: 5, stream: null } });
+  });
+
+  it('knows a subscription without a live status by its stored name only', () => {
+    const context = searchContext(library, null);
+    expect(buildSuggestions('other', undefined, context)[0]).toEqual({
+      kind: 'channel',
+      id: 'c-3',
+      subscribed: true,
+      channel: {
+        ref: { id: '3', login: 'other', displayName: 'OTHER', profileImageURL: null },
+        followers: null,
+        stream: null,
+      },
+    });
+    expect(searchContext(null, null)).toBe(emptySearchContext);
+  });
+
+  it('takes Twitch’s newer answer for a subscription and keeps its heart', () => {
+    const context = searchContext(library, liveOf(status('1', 'gronkh', 10)));
+    const remote = { channels: [channel('gronkh', { id: '1', viewers: 7, followers: 11 })], categories: [] };
+    const list = buildSuggestions('gronkh', remote, context);
+    expect(list.filter((s) => s.kind === 'channel')).toHaveLength(1);
+    expect(list[0]).toMatchObject({ subscribed: true, channel: { followers: 11, stream: { viewersCount: 7 } } });
+  });
+
+  it('orders by watch time, also for a channel that is not subscribed', () => {
+    const watched = libraryOf(
+      [
+        ['1', 'lurka'],
+        ['2', 'lurkb'],
+      ],
+      { '2': 36_000, '9': 36_000 },
+    );
+    const context = searchContext(watched, null);
+    expect(logins(buildSuggestions('lurk', undefined, context))).toEqual(['lurkb', 'lurka']);
+    const remote = { channels: [channel('lurkc', { id: '8' }), channel('lurkd', { id: '9' })], categories: [] };
+    expect(logins(buildSuggestions('lurk', remote, context))).toEqual(['lurkb', 'lurka', 'lurkd', 'lurkc']);
+  });
+
+  it('keeps at most six channels, the subscriptions among them', () => {
+    const many = libraryOf(Array.from({ length: 5 }, (_, i): [string, string] => [`${i + 1}`, `abc${i}`]));
+    const remote = {
+      channels: Array.from({ length: 10 }, (_, i) => channel(`abcx${i}`, { id: `${100 + i}`, followers: 10 })),
+      categories: [],
+    };
+    const list = buildSuggestions('abc', remote, searchContext(many, null)).filter((s) => s.kind === 'channel');
+    expect(list.map((s) => s.kind === 'channel' && s.subscribed)).toEqual([true, true, true, true, true, false]);
+  });
+
+  it('keeps the highlight on the suggestion when the list re-orders, and drops it with the suggestion', () => {
+    const early = buildSuggestions('gron', undefined, searchContext(library, liveOf(status('2', 'gronky', 5, 900))));
+    expect(logins(early)).toEqual(['gronky', 'gronkh']);
+    const marked = early[0]!.id;
+    expect(highlightedRow(early, marked)).toBe(0);
+    // Twitch answers: gronky has gone offline and gronkh is live, so the two change places.
+    const remote = {
+      channels: [channel('gronkh', { id: '1', viewers: 1447, followers: 1_800_000 }), channel('gronky', { id: '2' })],
+      categories: [],
+    };
+    const late = buildSuggestions('gron', remote, searchContext(library, null));
+    expect(logins(late)).toEqual(['gronkh', 'gronky']);
+    expect(highlightedRow(late, marked)).toBe(1);
+    // Unsubscribed elsewhere meanwhile, and Twitch does not list it.
+    const gone = buildSuggestions('gron', undefined, searchContext(libraryOf([['1', 'gronkh']]), null));
+    expect(highlightedRow(gone, marked)).toBeNull();
+    expect(highlightedRow(gone, null)).toBeNull();
   });
 });
 

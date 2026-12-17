@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFailure } from '@shared/loadFailure';
-import { gqlQuery } from '../src/main/twitch';
+import { channelStatuses, gqlQuery } from '../src/main/twitch';
 
 // The main process's Twitch requests, with Electron's fetch stubbed: what Twitch's GraphQL
 // interface answers, and what it does not.
@@ -53,5 +53,21 @@ describe('a GraphQL query (the macOS app’s TwitchError)', () => {
     const timeout = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
     expect(await failureOf(brokenOff(timeout))).toBeNull();
     expect(await failureOf(brokenOff(new Error('net::ERR_CONNECTION_RESET')))).toBeNull();
+  });
+});
+
+describe('the live status of the subscriptions', () => {
+  beforeEach(() => fetch.mockReset());
+
+  it('carries the followers, for the search’s suggestions', async () => {
+    const user = { id: '1', login: 'anna', displayName: 'Anna', profileImageURL: null, stream: null };
+    const users = [
+      { ...user, followers: { totalCount: 1_800_000 } },
+      { ...user, id: '2', followers: null },
+    ];
+    fetch.mockResolvedValueOnce(Response.json({ data: { users } }));
+    const statuses = await channelStatuses(['1', '2']);
+    expect(statuses.map(({ followers }) => followers)).toEqual([1_800_000, null]);
+    expect(String(fetch.mock.calls[0]?.[1]?.body)).toContain('followers { totalCount }');
   });
 });

@@ -18,6 +18,7 @@ export interface Subscription {
 /** What Lurk knows about a subscribed channel right now (not stored). */
 export interface ChannelStatus {
   ref: ChannelRef;
+  followers: number | null;
   stream: BrowseStream | null;
   /** Start of the last broadcast, ISO. */
   lastLiveAt: string | null;

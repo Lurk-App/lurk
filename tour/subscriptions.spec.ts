@@ -1,5 +1,6 @@
 // Tour, part "subscriptions": the empty Abos page, subscribing on a channel page and with the heart
-// in the search, the sidebar's live section and badge, export and import (the system's file dialogs
+// in the search, the sidebar's live section and badge, a subscription among the search's suggestions
+// (the tour holds and then gives Twitch's answer to that search), export and import (the system's file dialogs
 // answered by the tour), unsubscribing, the notification switch and the settings tab "Daten". Needs
 // network. Screenshots in tour/out/<platform>/.
 
@@ -160,6 +161,62 @@ test('a live row in the sidebar opens the player, and so does "Ansehen" in its m
   await row.click({ button: 'right' });
   await expect(page.locator('.page-layer:not(.is-covered) .player-page')).toBeVisible({ timeout: 15_000 });
   await expect(row).toHaveAttribute('aria-current', 'true');
+  await page.getByRole('button', { name: shell.back, exact: true }).click();
+});
+
+test('the search lists a subscription at once, and its highlight stays on it when Twitch answers', async () => {
+  // Most of its name: the subscription starts with it, and a made-up channel is called exactly so.
+  const term = live.login.slice(0, -1);
+  await app.evaluate(({ net, session }, name) => {
+    const state = { held: 0, answer: () => {} };
+    (globalThis as unknown as { tourSearch: typeof state }).tourSearch = state;
+    const gate = new Promise<void>((resolve) => (state.answer = resolve));
+    const ref = { id: '999999999999', login: name, displayName: name, profileImageURL: null };
+    const stream = { id: '1', title: 'Tour', viewersCount: 1_000_000, game: null };
+    // Only the search is the tour's; everything else goes on to Twitch.
+    session.defaultSession.protocol.handle('https', async (request) => {
+      const query = request.url.startsWith('https://gql.twitch.tv/') ? await request.clone().text() : '';
+      const channels = query.includes('searchFor(');
+      if (!channels && !query.includes('searchCategories('))
+        return net.fetch(request, { bypassCustomProtocolHandlers: true });
+      state.held += 1;
+      await gate;
+      const data = channels
+        ? { searchFor: { channels: { items: [{ ...ref, followers: { totalCount: 1_000_000 }, stream }] } } }
+        : { searchCategories: { edges: [] } };
+      return Response.json({ data });
+    });
+  }, term);
+  type Held = { held: number; answer(): void };
+  const search = page.getByRole('combobox', { name: shell.search.label, exact: true });
+  const options = page.getByRole('listbox', { name: shell.search.suggestions }).getByRole('option');
+  const subscription = options.filter({ has: page.getByRole('img', { name: shell.search.subscribed, exact: true }) });
+  await search.fill(term);
+  // Twitch is being asked and has not answered (Lurk waits 10 s for it): the subscription is there,
+  // with its live status.
+  await expect(subscription).toHaveCount(1);
+  await expect(options).toHaveCount(2);
+  await expect(options.first().getByRole('img', { name: shell.search.subscribed, exact: true })).toBeVisible();
+  await expect(subscription.locator('.suggestion-subtitle')).toContainText(shell.search.live);
+  await expect.poll(() => app.evaluate(() => (globalThis as unknown as { tourSearch: Held }).tourSearch.held)).toBe(2);
+  await expect(page.getByRole('status', { name: shell.search.searching })).toBeVisible();
+  await search.press('ArrowDown');
+  await expect(subscription).toHaveAttribute('aria-selected', 'true');
+  // The pointer rests on its row; another channel takes that row with Twitch's answer.
+  await subscription.hover();
+  await app.evaluate(() => (globalThis as unknown as { tourSearch: Held }).tourSearch.answer());
+  await expect(options).toHaveCount(3);
+  await expect(options.first().locator('.suggestion-name')).toHaveText(term);
+  await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(subscription).toHaveAttribute('aria-selected', 'true');
+  await expect(search).toHaveAttribute('aria-activedescendant', (await subscription.getAttribute('id'))!);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(screenshots, '18-suche-abo.png') });
+  await app.evaluate(({ session }) => session.defaultSession.protocol.unhandle('https'));
+  // Return opens what was marked.
+  await search.press('Enter');
+  await expect(page.locator('.page-layer:not(.is-covered) .player-page')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.live-row').first()).toHaveAttribute('aria-current', 'true');
   await page.getByRole('button', { name: shell.back, exact: true }).click();
 });
 

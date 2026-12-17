@@ -4,8 +4,10 @@
 // Channel order: exact match, then subscribed, then live (by viewers), then your own viewing time,
 // then followers. A pasted twitch.tv link comes first; without one, "all results" comes last.
 
+import type { LibraryState } from './library';
 import { parseTwitchLink, type TwitchLink } from './links';
 import type { ChannelInfo, Game, SearchResults } from './models';
+import type { LiveState } from './subscriptions';
 
 export type Suggestion =
   | { kind: 'link'; id: string; link: TwitchLink }
@@ -13,7 +15,7 @@ export type Suggestion =
   | { kind: 'category'; id: string; game: Game }
   | { kind: 'all'; id: string; term: string };
 
-/** What Lurk knows locally about the user's channels. Empty until subscriptions exist. */
+/** What Lurk knows locally about the user's channels. Empty until the library is read. */
 export interface SearchContext {
   subscriptions: readonly ChannelInfo[];
   isSubscribed(id: string): boolean;
@@ -25,6 +27,26 @@ export const emptySearchContext: SearchContext = {
   isSubscribed: () => false,
   watchSeconds: () => 0,
 };
+
+/**
+ * The context from the subscriptions, their last live status and the watch time (also of channels
+ * that are not subscribed). A channel Twitch has not answered about yet is there without a stream and
+ * without followers, as on macOS.
+ */
+export function searchContext(library: LibraryState | null, live: LiveState | null): SearchContext {
+  if (!library) return emptySearchContext;
+  const subscribed = new Set(library.subscriptions.map((entry) => entry.id));
+  return {
+    subscriptions: library.subscriptions.map(({ id, login, displayName, profileImageURL }) => {
+      const status = live?.statuses[id];
+      return status
+        ? { ref: status.ref, followers: status.followers, stream: status.stream }
+        : { ref: { id, login, displayName, profileImageURL }, followers: null, stream: null };
+    }),
+    isSubscribed: (id) => subscribed.has(id),
+    watchSeconds: (id) => library.watchTime[id] ?? 0,
+  };
+}
 
 export const maxChannelSuggestions = 6;
 export const maxCategorySuggestions = 3;
@@ -94,4 +116,16 @@ export function moveHighlight(current: number | null, delta: number, count: numb
   if (count === 0) return null;
   const start = current ?? (delta > 0 ? -1 : count);
   return (((start + delta) % count) + count) % count;
+}
+
+/**
+ * The highlighted row in the list as it is now. The highlight belongs to the suggestion, not to its
+ * row: Twitch's answer, the live status and the watch time re-order an open list, and Return must
+ * open what was marked. A suggestion that is gone leaves no highlight. (The macOS app keeps the row,
+ * but re-orders its list only when Twitch answers.)
+ */
+export function highlightedRow(suggestions: readonly Suggestion[], id: string | null): number | null {
+  if (id === null) return null;
+  const row = suggestions.findIndex((suggestion) => suggestion.id === id);
+  return row < 0 ? null : row;
 }

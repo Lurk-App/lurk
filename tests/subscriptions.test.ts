@@ -20,6 +20,7 @@ function status(id: string, login: string, viewers: number | null, lastLiveAt: s
   const channel = ref(id, login);
   return {
     ref: channel,
+    followers: null,
     stream:
       viewers === null
         ? null

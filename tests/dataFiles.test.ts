@@ -471,7 +471,7 @@ describe('a file with single broken or unknown entries', () => {
       fs.renameSync(from, to);
     });
     libraryStore.updateChannels([
-      { ref: { ...channel('1', 'anna'), displayName: 'ANNA!' }, stream: null, lastLiveAt: null },
+      { ref: { ...channel('1', 'anna'), displayName: 'ANNA!' }, followers: null, stream: null, lastLiveAt: null },
     ]);
     await libraryStore.flush();
     const [copy] = kept('sicherung');

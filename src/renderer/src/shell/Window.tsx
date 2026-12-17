@@ -16,7 +16,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { ChevronLeft, Flame, Heart, History, LayoutGrid, PanelLeft, Settings, type LucideIcon } from 'lucide-react';
 import type { Platform } from '@shared/ipc';
-import type { Suggestion } from '@shared/search';
+import { searchContext, type Suggestion } from '@shared/search';
 import { Icon } from '../components';
 import { Toast } from '../components/Toast';
 import { livePreviewer } from '../components/livePreview';
@@ -65,7 +65,12 @@ export function Window({ platform }: { platform: Platform }) {
   const [state, dispatch] = useReducer(navigate, initialNavigation);
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(storedSidebarWidth);
-  const search = useSearch();
+  const library = useLibrary();
+  const liveState = useLive();
+  // The suggestions know the subscriptions. The watch time as the library tells it (every 30 s), not as
+  // it is counted (useWatchTime): that would draw the whole window every 5 s.
+  const known = useMemo(() => searchContext(library, liveState), [library, liveState]);
+  const search = useSearch(known);
   const searchField = useRef<SearchFieldHandle>(null);
   const [focusSearchSoon, setFocusSearchSoon] = useState(false);
   const [fullScreen, setFullScreen] = useState(false);
@@ -102,8 +107,6 @@ export function Window({ platform }: { platform: Platform }) {
   }, [t]);
 
   // "Live aus deinen Abos" and the number on "Abos" (the macOS sidebar shows at most 20 rows).
-  const library = useLibrary();
-  const liveState = useLive();
   const liveNow = useMemo(
     () => (library && liveState ? liveStreams(library.subscriptions, liveState.statuses) : []),
     [library, liveState],

@@ -121,10 +121,22 @@ Built (stage 1, part 2):
   leaves the accessibility tree.
 - **Search:** a combobox in the sidebar on the shared search field. Suggestions open in a floating panel as a listbox:
   - The order is a pasted twitch.tv link first, then channels (exact match, subscribed, live by
-    viewers, viewing time, followers), up to three categories, then "Alle Ergebnisse für „…“".
-  - Twitch is asked after a 220 ms pause in typing; answers are cached per term.
+    viewers, viewing time, followers), up to three categories, then "Alle Ergebnisse für „…“". Each of
+    these counts for a channel, as on macOS, so a live one that many watch can stand before a
+    subscription that is offline.
+  - Subscriptions whose name holds the text are there at once (part 9b), as on macOS: with the last
+    live status – "Live · viewers · category", else the followers, "Offline" while Lurk has no status
+    yet. Twitch is asked after a 220 ms pause in typing; its answer joins them and replaces what Lurk
+    knew about the same channel. Answers are cached per term.
+  - A subscribed channel carries a small filled heart in the accent after its name, also when only
+    Twitch listed it, as on macOS; here it has a name for screen readers ("abonniert").
   - ↑/↓ move the highlight with wrap-around, Return opens it (or "Alle Ergebnisse"), Esc clears,
     then leaves. ⌘F / Ctrl+F shows the sidebar and focuses the field.
+  - The highlight stays on its suggestion when the open list re-orders, and goes with it when it
+    leaves the list. A deliberate deviation: the macOS app keeps the row, whoever stands there then.
+    It re-orders the list only when Twitch answers; here the live status and the watch time (every
+    30 s) do so too, and Return must open what was marked. For the same reason the pointer marks a row
+    only when it moves, not when the list changes under it (measured on macOS).
 - **Page pieces** (`src/renderer/src/components/`): `Page`, `PageHeader` (title as `<h1>`),
   `HeaderIconButton`, `SectionTitle` (`<h2>`), `EmptyState` (with an optional slot between its
   text and its buttons; its text breaks anywhere, as it may carry Twitch's own message), `Intro`

@@ -209,7 +209,9 @@ function SuggestionRow({
       aria-selected={highlighted}
       className={`suggestion${highlighted ? ' is-highlighted' : ''}`}
       onMouseDown={(event) => event.preventDefault()}
-      onMouseEnter={onHover}
+      // A pointer that moves, not one that enters: Chromium reports entering a row also when the list
+      // re-orders under a resting pointer, and the highlight belongs to the suggestion (highlightedRow).
+      onMouseMove={highlighted ? undefined : onHover}
       onClick={onChoose}
     >
       {leading}

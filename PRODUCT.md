@@ -53,7 +53,7 @@ independent, unofficial project, not affiliated with Twitch, Kick or YouTube.
   ad schedule, on every fresh request).
 - **No paging:** Twitch allows anonymous paging only with an integrity token. Lurk does not get
   around that.
-- **Search:** suggestions come from Twitch's public search; a pasted twitch.tv link (channel,
+- **Search:** suggestions come from the subscriptions, at once, and from Twitch's public search; a pasted twitch.tv link (channel,
   video, clip) opens directly.
 - **Appearance:** dark by default; light and "like the system" are optional, as are the background
   tone and the accent. Contrast is tested for every tone in both modes.
