@@ -164,12 +164,13 @@ Built (stage 1, part 2):
     from it back to the first at a break of its own, the ad-break switch's channel and the way back,
     a hidden break and its end (also after a failure), the failure order's own new starts (back from
     a failed second source to the first, the unfiltered start after the filter failed), "Erneut
-    versuchen" (measured on macOS). Not measured: the new starts when the ad-break switch's channel
-    fails (back to the stream, or that channel unfiltered) and hls.js's own recovery from a media
-    error. There, too, the stream stays in the same video and is attached anew, across which Chromium
-    keeps the window in every measured case. With "Nur Audio" the window keeps the last
-    picture while the sound plays on, and the error screen leaves it open with the last picture
-    (both measured on macOS; the macOS app's window in these cases is not checked). It ends when the
+    versuchen" (measured on macOS). Not measured, among others: the ad-break switch going on to
+    another channel, the shield while that channel shows, the new starts when it fails (back to the
+    stream, or that channel unfiltered) and hls.js's own recovery from a media error. There, too,
+    the stream stays in the same video and is attached anew, across which Chromium keeps the window
+    in every measured case. With "Nur Audio" the window keeps the last picture while the sound plays
+    on, and the error screen leaves it open with the last picture (both measured on macOS; the macOS
+    app's window in these cases is not checked). It ends when the
     player is left ("Zurück", a page opened over it) or another channel takes its place ("Bei B
     bleiben", a raid, another channel opened): Chromium alone would keep the window open with the
     stream's last picture (measured on macOS); the macOS app empties its player then (whether AVKit
