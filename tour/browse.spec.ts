@@ -1,8 +1,8 @@
 // Tour, part "lists": Entdecken with its filters and the live preview, Kategorien with its genres, a
-// category's page with its tag, the search's "Alle Ergebnisse". Needs network (as the GitHub runners have). Screenshots in
-// tour/out/<platform>/. The sort and language pickers open system menus, which Playwright cannot
-// click; the tour changes those settings directly and checks what the page makes of them, and answers
-// the language's menu itself once, in the settings and on the page.
+// category's page with its tag, the search's "Alle Ergebnisse". Needs network (as the GitHub runners
+// have). Screenshots in tour/out/<platform>/. The sort and language pickers open system menus, which
+// Playwright cannot click; the tour changes those settings directly and checks what the page makes of
+// them, and answers the language's menu itself once, in the settings and on the page.
 
 import {
   _electron as electron,
@@ -310,6 +310,23 @@ test('Kategorien finds a genre, and refuses an unknown one', async () => {
   const categories = front().locator('.category-tile');
   await shown(page, categories.first());
   await expect(tagField()).toHaveAttribute('placeholder', browse.categories.genrePlaceholder);
+  // The field holds its placeholders whole, in both languages and in this system's font.
+  const examples = [deBrowse, enBrowse].flatMap((texts) => [texts.tag.placeholder, texts.categories.genrePlaceholder]);
+  const cut = await tagField().evaluate((field: HTMLInputElement, texts) => {
+    const style = getComputedStyle(field);
+    const room = field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const line = document.createElement('span');
+    line.style.cssText = `position: absolute; white-space: pre; font: ${style.font}`;
+    document.body.append(line);
+    const tooWide = texts.flatMap((text) => {
+      line.textContent = text;
+      const { width } = line.getBoundingClientRect();
+      return width > room ? [`"${text}" needs ${width} px of ${room}`] : [];
+    });
+    line.remove();
+    return tooWide;
+  }, examples);
+  expect(cut).toEqual([]);
   // The field's own example, called so in German and English. In German "Egoshooter" holds it too and
   // comes first by name, but the exact one is the first suggestion, marked for Return. The genres come
   // a moment after the list; a text typed before gets its suggestions when it is typed again.

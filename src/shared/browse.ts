@@ -133,10 +133,13 @@ export function genresOf(games: CategoryWithTags[], language: string): GameTag[]
   return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name, language));
 }
 
+/** A genre's name for comparing: without its case, and "ä" one character, also when pasted as two. */
+const folded = (name: string): string => name.normalize('NFC').toLowerCase();
+
 /** The genre called so, whatever the case; null for an unknown one. */
 export function findGenre(genres: readonly GameTag[], input: string): GameTag | null {
-  const name = input.trim().toLowerCase();
-  return genres.find((genre) => genre.name.toLowerCase() === name) ?? null;
+  const name = folded(input.trim());
+  return genres.find((genre) => folded(genre.name) === name) ?? null;
 }
 
 /**
@@ -145,9 +148,9 @@ export function findGenre(genres: readonly GameTag[], input: string): GameTag | 
  * does).
  */
 export function suggestGenres(genres: readonly GameTag[], query: string): GameTag[] {
-  const text = query.trim().toLowerCase();
+  const text = folded(query.trim());
   const exact = findGenre(genres, query);
-  const others = genres.filter((genre) => genre !== exact && genre.name.toLowerCase().includes(text));
+  const others = genres.filter((genre) => genre !== exact && folded(genre.name).includes(text));
   return exact ? [exact, ...others] : others;
 }
 

@@ -465,21 +465,26 @@ Built (stage 1, part 2):
     Streams").
   - Filter bar under the header: the content type as a segmented radio group on the left (not on a
     category's page), the tag search on the right (`TagSearchField`: a combobox like the sidebar
-    search, 210 px, suggestions after 250 ms, at most eight, the first one marked); what is chosen
+    search, 236 px, suggestions after 250 ms, at most eight, the first one marked); what is chosen
     becomes a capsule in `--accent-selected` with × and ends the context line ("… · #Deutsch"). One at
     a time; it stays with another sort, language or content type and while other pages cover this one,
-    and is gone with the page, as on macOS.
+    and is gone with the page, as on macOS. The macOS app's field is 210 px wide; here that cut the
+    example "Shooter" in both languages, and 236 px hold it whole, also in a font as wide as Verdana
+    (measured on macOS). Where the bar is too narrow for both, the field or the capsule gives way.
     - **Entdecken and a category's page** (there since part 9b): the tags streamers give. Twitch
-      suggests them, and any text can be one, up to 50 characters (the field takes no more; Twitch is
-      asked for no longer one). On a category's page the viewers in the context line stay the whole
-      category's.
+      suggests them, and any text can be one, up to 50 characters. The limit is Lurk's own, the macOS
+      app has none: the main process passes on no longer text from the interface, so the field takes
+      no more. On a category's page the viewers in the context line stay the whole category's.
     - **Kategorien** (part 9b): the genres of the 100 most watched categories, as Twitch names them in
       the interface language, without IRL and Creative, which are content types. The list then holds
       the genre's categories, also those beyond the 100; with "E-Sport" all of the genre's, as Twitch
       does not say which are played as esports (as on macOS). An unknown genre is refused with the
       system's beep, and the text stays. The genre called exactly like the text is the first
       suggestion, the others follow by name – deliberately not as on macOS, where "Shooter", the
-      field's own example, with Return chooses "Egoshooter" once the suggestions are there.
+      field's own example, with Return chooses "Egoshooter" once the suggestions are there. When
+      Twitch did not answer for the genres, Lurk asks again after every further list, also after
+      "Aktualisieren", so that a refresh is enough to make the search work; the macOS app waits for
+      another filter.
   - Twitch is asked in the interface language (part 9b): some categories have a German name there
     ("Kunst", "Musik"), shown wherever a category is named, as on macOS.
   - Stream grid: columns from 270 px, 14 px apart, rows 22 px apart. Category grid: from 140 px,

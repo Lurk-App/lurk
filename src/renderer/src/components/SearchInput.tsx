@@ -1,7 +1,7 @@
 // The search field of the app: the sidebar's search, the list pages' tag and genre search and the
-// history's filter (decided 2026-11-23: one shared piece). A bordered field with a leading symbol that takes
-// the accent while focused, and at its end a small spinner or a button that clears it. Roles such
-// as combobox and listbox stay with the caller, which passes them on to the input.
+// history's filter (decided 2026-11-23: one shared piece). A bordered field with a leading symbol
+// that takes the accent while focused, and at its end a small spinner or a button that clears it.
+// Roles such as combobox and listbox stay with the caller, which passes them on to the input.
 
 import { forwardRef, useState, type InputHTMLAttributes } from 'react';
 import { CircleX, type LucideIcon } from 'lucide-react';

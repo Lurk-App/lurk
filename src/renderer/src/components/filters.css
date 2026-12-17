@@ -11,24 +11,24 @@
 .filter-bar-trailing {
   display: flex;
   align-items: center;
+  min-width: 0;
   margin-left: auto;
   padding-left: 8px;
 }
 
+/* The tag field is the shared search field (SearchInput). Like the capsule it gives way where the bar
+   is too narrow: the smallest window with the widest sidebar, in a wide font. */
 .tag-search {
   position: relative;
-}
-
-/* The tag field is the shared search field (SearchInput), 210 wide. */
-.tag-search .search-input {
   width: var(--tag-field-width);
+  min-width: 0;
 }
 
 /* The shared suggestion panel (SuggestionPanel), placed under the tag field. */
 .tag-panel {
   top: calc(var(--field-height) + 6px);
   left: 0;
-  width: var(--tag-field-width);
+  width: 100%;
 }
 
 .tag-option {
@@ -56,6 +56,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   height: var(--field-height);
   padding: 0 10px;
   border-radius: var(--radius-capsule);
@@ -64,6 +65,7 @@
 }
 
 .tag-capsule-icon {
+  flex: none;
   color: var(--accent);
 }
 

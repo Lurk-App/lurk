@@ -177,6 +177,17 @@ describe('the genres of Kategorien', () => {
     expect(suggested('zzz')).toEqual([]);
   });
 
+  it('finds umlauts pasted as a letter and its dots', () => {
+    const names = [
+      { id: 'rat', name: 'R\u00e4tsel' },
+      { id: 'ueb', name: 'U\u0308bung' },
+    ];
+    expect(findGenre(names, 'ra\u0308tsel')?.id).toBe('rat');
+    expect(findGenre(names, '\u00dcBUNG')?.id).toBe('ueb');
+    expect(suggestGenres(names, 'ra\u0308t').map(({ id }) => id)).toEqual(['rat']);
+    expect(suggestGenres(names, '\u00fcb').map(({ id }) => id)).toEqual(['ueb']);
+  });
+
   it('keeps the listed categories of a genre and adds its further ones of the content type', () => {
     const tagged = [
       game('2', 'Fortnite', ['sho']),
