@@ -145,11 +145,11 @@ describe('the notice about the data files', () => {
   it('names the data, the file and what happens now', async () => {
     const de = await textIn('de');
     expect(de(setAside('library'))).toBe(
-      'Lurk konnte deine Abos, den Verlauf und die Sehzeit (library.json) nicht lesen und beginnt ohne sie. ' +
+      'Lurk konnte Abos, Verlauf, Videopositionen und Sehzeit (library.json) nicht lesen und beginnt ohne sie. ' +
         'Die alte Datei ist unter neuem Namen aufbewahrt.',
     );
     expect(de(blocked('library'))).toBe(
-      'Lurk kann deine Abos, den Verlauf und die Sehzeit (library.json) nicht lesen, beginnt ohne sie und ' +
+      'Lurk kann Abos, Verlauf, Videopositionen und Sehzeit (library.json) nicht lesen, beginnt ohne sie und ' +
         'speichert dort bis zum nächsten Start nichts.',
     );
     const en = await textIn('en');
@@ -159,24 +159,66 @@ describe('the notice about the data files', () => {
     );
   });
 
+  const reset = 'Die Einstellungen stehen wieder auf Standard – bitte prüfe „Datenschutz“.';
+
   it('sends the user to "Datenschutz" when the settings are back to their defaults', async () => {
     const de = await textIn('de');
-    const reset = 'Die Einstellungen sind auf Standard zurückgesetzt – bitte prüfe „Datenschutz“.';
-    expect(de(setAside('settings'))).toContain(reset);
-    expect(de(blocked('settings'))).toContain(reset);
+    expect(de(setAside('settings'))).toBe(
+      `${reset} Lurk konnte die Einstellungen (settings.json) nicht lesen und beginnt ohne sie. ` +
+        'Die alte Datei ist unter neuem Namen aufbewahrt.',
+    );
+    expect(de(blocked('settings'))).toBe(
+      `${reset} Lurk kann die Einstellungen (settings.json) nicht lesen, beginnt ohne sie und speichert dort ` +
+        'bis zum nächsten Start nichts.',
+    );
     expect(de(setAside('library'))).not.toContain('Datenschutz');
     expect((await textIn('en'))(setAside('settings'))).toContain(
       'The settings are back to their defaults – please check “Privacy”.',
     );
   });
 
-  it('is one text for several files, the blocked ones first', async () => {
+  it('says that first, whatever else happened: the toast may cut the end of a long text', async () => {
+    const kinds = [null, 'blocked', 'setAside'] as const;
+    for (const language of languages) {
+      const text = await textIn(language);
+      const first = text(setAside('settings'))!.split('. ')[0]!;
+      for (const own of [blocked('settings'), setAside('settings')])
+        for (const library of kinds)
+          for (const filters of kinds) {
+            const others = [
+              ...(library ? [{ file: 'library', kind: library } as const] : []),
+              ...(filters ? [{ file: 'userFilters', kind: filters } as const] : []),
+            ];
+            // As the main process hands them over: the blocked ones first.
+            const all = [...others, own].sort((a, b) => a.kind.localeCompare(b.kind));
+            expect(text(...all)!.startsWith(`${first}. `), JSON.stringify(all)).toBe(true);
+          }
+    }
+  });
+
+  it('is one text for several files, the blocked ones before those set aside', async () => {
     const de = await textIn('de');
     expect(de(blocked('userFilters'), setAside('library'), setAside('settings'))).toBe(
-      'Lurk kann deine eigenen Filter nicht lesen, beginnt ohne sie und speichert dort bis zum nächsten Start ' +
-        'nichts. Lurk konnte deine Abos, den Verlauf und die Sehzeit und die Einstellungen nicht lesen und ' +
-        'beginnt ohne sie. Die Einstellungen sind auf Standard zurückgesetzt – bitte prüfe „Datenschutz“. ' +
-        'Die alten Dateien sind unter neuen Namen aufbewahrt.',
+      `${reset} Lurk kann deine eigenen Filter nicht lesen, beginnt ohne sie und speichert dort bis zum ` +
+        'nächsten Start nichts. Lurk konnte Abos, Verlauf, Videopositionen und Sehzeit nicht lesen und beginnt ' +
+        'ohne sie. Die alten Dateien sind unter neuen Namen aufbewahrt.',
+    );
+    expect(de(blocked('settings'), setAside('library'))).toBe(
+      `${reset} Lurk kann die Einstellungen nicht lesen, beginnt ohne sie und speichert dort bis zum nächsten ` +
+        'Start nichts. Lurk konnte Abos, Verlauf, Videopositionen und Sehzeit nicht lesen und beginnt ohne sie. ' +
+        'Die alte Datei ist unter neuem Namen aufbewahrt.',
+    );
+    expect(de(setAside('library'), setAside('userFilters'))).toBe(
+      'Lurk konnte Abos, Verlauf, Videopositionen und Sehzeit und deine eigenen Filter nicht lesen und beginnt ' +
+        'ohne sie. Die alten Dateien sind unter neuen Namen aufbewahrt.',
+    );
+  });
+
+  it('says of the right file that it was kept', async () => {
+    // Only the settings were set aside: not of the library, which stays where it is.
+    expect((await textIn('de'))(blocked('library'), setAside('settings'))).toBe(
+      `${reset} Die alte Datei ist unter neuem Namen aufbewahrt. Lurk kann Abos, Verlauf, Videopositionen und ` +
+        'Sehzeit nicht lesen, beginnt ohne sie und speichert dort bis zum nächsten Start nichts.',
     );
   });
 

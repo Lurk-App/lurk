@@ -46,7 +46,7 @@
     "kept_one": "The old file was kept under a new name.",
     "kept_other": "The old files were kept under new names.",
     "data": {
-      "library": "your subscriptions, history and watch time",
+      "library": "your subscriptions, history, video positions and watch time",
       "settings": "the settings",
       "userFilters": "your own filters",
       "blockerTotals": "the ad blocker’s statistics"

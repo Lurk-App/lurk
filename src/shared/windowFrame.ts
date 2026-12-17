@@ -14,7 +14,7 @@ export interface Area {
 
 /** `x` and `y`: the whole window's top left corner; `width` and `height`: its content's size. */
 export interface WindowFrame extends Area {
-  /** Windows and Linux: it filled the screen. The frame is then the one it goes back to. */
+  /** Windows and Linux: it filled its display. The frame is then the one it goes back to, on that display. */
   maximized: boolean;
 }
 
@@ -67,11 +67,52 @@ export function readFrames(text: string): WindowFrames {
   return { main: normalizeFrame(kept['main']), settings: normalizeFrame(kept['settings']) };
 }
 
+/** Wayland reports 0,0 wherever a window is, and lets no program place it: there only the size counts. */
+const placeUnknown = (frame: WindowFrame, platform: Platform) => platform === 'linux' && frame.x === 0 && frame.y === 0;
+
 /** How much of the frame's top strip lies in a work area; 0 when the title bar cannot be reached there. */
 function shownStrip(frame: Area, area: Area): number {
   const width = Math.min(frame.x + frame.width, area.x + area.width) - Math.max(frame.x, area.x);
   const height = Math.min(frame.y + strip.height, area.y + area.height) - Math.max(frame.y, area.y);
   return width >= strip.shownWidth && height >= strip.shownHeight ? width * height : 0;
+}
+
+/** The work area that shows most of the frame's title bar, or null when it can be reached on none. */
+function reachedArea(frame: Area, workAreas: readonly Area[]): Area | null {
+  let reached: Area | null = null;
+  for (const area of workAreas)
+    if (shownStrip(frame, area) > (reached ? shownStrip(frame, reached) : 0)) reached = area;
+  return reached;
+}
+
+/** A length that does not fit leaves the margin free. */
+const fitted = (length: number, room: number) => (length > room ? room - margin : length);
+
+/** The corner of a window of this size in the middle of a work area, never above or left of it. */
+function centredIn(area: Area, { width, height }: Size, platform: Platform): { x: number; y: number } {
+  const titleBar = platform === 'darwin' ? 0 : margin;
+  return {
+    x: area.x + Math.max(0, Math.floor((area.width - width) / 2)),
+    y: area.y + Math.max(0, Math.floor((area.height - height - titleBar) / 2)),
+  };
+}
+
+/**
+ * What is kept of a window that fills the display with the work area `display`: `normal`, the frame it
+ * goes back to. Its place also decides on which display the window is maximised at the next start, so a
+ * window that was taken to another one, maximised or just before, gets a place in the middle of that one.
+ */
+export function maximizedFrame(
+  normal: WindowFrame,
+  display: Area,
+  workAreas: readonly Area[],
+  platform: Platform,
+): WindowFrame {
+  const reached = reachedArea(normal, workAreas);
+  const there = reached !== null && reached.x === display.x && reached.y === display.y;
+  if (there || placeUnknown(normal, platform)) return { ...normal, maximized: true };
+  const size = { width: fitted(normal.width, display.width), height: fitted(normal.height, display.height) };
+  return { ...centredIn(display, size, platform), ...size, maximized: true };
 }
 
 /**
@@ -85,21 +126,15 @@ export function placeWindow(
   primary: Area,
   platform: Platform,
 ): Placement {
-  // Wayland reports 0,0 wherever a window is, and lets no program place it: only the size comes back.
-  const position = saved && !(platform === 'linux' && saved.x === 0 && saved.y === 0) ? saved : null;
-  let reached: Area | null = null;
-  if (position) {
-    for (const area of workAreas)
-      if (shownStrip(position, area) > (reached ? shownStrip(position, reached) : 0)) reached = area;
-  }
+  const position = saved && !placeUnknown(saved, platform) ? saved : null;
+  const reached = position && reachedArea(position, workAreas);
   const area = reached ?? primary;
 
   const { initial, smallest } = shape;
   const tooLarge = saved !== null && (saved.width > area.width || saved.height > area.height);
   const size = (along: keyof Size): number => {
     if (!smallest) return initial[along];
-    const fitted = area[along] - margin;
-    const wanted = saved ? (saved[along] > area[along] ? fitted : saved[along]) : Math.min(initial[along], fitted);
+    const wanted = saved ? fitted(saved[along], area[along]) : Math.min(initial[along], area[along] - margin);
     return Math.max(smallest[along], wanted);
   };
   const width = size('width');
@@ -111,12 +146,5 @@ export function placeWindow(
   if (!position || !reached) return { width, height, maximize };
   // It fits: exactly where it was, also partly off the screen – somebody put it there.
   if (!smallest || !tooLarge) return { width, height, x: position.x, y: position.y, maximize };
-  const titleBar = platform === 'darwin' ? 0 : margin;
-  return {
-    width,
-    height,
-    x: area.x + Math.max(0, Math.floor((area.width - width) / 2)),
-    y: area.y + Math.max(0, Math.floor((area.height - height - titleBar) / 2)),
-    maximize,
-  };
+  return { width, height, ...centredIn(area, { width, height }, platform), maximize };
 }

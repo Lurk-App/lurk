@@ -76,12 +76,15 @@ decorative (hidden from screen readers) unless they are the only label of a cont
     reached – 100 px of its width and half of its top 32 px. Otherwise, when its display is gone, say,
     it opens centred on the main display, in its size. Larger than its display, it gets 40 px less
     than that in the direction that does not fit, and opens centred there.
-  - Windows and Linux: a maximised window opens maximised, and goes back to the size and place it had
-    before (not checked by hand there). On macOS a zoomed window is a size like any other. Fullscreen
-    and minimised do not come back: Lurk then opens as the window was before (measured on macOS for
-    fullscreen).
+  - Windows and Linux: a maximised window opens maximised on the display it filled, and goes back to the
+    size and place it had before. Taken to another display while it was maximised, or maximised there
+    within half a second, it goes back to the middle of that one after the next start, smaller where it
+    does not fit (tested as a unit; not checked by hand there). On macOS a zoomed window is a size like
+    any other. Fullscreen and minimised do not come back: Lurk then opens as the window was before
+    (measured on macOS for fullscreen).
   - Linux under Wayland does not say where a window is, and lets no program place it: there only the
-    size comes back.
+    size comes back. Under X11 the place comes back too, but that has not been checked: the window could
+    move by its title bar, which the window manager adds.
 - **Window titles** (part 9b): the window is called like the page in front, as on macOS: the section,
   the search's term ("Suche" without one), the category, the channel as Twitch writes it, the player's
   channel or "Kanal – Titel" of a video. The system's lists of windows use it, on Windows and Linux
@@ -497,11 +500,16 @@ Built (stage 1, part 2):
     nothing, but a limitation is stated openly here: one notice for all files (an error: the warning
     symbol, 7 s from the moment the window is visible) with which data it is, the file's name when it
     is one, that Lurk begins without it, and whether it was kept under a new name or nothing is saved
-    to it until the next start. For the settings it adds that they are back to their defaults and to
-    check "Datenschutz": "Wiedergabeverlauf speichern" is on again then. "Im Finder zeigen" ("Im
+    to it until the next start. For the settings it says first that they are back to their defaults and
+    to check "Datenschutz": "Wiedergabeverlauf speichern" is on again then. "Im Finder zeigen" ("Im
     Explorer zeigen", "Im Dateimanager zeigen") shows the file – with several the one that matters
-    most, those that cannot be read first – and closes the notice. In a window at its smallest, three
-    or four files at once can be more than the two lines hold; screen readers get the whole text.
+    most, those that cannot be read first – and closes the notice.
+  - Several files at once can be more than the notice's two lines hold; then its end is cut, and only
+    screen readers get the whole text. Measured on macOS, in German: one file always fits, and so does
+    every two at 1200 px; at 980 px, the smallest width, some pairs of a file that cannot be read and
+    one set aside lose words of the last sentences (the old file was kept under a new name), and most
+    texts about three or four files are cut, some of them still at 1200 px. The sentence about the
+    settings comes first, so it always shows.
 - **Dates** read in numbers, as the macOS app writes them: "vor 1 Tag", not "gestern".
 - **Settings "Datenschutz"** (part 5b, a raised hand as its tab symbol): the intro row "Kein Konto, keine Cookies", "Speichern"
   (Wiedergabeverlauf speichern, Position in Videos merken) and "Löschen" (both destructive, off while

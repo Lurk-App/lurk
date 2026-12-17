@@ -3,18 +3,24 @@
 // settings.json, whose changes go to every window. It holds nothing anybody would miss: a broken one is
 // written over, without a copy or a notice.
 
-import { app, type BrowserWindow } from 'electron';
+import { app, screen, type BrowserWindow } from 'electron';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { readFrames, type WindowFrame, type WindowFrames } from '@shared/windowFrame';
+import type { Platform } from '@shared/ipc';
+import { maximizedFrame, readFrames, type Area, type WindowFrame, type WindowFrames } from '@shared/windowFrame';
 import { writeFileAtomic, writeFileAtomicSync } from './files';
 
 type FramedWindow = keyof WindowFrames;
 
 const saveDelayMs = 500;
 
+/** What the displays there are now leave to windows. */
+export const workAreas = (): Area[] => screen.getAllDisplays().map((display) => display.workArea);
+
 class WindowFrameStore {
   private current: WindowFrames | null = null;
+  /** The last frame each window had while it was not maximised. */
+  private readonly normal = new Map<FramedWindow, WindowFrame>();
   /** Windows that moved a moment ago: their frame is taken once they rest. */
   private readonly moving = new Map<FramedWindow, { timer: NodeJS.Timeout; take: () => void }>();
   private writing: Promise<void> = Promise.resolve();
@@ -92,15 +98,22 @@ class WindowFrameStore {
   /** Where the window is now. Never its fullscreen frame, and none while it is minimised. */
   private take(window: BrowserWindow, name: FramedWindow): void {
     if (window.isDestroyed() || window.isFullScreen() || window.isMinimized()) return;
-    const frames = this.frames();
-    const last = frames[name];
-    if (process.platform !== 'darwin' && window.isMaximized()) {
-      if (last) this.current = { ...frames, [name]: { ...last, maximized: true } };
+    const platform = process.platform as Platform;
+    if (platform !== 'darwin' && window.isMaximized()) {
+      const normal = this.normal.get(name);
+      const display = screen.getDisplayMatching(window.getBounds()).workArea;
+      if (normal) this.keep(name, maximizedFrame(normal, display, workAreas(), platform));
       return;
     }
     const [x = 0, y = 0] = window.getPosition();
     const [width = 0, height = 0] = window.getContentSize();
-    this.current = { ...frames, [name]: { x, y, width, height, maximized: false } };
+    const frame = { x, y, width, height, maximized: false };
+    this.normal.set(name, frame);
+    this.keep(name, frame);
+  }
+
+  private keep(name: FramedWindow, frame: WindowFrame): void {
+    this.current = { ...this.frames(), [name]: frame };
   }
 
   private forget(name: FramedWindow): void {

@@ -37,8 +37,9 @@ All notable changes to Lurk are listed here. The format follows
   on Linux) for the file. After a broken settings.json it says to check "Datenschutz", as the settings
   are back to their defaults. The macOS app says nothing.
 - The window opens where it was left, in its size, as in the macOS app – on Windows and Linux also
-  maximised –, as long as that place can be reached on the displays there are; the settings window
-  comes back to its place. On Linux under Wayland only the size comes back.
+  maximised, on the display it filled –, as long as that place can be reached on the displays there
+  are; the settings window comes back to its place. On Linux under Wayland only the size comes back;
+  under X11 the place has not been checked yet.
 - The window is called like its page, as in the macOS app: the section, the search's term, the
   category or the channel, not only "Lurk".
 

@@ -22,7 +22,7 @@ import { followsImport } from './followsImport';
 import { menuText } from './i18n';
 import { appOrigin, devServerUrl } from './security';
 import { settingsStore } from './settingsStore';
-import { windowFrames } from './windowFrame';
+import { windowFrames, workAreas } from './windowFrame';
 
 let mainWindow: BrowserWindow | null = null;
 let settingsWindow: BrowserWindow | null = null;
@@ -88,7 +88,7 @@ function placeOf(name: keyof WindowFrames, shape: WindowShape) {
   const { maximize, ...bounds } = placeWindow(
     shape,
     windowFrames.get(name),
-    screen.getAllDisplays().map((display) => display.workArea),
+    workAreas(),
     screen.getPrimaryDisplay().workArea,
     process.platform as Platform,
   );

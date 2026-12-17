@@ -7,10 +7,33 @@ import os from 'node:os';
 import path from 'node:path';
 import type { BrowserWindow } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { placeWindow, readFrames, type Area, type WindowFrame, type WindowShape } from '../src/shared/windowFrame';
+import {
+  maximizedFrame,
+  placeWindow,
+  readFrames,
+  type Area,
+  type WindowFrame,
+  type WindowShape,
+} from '../src/shared/windowFrame';
 
-const electron = vi.hoisted(() => ({ folder: '' }));
-vi.mock('electron', () => ({ app: { getPath: () => electron.folder } }));
+const electron = vi.hoisted(() => ({ folder: '', workAreas: [] as Area[] }));
+vi.mock('electron', () => {
+  const displays = () => electron.workAreas.map((workArea) => ({ workArea }));
+  const shared = (a: Area, b: Area) =>
+    Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) *
+    Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+  return {
+    app: { getPath: () => electron.folder },
+    screen: {
+      getAllDisplays: displays,
+      // The display that holds most of it, as Electron says.
+      getDisplayMatching: (bounds: Area) =>
+        displays().reduce((best, next) =>
+          shared(bounds, next.workArea) > shared(bounds, best.workArea) ? next : best,
+        ),
+    },
+  };
+});
 
 const main: WindowShape = { initial: { width: 1360, height: 860 }, smallest: { width: 980, height: 620 } };
 const settings: WindowShape = { initial: { width: 600, height: 560 } };
@@ -148,6 +171,51 @@ describe('placeWindow', () => {
   });
 });
 
+describe('maximizedFrame', () => {
+  it('keeps the frame the window goes back to while that is on the display it fills', () => {
+    for (const [normal, display] of [
+      [frame(200, 100, 1200, 700), primary],
+      [frame(-1300, -50, 1000, 640), left],
+      // Partly on both: on the one that shows most of the title bar.
+      [frame(-300, 100, 1000, 640), primary],
+      [frame(-700, 100, 1000, 640), left],
+    ] as const)
+      expect(maximizedFrame(normal, display, both, 'win32')).toEqual({ ...normal, maximized: true });
+  });
+
+  it('puts it in the middle of the display the window fills when it was on another one', () => {
+    expect(maximizedFrame(frame(100, 80, 1200, 700), left, both, 'win32')).toEqual(frame(-1320, -33, 1200, 700, true));
+    expect(maximizedFrame(frame(-700, 100, 1000, 640), primary, both, 'linux')).toEqual(
+      frame(460, 212, 1000, 640, true),
+    );
+    // Its title bar was out of reach: at the next start, too, it is maximised where it was.
+    expect(maximizedFrame(frame(-1300, 900, 1000, 640), left, both, 'win32')).toEqual(
+      frame(-1220, -3, 1000, 640, true),
+    );
+  });
+
+  it('makes it fit a smaller display, as opening there would', () => {
+    const kept = maximizedFrame(frame(10, 40, 1900, 1000), left, both, 'win32');
+    expect(kept).toEqual(frame(-1420, -100, 1400, 835, true));
+    // Far narrower than the window was, with a wide neighbour: it still opens there.
+    const narrow = { x: 1920, y: 0, width: 1080, height: 1880 };
+    const beside = maximizedFrame(frame(-1400, -50, 3300, 800), narrow, [left, primary, narrow], 'win32');
+    expect(beside).toEqual(frame(1940, 520, 1040, 800, true));
+    expect(placeWindow(main, beside, [left, primary, narrow], primary, 'win32')).toEqual({
+      x: 1940,
+      y: 520,
+      width: 1040,
+      height: 800,
+      maximize: true,
+    });
+  });
+
+  it('leaves 0,0 on Linux alone: Wayland says nothing about the place', () => {
+    const areas = [{ x: 0, y: 32, width: 1920, height: 1048 }, left];
+    expect(maximizedFrame(frame(0, 0, 1100, 700), areas[0]!, areas, 'linux')).toEqual(frame(0, 0, 1100, 700, true));
+  });
+});
+
 describe('readFrames', () => {
   it('reads what Lurk writes', () => {
     const frames = { main: frame(-5, 25, 1200, 700, true), settings: frame(1, 2, 600, 560) };
@@ -184,6 +252,14 @@ describe('window.json', () => {
     isMaximized = () => this.state.maximized;
     getPosition = () => [this.place.x, this.place.y];
     getContentSize = () => [this.place.width, this.place.height];
+    getBounds = (): Area => this.place;
+    /** Fills a display: Windows lets the window's edges reach 8 px past it. */
+    maximizeOn(area: Area) {
+      this.state.maximized = true;
+      this.place = frame(area.x - 8, area.y - 8, area.width + 16, area.height + 16);
+      this.emit('move');
+      this.emit('maximize');
+    }
     moveTo(x: number, y: number) {
       this.place = { ...this.place, x, y };
       this.emit('move');
@@ -212,6 +288,7 @@ describe('window.json', () => {
 
   beforeEach(() => {
     electron.folder = mkdtempSync(path.join(os.tmpdir(), 'lurk-frame-'));
+    electron.workAreas = both;
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     on('win32');
   });
@@ -297,6 +374,41 @@ describe('window.json', () => {
     next.window.emit('unmaximize');
     vi.advanceTimersByTime(500);
     expect(next.store.get('main')).toEqual(frame(100, 80, 1200, 700));
+  });
+
+  /** Where the next start opens the main window. */
+  const reopened = async () => placeWindow(main, (await start()).get('main'), both, primary, 'win32');
+
+  it('maximised on another display within the half second after it was moved there, it comes back there', async () => {
+    const { store, window } = await open();
+    window.moveTo(-1200, 20);
+    vi.advanceTimersByTime(300);
+    window.maximizeOn(left);
+    vi.advanceTimersByTime(500);
+    await store.flush();
+    expect(stored().main).toEqual(frame(-1320, -33, 1200, 700, true));
+    expect(await reopened()).toEqual({ x: -1320, y: -33, width: 1200, height: 700, maximize: true });
+  });
+
+  it('taken to another display while it is maximised, it comes back there; and back again, where it was', async () => {
+    const { store, window } = await open();
+    window.maximizeOn(primary);
+    vi.advanceTimersByTime(500);
+    expect(store.get('main')).toEqual(frame(100, 80, 1200, 700, true));
+    // Windows: Win+Shift+Arrow.
+    window.maximizeOn(left);
+    vi.advanceTimersByTime(500);
+    await store.flush();
+    expect(stored().main).toEqual(frame(-1320, -33, 1200, 700, true));
+    expect(await reopened()).toEqual({ x: -1320, y: -33, width: 1200, height: 700, maximize: true });
+    window.maximizeOn(primary);
+    window.emit('close');
+    expect(store.get('main')).toEqual(frame(100, 80, 1200, 700, true));
+    // The next start fills the display again without a change to what is kept.
+    const next = await open(frame(-1320, -33, 1200, 700));
+    next.window.maximizeOn(left);
+    vi.advanceTimersByTime(500);
+    expect(next.store.get('main')).toEqual(frame(-1320, -33, 1200, 700, true));
   });
 
   it('takes a zoomed window on macOS for a frame like any other', async () => {
