@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyTotals, maxUserFiltersLength, readTotals, readUserFilters } from '../src/shared/blocker';
-import { dataFileNames, wouldLose, type DataFileId } from '../src/shared/dataFiles';
+import { dataFileNames, parseFolderTarget, wouldLose, type DataFileId } from '../src/shared/dataFiles';
 import { readLibrary, watchTimeLimit, type LibraryState } from '../src/shared/library';
 import { defaultSettings, normalizeSettings, readSettings } from '../src/shared/settings';
 
@@ -59,7 +59,8 @@ async function start() {
   const { libraryStore } = await import('../src/main/libraryStore');
   const { settingsStore } = await import('../src/main/settingsStore');
   const { blocker } = await import('../src/main/blocker');
-  return { DataFile, dataNotices, libraryStore, settingsStore, blocker };
+  const { showInFolder } = await import('../src/main/showInFolder');
+  return { DataFile, dataNotices, libraryStore, settingsStore, blocker, showInFolder };
 }
 
 const channel = (id: string, login: string) => ({ id, login, displayName: login, profileImageURL: null });
@@ -741,6 +742,65 @@ describe('writes that meet', () => {
     await next.libraryStore.flush();
     expect(files()).toEqual(['library.json']);
     expect(logins(stored())).toEqual(['anna']);
+  });
+});
+
+describe('"Im Finder zeigen"', () => {
+  it('writes what is pending and shows library.json, also before anything was ever saved', async () => {
+    const { libraryStore, showInFolder } = await start();
+    await showInFolder({ kind: 'library' });
+    expect(electron.showItemInFolder).toHaveBeenLastCalledWith(inFolder('library.json'));
+    expect(stored()).toEqual({ subscriptions: [], history: [], progress: {}, watchTime: {} });
+    libraryStore.subscribe([channel('1', 'anna')]);
+    await showInFolder({ kind: 'library' });
+    expect(logins(stored())).toEqual(['anna']);
+    expect(electron.openPath).not.toHaveBeenCalled();
+  });
+
+  it('shows a blocked library.json without writing, and the folder when there is no file', async () => {
+    fs.mkdirSync(inFolder('library.json'));
+    const blocked = await start();
+    await blocked.showInFolder({ kind: 'library' });
+    expect(electron.showItemInFolder).toHaveBeenLastCalledWith(inFolder('library.json'));
+    expect(files()).toEqual(['library.json']);
+
+    fs.rmdirSync(inFolder('library.json'));
+    electron.showItemInFolder.mockClear();
+    const { showInFolder } = await start();
+    vi.mocked(lurk.writeFile).mockRejectedValueOnce(failure('ENOSPC')).mockRejectedValueOnce(failure('ENOSPC'));
+    await showInFolder({ kind: 'library' });
+    expect(electron.showItemInFolder).not.toHaveBeenCalled();
+    expect(electron.openPath).toHaveBeenLastCalledWith(electron.folder);
+  });
+
+  it('shows the file of the first notice, as long as Lurk runs', async () => {
+    put('settings.json', 'broken');
+    put('library.json', 'broken');
+    fs.mkdirSync(inFolder('eigene-filter.txt'));
+    const { libraryStore, settingsStore, blocker, dataNotices, showInFolder } = await start();
+    settingsStore.get();
+    libraryStore.get();
+    blocker.load();
+    // Blocked first: there this session's changes are lost too. Then the file that matters most.
+    expect(dataNotices.take()).toEqual([
+      { file: 'userFilters', kind: 'blocked' },
+      { file: 'library', kind: 'setAside' },
+      { file: 'settings', kind: 'setAside' },
+    ]);
+    expect(dataNotices.take()).toEqual([]);
+    await showInFolder({ kind: 'notice' });
+    expect(electron.showItemInFolder).toHaveBeenLastCalledWith(inFolder('eigene-filter.txt'));
+
+    fs.rmdirSync(inFolder('eigene-filter.txt'));
+    await showInFolder({ kind: 'notice' });
+    expect(electron.openPath).toHaveBeenLastCalledWith(electron.folder);
+  });
+
+  it('takes no path from a page', () => {
+    expect(parseFolderTarget({ kind: 'library' })).toEqual({ kind: 'library' });
+    expect(parseFolderTarget({ kind: 'notice', path: '/etc/passwd' })).toEqual({ kind: 'notice' });
+    for (const value of [undefined, null, 'library', ['library'], {}, { kind: '/etc' }, { kind: ['library'] }])
+      expect(parseFolderTarget(value), JSON.stringify(value)).toBeNull();
   });
 });
 

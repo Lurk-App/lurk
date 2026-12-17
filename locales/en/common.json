@@ -5,5 +5,10 @@
   "loadFailed": "Loading failed",
   "retry": "Try again",
   "nothingFound": "Nothing found",
-  "connectionFailed": "Twitch did not answer. Check the internet connection and try again."
+  "connectionFailed": "Twitch did not answer. Check the internet connection and try again.",
+  "showInFolder": {
+    "darwin": "Show in Finder",
+    "win32": "Show in File Explorer",
+    "linux": "Show in file manager"
+  }
 }

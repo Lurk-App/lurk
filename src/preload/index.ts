@@ -28,6 +28,7 @@ const api: LurkApi = {
   openExternal: (url) => void ipcRenderer.invoke(Channel.openExternal, url),
   onCommand: (listener) => subscribe<AppCommand>(Channel.command, listener),
   copyLink: (url) => void ipcRenderer.invoke(Channel.copyLink, url),
+  beep: () => void ipcRenderer.invoke(Channel.beep),
   showMenu: (entries, at) => ipcRenderer.invoke(Channel.menuPopup, entries, at),
   setFullScreen: (on) => void ipcRenderer.invoke(Channel.setFullScreen, on),
   onFullScreenChange: (listener) => subscribe<boolean>(Channel.fullScreenChanged, listener),
@@ -75,6 +76,11 @@ const api: LurkApi = {
     addWatchTime: (channelId, seconds) => void ipcRenderer.invoke(Channel.libraryWatchTime, channelId, seconds),
     resetWatchTime: () => ipcRenderer.invoke(Channel.libraryResetWatchTime),
     onWatchTime: (listener) => subscribe<Record<string, number>>(Channel.libraryWatchTimeChanged, listener),
+  },
+  data: {
+    notices: () => ipcRenderer.invoke(Channel.dataNotices),
+    state: () => ipcRenderer.invoke(Channel.dataState),
+    showInFolder: (target) => void ipcRenderer.invoke(Channel.dataShowInFolder, target),
   },
   browse: {
     streams: (content, language, sort, tag) => ipcRenderer.invoke(Channel.browseStreams, content, language, sort, tag),

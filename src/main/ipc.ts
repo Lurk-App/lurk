@@ -5,11 +5,13 @@ import {
   dialog,
   ipcMain,
   Menu,
+  shell,
   type IpcMainInvokeEvent,
   type MenuItemConstructorOptions,
 } from 'electron';
 import { Channel, settingsTabs, type AppInfo, type MenuEntry, type Platform, type SettingsTab } from '@shared/ipc';
 import type { PlayTarget } from '@shared/models';
+import { parseFolderTarget, type DataState } from '@shared/dataFiles';
 import { defaultAppearance } from '@shared/theme';
 import { currentLanguage, menuText } from './i18n';
 import { isTrustedSender, openExternal } from './security';
@@ -37,6 +39,8 @@ import {
 } from './twitch';
 import { isSocketAddress, parseBlockerEvent } from '@shared/blocker';
 import { blocker } from './blocker';
+import { dataNotices } from './dataNotices';
+import { showInFolder } from './showInFolder';
 import { followsClientId, followsImport } from './followsImport';
 import { closeFollowsWindow, isFollowsPage, openFollowsWindow, openSettingsWindow } from './windows';
 
@@ -223,6 +227,13 @@ export function registerIpc(): void {
   handle(Channel.libraryResume, (_event, id, duration) =>
     libraryStore.resumePosition(requireId(id), typeof duration === 'number' && duration > 0 ? duration : null),
   );
+  handle(Channel.dataNotices, () => dataNotices.take());
+  handle(Channel.dataState, (): DataState => ({ libraryBlocked: libraryStore.blocked }));
+  handle(Channel.dataShowInFolder, (_event, value) => {
+    const target = parseFolderTarget(value);
+    if (!target) throw new Error('Invalid folder target');
+    return showInFolder(target);
+  });
   handle(Channel.twitchVideos, (_event, login, kind) =>
     videos(requireLogin(login), videoKinds.includes(kind as VideoKind) ? (kind as VideoKind) : 'ARCHIVE'),
   );
@@ -279,6 +290,7 @@ export function registerIpc(): void {
   handle(Channel.copyLink, (_event, url) => {
     if (isTwitchPage(url)) clipboard.writeText(url);
   });
+  handle(Channel.beep, () => shell.beep());
   handle(Channel.menuPopup, (event, entries, at) => popupMenu(event, entries, at));
   handle(Channel.setFullScreen, (event, on) => {
     BrowserWindow.fromWebContents(event.sender)?.setFullScreen(on === true);

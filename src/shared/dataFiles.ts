@@ -24,6 +24,23 @@ export interface DataNotice {
   kind: 'setAside' | 'blocked';
 }
 
+export interface DataState {
+  /** library.json is blocked (see DataNotice): subscriptions, history and positions are not saved. */
+  libraryBlocked: boolean;
+}
+
+/** What "Im Finder zeigen" shows. A page names it; the path is the main process's business. */
+export type FolderTarget =
+  | { kind: 'library' }
+  /** The file of the first data notice. */
+  | { kind: 'notice' };
+
+/** A target a page sent, or null when it is none. */
+export function parseFolderTarget(value: unknown): FolderTarget | null {
+  const kind = isPlainObject(value) ? value['kind'] : null;
+  return kind === 'library' || kind === 'notice' ? { kind } : null;
+}
+
 /**
  * A data file's text as its store understands it. `loses`: the store left out part of it, so the
  * original has to be copied before the first write. Null: not such a file at all; it is set aside.

@@ -8,6 +8,7 @@ import type { Language } from './language';
 import type { CategoryWithTags, ContentType, BrowseStream, StreamLanguage, StreamSort } from './browse';
 import type { AdSwitchCandidate, HistoryRecord, LibraryState } from './library';
 import type { BlockerEvent, BlockerState, FilterReport } from './blocker';
+import type { DataNotice, DataState, FolderTarget } from './dataFiles';
 import type { FollowsPhase } from './follows';
 import type { LiveState } from './subscriptions';
 import type {
@@ -43,6 +44,7 @@ export const Channel = {
   twitchPlaylist: 'twitch:playlist',
   menuPopup: 'menu:popup',
   copyLink: 'app:copy-link',
+  beep: 'app:beep',
   setFullScreen: 'window:set-full-screen',
   fullScreenChanged: 'window:full-screen-changed',
   chatEmotes: 'chat:third-party-emotes',
@@ -64,6 +66,9 @@ export const Channel = {
   libraryWatchTime: 'library:watch-time',
   libraryResetWatchTime: 'library:reset-watch-time',
   libraryWatchTimeChanged: 'library:watch-time-changed',
+  dataNotices: 'data:notices',
+  dataState: 'data:state',
+  dataShowInFolder: 'data:show-in-folder',
   adSwitchCandidates: 'subscriptions:ad-switch-candidates',
   subscribe: 'subscriptions:subscribe',
   unsubscribe: 'subscriptions:unsubscribe',
@@ -144,6 +149,8 @@ export interface LurkApi {
   onCommand(listener: (command: AppCommand) => void): () => void;
   /** Copies a twitch.tv link to the clipboard. */
   copyLink(url: string): void;
+  /** The system's short warning sound: what was typed cannot be used. */
+  beep(): void;
   /** Shows a native menu at a point of the window; the chosen entry's id, or null. */
   showMenu(entries: MenuEntry[], at: { x: number; y: number }): Promise<string | null>;
   setFullScreen(on: boolean): void;
@@ -187,6 +194,17 @@ export interface LurkApi {
     onWatchTime(listener: (watchTime: Record<string, number>) => void): () => void;
     /** Asks in a system dialog first; true when it was reset. */
     resetWatchTime(): Promise<boolean>;
+  };
+  /** The files in Lurk's data folder. */
+  data: {
+    /**
+     * Files that were set aside or blocked at this start, the most important first. Handed over once:
+     * the window that asks shows them.
+     */
+    notices(): Promise<DataNotice[]>;
+    state(): Promise<DataState>;
+    /** Shows a file in the system's file manager, or the data folder when there is no such file. */
+    showInFolder(target: FolderTarget): void;
   };
   /** Subscriptions without an account (kept in library.json) and their live status. */
   subscriptions: {
