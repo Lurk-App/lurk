@@ -39,7 +39,10 @@ independent, unofficial project, not affiliated with Twitch, Kick or YouTube.
 
 ## Capabilities and Constraints
 
-- **Data:** settings in `settings.json`, lists as readable files, all in Lurk's data folder.
+- **Data:** settings in `settings.json`; subscriptions, history, positions in videos and watch time in
+  `library.json`; own filters in `eigene-filter.txt`, the ad blocker's totals in `werbeblocker.json` –
+  readable files, all in Lurk's data folder. A file Lurk cannot use is never written over: it is kept
+  beside the new one (`…-unlesbar-…`, `…-sicherung-…`) or left alone.
   Until 1.0 the app uses its own folder ("Lurk Preview"); on a Mac, 1.0 takes over the folder and
   settings of the native app.
 - **Network:** requests to Twitch, Kick and YouTube run in the main process, never from the

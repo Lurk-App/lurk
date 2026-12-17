@@ -1,21 +1,21 @@
 // The ad blocker in the main process: the filters (the built-in list and the own filters in
 // eigene-filter.txt), the network filter on the app's session, the log and the totals
-// (werbeblocker.json). Port of ContentBlocker, BlockingURLProtocol, BlockerLog and UserFilters of
-// the macOS app (lurk-macos, Sources/Lurk/Blocker/ContentBlocker.swift).
+// (werbeblocker.json). What happens to a file that cannot be used: dataFile.ts. Port of
+// ContentBlocker, BlockingURLProtocol, BlockerLog and UserFilters of the macOS app (lurk-macos,
+// Sources/Lurk/Blocker/ContentBlocker.swift).
 //
 // The switch lives in settings.json (`blocker.enabled`): while it is off, nothing is blocked. The
 // playlist filter runs in the player with the same lists (engine.ts); the player reports here
 // what it removed and skipped.
 
-import { app, type OnBeforeRequestListenerDetails, type Session } from 'electron';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
+import type { OnBeforeRequestListenerDetails, Session } from 'electron';
 import {
   emptyTotals,
   filterReport,
   maxLogEntries,
   maxUserFiltersLength,
-  normalizeTotals,
+  readTotals,
+  readUserFilters,
   type BlockerEntry,
   type BlockerEntryDetail,
   type BlockerEvent,
@@ -24,7 +24,7 @@ import {
   type FilterReport,
 } from '@shared/blocker';
 import { builtInFilterList, classifyRequest, FilterEngine, type RequestType } from '@shared/filterEngine';
-import { writeFileAtomic } from './files';
+import { DataFile } from './dataFile';
 import { isAppUrl } from './security';
 import { settingsStore } from './settingsStore';
 
@@ -41,15 +41,9 @@ const resourceTypes: Partial<Record<string, RequestType>> = {
   ping: 'ping',
 };
 
-function readText(file: string): string | null {
-  try {
-    return readFileSync(file, 'utf8');
-  } catch {
-    return null;
-  }
-}
-
 class Blocker {
+  private readonly filtersFile = new DataFile('userFilters');
+  private readonly totalsFile = new DataFile('blockerTotals');
   private readonly builtIn = new FilterEngine([builtInFilterList]);
   private engine = this.builtIn;
   private userText = '';
@@ -60,28 +54,16 @@ class Blocker {
   private loaded = false;
   private listeners = new Set<Listener>();
   private timer: NodeJS.Timeout | undefined;
-  private writing: Promise<void> = Promise.resolve();
   /** A break the player began to skip and has not finished yet. */
   private openBreaks = 0;
 
-  private file(name: string): string {
-    return path.join(app.getPath('userData'), name);
-  }
-
-  /** Reads the own filters and the totals (once, at the first use). */
-  private load(): void {
+  /** Reads the own filters and the totals (once: at Lurk's start). */
+  load(): void {
     if (this.loaded) return;
     this.loaded = true;
-    const text = readText(this.file('eigene-filter.txt'));
-    if (text !== null && text.length <= maxUserFiltersLength) this.useFilters(text);
-    const stored = readText(this.file('werbeblocker.json'));
-    if (stored !== null) {
-      try {
-        this.totals = normalizeTotals(JSON.parse(stored));
-      } catch {
-        // Broken: the totals start at zero.
-      }
-    }
+    const text = this.filtersFile.read(readUserFilters);
+    if (text !== null) this.useFilters(text);
+    this.totals = this.totalsFile.read(readTotals) ?? this.totals;
   }
 
   get enabled(): boolean {
@@ -153,8 +135,9 @@ class Blocker {
   async saveFilters(value: unknown): Promise<FilterReport> {
     this.load();
     if (typeof value !== 'string' || value.length > maxUserFiltersLength) throw new Error('Filters too long');
-    const text = value.replaceAll('\r\n', '\n');
-    await writeFileAtomic(this.file('eigene-filter.txt'), text);
+    // No filter holds a NUL, and at the next start the file would count as broken.
+    const text = value.replaceAll('\r\n', '\n').replaceAll('\0', '');
+    await this.filtersFile.write(text);
     this.useFilters(text);
     this.changed(false);
     return this.userReport;
@@ -199,14 +182,23 @@ class Blocker {
     }
   }
 
-  /** Writes pending totals at once (the app is quitting). */
+  /** Writes pending totals at once, and waits for filters on their way (the app is quitting). */
   async flush(): Promise<void> {
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = undefined;
       this.save();
     }
-    await this.writing;
+    await Promise.all([this.totalsFile.flush(), this.filtersFile.flush()]);
+  }
+
+  /** The totals before it returns (the end of a Windows session). */
+  flushSync(): void {
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+      this.totalsFile.saveSync(this.json());
+    } else this.totalsFile.saveSync();
   }
 
   private useFilters(text: string): void {
@@ -234,12 +226,12 @@ class Blocker {
     }, saveDelayMs);
   }
 
+  private json(): string {
+    return `${JSON.stringify(this.totals, null, 2)}\n`;
+  }
+
   private save(): void {
-    const json = `${JSON.stringify(this.totals, null, 2)}\n`;
-    const file = this.file('werbeblocker.json');
-    this.writing = this.writing
-      .then(() => writeFileAtomic(file, json))
-      .catch((error: unknown) => console.error('Could not save the ad blocker totals', error));
+    this.totalsFile.save(this.json());
   }
 }
 

@@ -3,6 +3,7 @@
 // Port of the history, progress and watch-time parts of the native macOS app's Library (lurk-macos,
 // Sources/Lurk/Library.swift).
 
+import { isPlainObject, wouldLose, type FileContent } from './dataFiles';
 import type { ChannelRef, PlayTarget } from './models';
 import { normalizeSubscriptions, type ChannelStatus, type Subscription } from './subscriptions';
 
@@ -195,8 +196,11 @@ export function normalizeRecord(value: unknown): HistoryRecord | null {
   };
 }
 
-/** Reads whatever library.json holds; broken entries are dropped instead of failing. */
-export function normalizeLibrary(value: unknown): LibraryState {
+/**
+ * Reads whatever library.json holds; broken entries are dropped instead of failing. `channels`: the
+ * most channels whose watch time is kept.
+ */
+export function normalizeLibrary(value: unknown, channels: number = watchTimeLimit): LibraryState {
   const raw = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
   const history = Array.isArray(raw['history']) ? raw['history'] : [];
   const entries = history.flatMap((item: unknown): HistoryEntry[] => {
@@ -228,6 +232,23 @@ export function normalizeLibrary(value: unknown): LibraryState {
     subscriptions: normalizeSubscriptions(raw['subscriptions']),
     history: entries.slice(0, historyLimit),
     progress,
-    watchTime: Object.fromEntries(watched.slice(0, watchTimeLimit)),
+    watchTime: Object.fromEntries(watched.slice(0, channels)),
   };
+}
+
+/**
+ * The text of library.json. Null when it is no library: not an object, or a part of the wrong kind
+ * (a list where Lurk keeps an object, say) – single broken entries only fall out. Throws when it is
+ * not JSON.
+ */
+export function readLibrary(text: string): FileContent<LibraryState> {
+  const raw: unknown = JSON.parse(text);
+  if (!isPlainObject(raw)) return null;
+  const isList = (part: unknown) => part === undefined || part === null || Array.isArray(part);
+  const isRecord = (part: unknown) => part === undefined || part === null || isPlainObject(part);
+  if (!isList(raw['subscriptions']) || !isList(raw['history'])) return null;
+  if (!isRecord(raw['progress']) || !isRecord(raw['watchTime'])) return null;
+  // Lurk itself writes the watch time of more channels than it reads back (addWatchTime does not
+  // count them): what the limit cuts is no loss, or every start would find one.
+  return { value: normalizeLibrary(raw), loses: wouldLose(raw, normalizeLibrary(raw, Infinity)) };
 }

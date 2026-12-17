@@ -78,6 +78,15 @@ All notable changes to Lurk are listed here. The format follows
 
 ### Fixed
 
+- A data file that could not be used was taken for missing and written over, and the subscriptions and
+  the history were gone. Now a broken library.json, settings.json, eigene-filter.txt or
+  werbeblocker.json is set aside under a new name in the data folder, as the macOS app does with its
+  library; before library.json or settings.json with single unknown or broken entries is written for the
+  first time, Lurk keeps a copy; and a file that is there but cannot be read is left alone until the
+  next start (the macOS app writes over it).
+- The last changes and up to 30 seconds of watch time were lost when Windows shut down, restarted or
+  logged off with Lurk open; Lurk now saves them first (not checked on Windows by hand). A change that
+  could not be saved is tried again when Lurk quits.
 - After sleep or a network change the raid connection could stay dead without a word, and a raid
   was missed. As in the macOS app, Lurk now notices a connection that has gone quiet and connects
   again, asks again when Twitch refuses the subscription, and follows Twitch's request to connect

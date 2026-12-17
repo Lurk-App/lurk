@@ -50,6 +50,11 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   void app.whenReady().then(() => {
+    // Every data file is read before anything asks the network and before the window is there: what
+    // could not be used (dataNotices.ts) is known when the window asks.
+    settingsStore.get();
+    libraryStore.get();
+    blocker.load();
     nativeTheme.themeSource = settingsStore.get().appearance.mode;
     settingsStore.onChange(broadcastSettings);
     libraryStore.onChange(broadcastLibrary);
@@ -92,14 +97,29 @@ app.on('window-all-closed', () => {
 });
 
 // The library and the ad blocker's totals write a moment after a change; what is pending is written
-// before Lurk quits. An
-// open "Von Twitch übernehmen" ends its sign-in at Twitch (at most 3 s). Quit is held for both, then
-// the app exits (a second app.quit() would not end it on every system).
-let libraryFlushed = false;
+// before Lurk quits. An open "Von Twitch übernehmen" ends its sign-in at Twitch (at most 3 s). Quit is
+// held for all of it, then the app exits (a second app.quit() would not end it on every system).
+let flushed = false;
 app.on('will-quit', (event) => {
-  if (libraryFlushed) return;
-  libraryFlushed = true;
+  if (flushed) return;
+  flushed = true;
   liveMonitor.stop();
   event.preventDefault();
-  void Promise.allSettled([libraryStore.flush(), blocker.flush(), followsImport.forget()]).finally(() => app.exit(0));
+  void Promise.allSettled([
+    libraryStore.flush(),
+    settingsStore.flush(),
+    blocker.flush(),
+    followsImport.forget(),
+  ]).finally(() => app.exit(0));
+});
+
+// When Windows shuts down, restarts or logs off, Electron emits no 'will-quit', but 'session-end' at
+// every window (on no other system), and nothing waits for a promise then. Every window listens, as
+// the main window may be closed; after the first one nothing is pending any more.
+app.on('browser-window-created', (_event, window) => {
+  window.on('session-end', () => {
+    libraryStore.flushSync();
+    settingsStore.flushSync();
+    blocker.flushSync();
+  });
 });

@@ -20,6 +20,7 @@ import {
   type StreamLanguage,
   type StreamSort,
 } from './browse';
+import { isPlainObject, wouldLose, type FileContent } from './dataFiles';
 import { qualityPreferences, type QualityPreference } from './quality';
 
 export interface PlayerSettings {
@@ -198,6 +199,14 @@ export function normalizeSettings(value: unknown): Settings {
     privacy: normalizePrivacy(raw['privacy'], defaultSettings.privacy),
     blocker: normalizeBlocker(raw['blocker'], defaultSettings.blocker),
   };
+}
+
+/** The text of settings.json; null when it is not an object. Throws when it is not JSON. */
+export function readSettings(text: string): FileContent<Settings> {
+  const raw: unknown = JSON.parse(text);
+  if (!isPlainObject(raw)) return null;
+  const value = normalizeSettings(raw);
+  return { value, loses: wouldLose(raw, value) };
 }
 
 /** Applies a change; invalid fields in the change are ignored. */
