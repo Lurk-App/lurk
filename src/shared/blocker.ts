@@ -108,6 +108,20 @@ export function parseBlockerEvent(value: unknown): BlockerEvent | null {
   }
 }
 
+/** Longest WebSocket address the chat may ask about. */
+export const maxSocketAddressLength = 2048;
+
+/** A WebSocket address (ws: or wss:) a page asks the blocker about before it connects. */
+export function isSocketAddress(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > maxSocketAddressLength) return false;
+  try {
+    const { protocol } = new URL(value);
+    return protocol === 'ws:' || protocol === 'wss:';
+  } catch {
+    return false;
+  }
+}
+
 /** Reads the stored totals; anything broken counts as zero. */
 export function normalizeTotals(value: unknown): BlockerTotals {
   const raw = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;

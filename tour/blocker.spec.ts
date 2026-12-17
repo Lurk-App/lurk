@@ -1,14 +1,17 @@
 // Tour, part "blocker": the settings tab "Werbeblocker" (sections, own filters with their problems,
 // a request the network filter blocks, statistics and log, reset through the system dialog the
-// tour answers), and the shield in the player with its popover (open, Esc, the switch restarts the
-// stream, the link opens the tab). Needs network. Screenshots in tour/out/<platform>/.
+// tour answers), the shield in the player with its popover (open, Esc, the switch restarts the
+// stream, the link opens the tab), and a chat an own filter blocks. Needs network. Screenshots in
+// tour/out/<platform>/.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import deChat from '../locales/de/chat.json' with { type: 'json' };
 import dePlayer from '../locales/de/player.json' with { type: 'json' };
 import deSettings from '../locales/de/settings.json' with { type: 'json' };
+import enChat from '../locales/en/chat.json' with { type: 'json' };
 import enPlayer from '../locales/en/player.json' with { type: 'json' };
 import enSettings from '../locales/en/settings.json' with { type: 'json' };
 import { playFromSearch, searchableLiveStreams } from './live';
@@ -20,6 +23,7 @@ let page: Page;
 let settingsWindow: Page;
 let dataDir: string;
 let player: typeof enPlayer;
+let chat: typeof enChat;
 let settingsText: typeof enSettings;
 let login: string;
 
@@ -32,6 +36,7 @@ test.beforeAll(async () => {
   await expect(page.getByRole('navigation')).toBeVisible();
   const language = await page.evaluate(() => document.documentElement.lang);
   player = language === 'de' ? dePlayer : enPlayer;
+  chat = language === 'de' ? deChat : enChat;
   settingsText = language === 'de' ? deSettings : enSettings;
   // Not following raids: a raid would replace the player, and with it the shield and its popover,
   // in the middle of a step (the tour does not test raids). It covers only the raid: if the broadcast
@@ -148,12 +153,88 @@ test('the shield opens its popover; Esc closes it; the link opens the tab', asyn
   await page.keyboard.press('Escape');
   await expect(popover).toBeHidden();
   await expect(shield).toBeFocused();
+  // Keyboard focus back on the shield keeps the bar open (part 9a).
+  expect(await shield.evaluate((element) => element.matches(':focus-visible'))).toBe(true);
+  await page.waitForTimeout(3_000);
+  await expect(page.locator('.control-bar')).toHaveClass(/is-visible/);
   await shield.click();
   await popover.getByRole('button', { name: player.blocker.settings }).click();
   await expect(settingsWindow.getByRole('tab', { name: settingsText.tabs.blocker })).toHaveAttribute(
     'aria-selected',
     'true',
   );
+});
+
+test('a chat an own filter blocks says so with the rule, shows no status and stops', async () => {
+  const text = blockerText();
+  const chatRule = '||irc-ws.chat.twitch.tv^';
+  const stage = page.getByRole('region', { name: player.player });
+  const panel = page.getByRole('complementary', { name: chat.title });
+  const lines = panel.getByRole('log', { name: chat.messages });
+  const dot = panel.getByRole('img', { name: chat.connected });
+  const spinner = panel.getByRole('status', { name: chat.connecting });
+  const blockedLine = chat.blocked.replace('{{rule}}', chatRule);
+  const blockedRequests = async () => (await page.evaluate(() => window.lurk.blocker.state())).totals.blockedRequests;
+  const chatLogRows = section(text.logSection).locator('.log-row').filter({ hasText: 'irc-ws.chat.twitch.tv' });
+  // Off and on with the bar's chat button: a new chat, which asks the blocker again.
+  const reopenChat = async () => {
+    await stage.hover();
+    await page.getByRole('button', { name: chat.hide.split(' (')[0] }).click();
+    await expect(panel).toHaveCount(0);
+    await stage.hover();
+    await page.getByRole('button', { name: chat.show.split(' (')[0] }).click();
+    await expect(panel).toBeVisible();
+  };
+  // The own filters as a person writes them: the tour's own rule stays, the chat's is added.
+  const editor = settingsWindow.getByRole('textbox', { name: text.ownLabel });
+  const saveFilters = async (filters: string) => {
+    await editor.fill(filters);
+    await settingsWindow.getByRole('button', { name: text.apply }).click();
+    await expect.poll(async () => (await page.evaluate(() => window.lurk.blocker.state())).user.text).toBe(filters);
+  };
+
+  await page.bringToFront();
+  // The popover of the step before may still be open.
+  if (
+    (await page.getByRole('button', { name: player.blocker.name, exact: true }).getAttribute('aria-expanded')) ===
+    'true'
+  ) {
+    await page.keyboard.press('Escape');
+  }
+  await expect(dot).toBeVisible({ timeout: 20_000 });
+  const previous = await editor.inputValue();
+  expect(previous).toContain(`||${blockedHost}^`);
+  await saveFilters(`${previous}\n${chatRule}`);
+  // A filter added while the chat runs does not cut it (as on macOS); the next connect is checked.
+  const counted = await blockedRequests();
+  await reopenChat();
+  await expect(lines).toHaveText(blockedLine);
+  await expect(dot).toHaveCount(0);
+  await expect(spinner).toHaveCount(0);
+  await page.screenshot({ path: path.join(screenshots, 'player-chat-gesperrt.png') });
+  // No retries: longer than the first two of a dropped connection (2 s and 4 s) – one attempt, one
+  // count, one log row.
+  await page.waitForTimeout(10_000);
+  expect(await blockedRequests()).toBe(counted + 1);
+  await expect(chatLogRows).toHaveCount(1);
+  await expect(chatLogRows.locator('.log-rule')).toHaveText(chatRule);
+  await expect(lines).toHaveText(blockedLine);
+  await expect(dot).toHaveCount(0);
+  await expect(spinner).toHaveCount(0);
+  // Opened anew, it asks again.
+  await reopenChat();
+  await expect(lines).toHaveText(blockedLine);
+  await expect.poll(blockedRequests).toBe(counted + 2);
+  await expect(chatLogRows).toHaveCount(2);
+  // Removing the filter does not restart a blocked chat (as on macOS); opening it anew does.
+  await saveFilters(previous);
+  await page.waitForTimeout(5_000);
+  await expect(lines).toHaveText(blockedLine);
+  await expect(dot).toHaveCount(0);
+  await reopenChat();
+  await expect(dot).toBeVisible({ timeout: 20_000 });
+  await expect(lines).not.toContainText(blockedLine);
+  expect(await blockedRequests()).toBe(counted + 2);
 });
 
 test('the switch in the popover turns the blocker off and restarts the stream', async () => {

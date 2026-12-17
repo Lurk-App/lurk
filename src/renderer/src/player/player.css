@@ -38,6 +38,32 @@
   visibility: visible;
 }
 
+/*
+ * The focus ring of the picture, inside its edge: the video fills the stage, which clips anything
+ * outside it. The global ring otherwise (components.css), only drawn inward.
+ */
+.stage-video:focus-visible {
+  outline-offset: -2px;
+}
+
+/*
+ * The stage holds the focus while the picture has nothing to take it (a hidden break's preview, a
+ * failure). Its own outline would lie under the videos and the preview that fill it, so the same
+ * inward ring is drawn over them.
+ */
+.stage:focus-visible {
+  outline: none;
+}
+
+.stage:focus-visible::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  outline: 2px solid var(--accent-focus);
+  outline-offset: -2px;
+  pointer-events: none;
+}
+
 /* Lurk's bar does fullscreen; the browser's own button would only be a greyed-out leftover. */
 .stage-video::-webkit-media-controls-fullscreen-button {
   display: none;

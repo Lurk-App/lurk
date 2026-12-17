@@ -117,13 +117,28 @@ class Blocker {
   /** True when the request is blocked (and then logged). */
   private judge(details: OnBeforeRequestListenerDetails): boolean {
     if (!this.enabled || isAppUrl(details.url)) return false;
-    this.load();
     const type = resourceTypes[details.resourceType] ?? classifyRequest(details.url);
-    const decision = this.engine.decide(details.url, type);
-    if (decision.kind !== 'block') return false;
-    let address = details.url;
+    return this.block(details.url, type) !== null;
+  }
+
+  /**
+   * The chat asks before it connects, as the macOS app's ChatClient does (WebSockets do not pass its
+   * URL protocol): the rule that blocks this WebSocket address, or null (blocker off, or no rule). A
+   * block is counted and logged here; the chat then opens no socket, so it is never counted twice.
+   */
+  checkSocket(url: string): string | null {
+    return this.block(url, 'websocket');
+  }
+
+  /** The rule that blocks the request, or null; a block is counted and logged. */
+  private block(requestUrl: string, type: RequestType): string | null {
+    if (!this.enabled) return null;
+    this.load();
+    const decision = this.engine.decide(requestUrl, type);
+    if (decision.kind !== 'block') return null;
+    let address = requestUrl;
     try {
-      const url = new URL(details.url);
+      const url = new URL(requestUrl);
       // Host and path only: queries can be long and carry identifiers.
       address = `${url.host}${url.pathname}`;
     } catch {
@@ -131,7 +146,7 @@ class Blocker {
     }
     this.totals.blockedRequests += 1;
     this.append({ kind: 'request', type, address }, decision.rule);
-    return true;
+    return decision.rule;
   }
 
   /** "Übernehmen": saves the own filters and uses them at once. */

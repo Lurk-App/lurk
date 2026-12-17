@@ -1,11 +1,15 @@
 // Anonymous, read-only Twitch chat over IRC/WebSocket (nick justinfan…), as the macOS app's
 // ChatClient: at most 250 messages, collected for 150 ms so busy chats do not slow the page down,
-// deletions applied, emotes of BTTV, 7TV and FFZ added once their lists have arrived.
+// deletions applied, emotes of BTTV, 7TV and FFZ added once their lists have arrived. Every connect
+// asks the ad blocker first; a blocked chat says so in a line of its own and stops until it is
+// opened anew.
 
 import { useEffect, useRef, useState } from 'react';
-import { applyWordEmotes, messageFrom, parseIrc, type ChatMessage } from '@shared/chat';
+import { useTranslation } from 'react-i18next';
+import { applyWordEmotes, messageFrom, parseIrc, systemLine, twitchChatUrl, type ChatMessage } from '@shared/chat';
 
-export type ChatStatus = 'connecting' | 'connected';
+/** 'blocked': an ad-blocker rule matches the chat; it does not connect again (until it is opened anew). */
+export type ChatStatus = 'connecting' | 'connected' | 'blocked';
 
 export const chatLimit = 250;
 const flushMs = 150;
@@ -22,6 +26,10 @@ export function useChat(login: string, thirdPartyEmotes: boolean): ChatState {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [emoteUrls, setEmoteUrls] = useState<ReadonlyMap<string, string>>(new Map());
   const wordEmotes = useRef<ReadonlyMap<string, string>>(new Map());
+  // The line is worded when it is made; a new `t` does not restart the chat.
+  const { t } = useTranslation('chat');
+  const translate = useRef(t);
+  translate.current = t;
 
   useEffect(() => {
     let closed = false;
@@ -76,9 +84,8 @@ export function useChat(login: string, thirdPartyEmotes: boolean): ChatState {
       );
     };
 
-    const connect = () => {
-      setStatus('connecting');
-      const ws = new WebSocket('wss://irc-ws.chat.twitch.tv:443');
+    const open = () => {
+      const ws = new WebSocket(twitchChatUrl);
       socket = ws;
       ws.addEventListener('open', () => {
         const nick = `justinfan${10_000 + Math.floor(Math.random() * 90_000)}`;
@@ -133,6 +140,29 @@ export function useChat(login: string, thirdPartyEmotes: boolean): ChatState {
         failures += 1;
         retry = window.setTimeout(connect, Math.min(30_000, 1000 * 2 ** Math.min(failures, 5)));
       });
+    };
+
+    // As the macOS app (ChatClient.connect): WebSockets are checked against the ad blocker's filters
+    // before each connect. On a block the line says which rule, the header shows no status, and no
+    // retry follows – also not when the filters change; the chat checks again when it is opened anew
+    // or its emote setting changes (both run this effect again).
+    // Should the question fail, the chat connects as before.
+    const connect = () => {
+      setStatus('connecting');
+      void window.lurk.blocker.checkSocket(twitchChatUrl).then(
+        (rule) => {
+          if (closed) return;
+          if (rule === null) {
+            open();
+            return;
+          }
+          setStatus('blocked');
+          enqueue(systemLine(translate.current('blocked', { rule })));
+        },
+        () => {
+          if (!closed) open();
+        },
+      );
     };
 
     connect();

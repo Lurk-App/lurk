@@ -58,6 +58,12 @@ export function watchRanking(
     .slice(0, limit);
 }
 
+/** A channel the ad-break switch may show, with its stream's title (the cinema badge names it). */
+export interface AdSwitchCandidate {
+  ref: ChannelRef;
+  title: string;
+}
+
 /**
  * Subscribed channels live right now, except the one playing: most watch time first, then most
  * viewers (the reference's adSwitchCandidates).
@@ -68,16 +74,22 @@ export function adSwitchCandidates(
   watchTime: Record<string, number>,
   excludingId: string,
   limit: number = adSwitchCandidateCount,
-): ChannelRef[] {
+): AdSwitchCandidate[] {
   return subscriptions
     .flatMap((subscription) => {
       const status = statuses[subscription.id];
       if (!status?.stream || subscription.id === excludingId) return [];
-      return [{ ref: status.ref, seconds: watchTime[subscription.id] ?? 0, viewers: status.stream.viewersCount }];
+      return [
+        {
+          candidate: { ref: status.ref, title: status.stream.title },
+          seconds: watchTime[subscription.id] ?? 0,
+          viewers: status.stream.viewersCount,
+        },
+      ];
     })
     .sort((a, b) => b.seconds - a.seconds || b.viewers - a.viewers)
     .slice(0, limit)
-    .map((entry) => entry.ref);
+    .map((entry) => entry.candidate);
 }
 
 /** "unter 1 min", "12 min", "1 h 5 min" (the reference's Fmt.watchTime). */

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { adStep, candidateIsClear, otherSourceIsClear, pickClipSlugs, switchStep } from '../src/shared/adBreaks';
+import {
+  adStep,
+  candidateIsClear,
+  channelInPicture,
+  newerDetourTitle,
+  otherSourceIsClear,
+  pickClipSlugs,
+  switchStep,
+} from '../src/shared/adBreaks';
 import { parseBlockerEvent } from '../src/shared/blocker';
 import { parseMedia } from '../src/shared/m3u8';
 import { normalizeSettings } from '../src/shared/settings';
@@ -242,13 +250,59 @@ describe('watch time', () => {
     ).toEqual(['3', '2']);
     const live = (id: string, viewers: number) => ({
       ref: { id, login: id, displayName: id, profileImageURL: null },
-      stream: { id: `s${id}`, title: '', viewersCount: viewers, game: null } as never,
+      stream: { id: `s${id}`, title: `Stream ${id}`, viewersCount: viewers, game: null } as never,
       lastLiveAt: null,
     });
     const statuses = { '1': live('1', 900), '2': live('2', 10), '3': live('3', 20), '4': live('4', 5000) };
-    expect(adSwitchCandidates(subscriptions, statuses, watched, '3').map((ref) => ref.id)).toEqual(['2', '4', '1']);
+    const candidates = adSwitchCandidates(subscriptions, statuses, watched, '3');
+    expect(candidates.map((candidate) => candidate.ref.id)).toEqual(['2', '4', '1']);
+    // Each with its stream's title, for the cinema badge while it shows.
+    expect(candidates[0]).toEqual({ ref: statuses['2'].ref, title: 'Stream 2' });
     expect(watchTimeParts(59)).toEqual({ underAMinute: true });
     expect(watchTimeParts(3900)).toEqual({ hours: 1, minutes: 5 });
     expect(normalizeLibrary({ watchTime: { '5': 30, bad: 3, '6': -1 } }).watchTime).toEqual({ '5': 30 });
+  });
+});
+
+describe('the cinema badge', () => {
+  const a = { id: '1', login: 'a', displayName: 'A', profileImageURL: 'https://example.com/a.png' };
+  const b = { id: '2', login: 'b', displayName: 'B', profileImageURL: null };
+
+  it("names the chosen channel with the player's title", () => {
+    expect(channelInPicture({ channel: a, title: 'A plays' }, null)).toEqual({ channel: a, title: 'A plays' });
+    expect(channelInPicture(null, null)).toBeNull();
+  });
+
+  it('names the channel in the picture during the ad-break switch, with its own title', () => {
+    // Unlike the macOS app, which keeps A's title under B's name.
+    expect(channelInPicture({ channel: a, title: 'A plays' }, { channel: b, title: 'B plays' })).toEqual({
+      channel: b,
+      title: 'B plays',
+    });
+    // A stream without a title: its name, as the player's title falls back to it.
+    expect(channelInPicture({ channel: a, title: 'A plays' }, { channel: b, title: '' })).toEqual({
+      channel: b,
+      title: 'B',
+    });
+  });
+
+  it("follows the newest title of the channel in the picture, from the minute's candidates", () => {
+    const c = { id: '3', login: 'c', displayName: 'C', profileImageURL: null };
+    const showing = { ref: b, title: 'B plays' };
+    // B renamed its stream: the badge takes the new title.
+    expect(
+      newerDetourTitle(showing, [
+        { ref: c, title: 'C plays' },
+        { ref: b, title: 'B talks' },
+      ]),
+    ).toBe('B talks');
+    // Also when it drops its title (the badge then shows B's name).
+    expect(newerDetourTitle(showing, [{ ref: b, title: '' }])).toBe('');
+    // Unchanged, or B no longer among the candidates: the badge keeps what it has.
+    expect(newerDetourTitle(showing, [{ ref: b, title: 'B plays' }])).toBeNull();
+    expect(newerDetourTitle(showing, [{ ref: c, title: 'C plays' }])).toBeNull();
+    expect(newerDetourTitle(showing, [])).toBeNull();
+    // No switch: nothing to follow.
+    expect(newerDetourTitle(null, [{ ref: b, title: 'B talks' }])).toBeNull();
   });
 });

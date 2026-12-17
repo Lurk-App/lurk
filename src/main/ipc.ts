@@ -35,7 +35,7 @@ import {
   video,
   videos,
 } from './twitch';
-import { parseBlockerEvent } from '@shared/blocker';
+import { isSocketAddress, parseBlockerEvent } from '@shared/blocker';
 import { blocker } from './blocker';
 import { followsClientId, followsImport } from './followsImport';
 import { closeFollowsWindow, isFollowsPage, openFollowsWindow, openSettingsWindow } from './windows';
@@ -144,6 +144,10 @@ export function registerIpc(): void {
     const event = parseBlockerEvent(value);
     if (event) blocker.record(event);
   });
+  handle(Channel.blockerCheckSocket, (_event, url) => {
+    if (!isSocketAddress(url)) throw new Error('Not a WebSocket address');
+    return blocker.checkSocket(url);
+  });
   handle(Channel.blockerReset, async (event) => {
     const owner = BrowserWindow.fromWebContents(event.sender);
     const options = {
@@ -233,10 +237,12 @@ export function registerIpc(): void {
   handle(Channel.twitchChannel, (_event, login) => channel(requireLogin(login)));
   handle(Channel.twitchVideo, (_event, id) => video(requireId(id)));
   handle(Channel.twitchTop, (_event, count) => topStreams(typeof count === 'number' ? count : 1));
-  handle(Channel.twitchPlayback, (_event, target, source) => {
+  handle(Channel.twitchPlayback, (_event, target, source, lowLatency) => {
     const checked = requireTarget(target);
+    // Low latency: a boolean, or left out (on); what it means is asksLowLatency's (a video has none).
+    if (lowLatency !== undefined && typeof lowLatency !== 'boolean') throw new Error('Invalid latency flag');
     // A second source exists for live channels only.
-    return playbackUrl(checked, source === 'backup' && checked.kind === 'live' ? 'backup' : 'primary');
+    return playbackUrl(checked, source === 'backup' && checked.kind === 'live' ? 'backup' : 'primary', lowLatency);
   });
   handle(Channel.twitchAdClips, (_event, login) => adClips(requireLogin(login)));
   handle(Channel.twitchClipSource, (_event, slug, maxHeight) => {

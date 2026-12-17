@@ -20,6 +20,7 @@ import {
   type StreamLanguage,
   type StreamSort,
 } from './browse';
+import { qualityPreferences, type QualityPreference } from './quality';
 
 export interface PlayerSettings {
   /** 0 … 1, like the macOS app's default 0.8. */
@@ -38,6 +39,13 @@ export interface PlayerSettings {
   liveNotifications: boolean;
   /** "Bei Werbepausen auf einen anderen Abo-Kanal wechseln" (on, as on macOS). */
   adSwitch: boolean;
+  /** "Wiedergabe → Video → Bevorzugte Qualität", read when a stream starts ("auto", as on macOS). */
+  quality: QualityPreference;
+  /**
+   * "Niedrige Latenz bei Live-Streams": Twitch's fast_bread for the player's own live session, read
+   * when it starts (on, as on macOS). The second source, the ad-break switch and previews stay low.
+   */
+  lowLatency: boolean;
 }
 
 /** The filters of Entdecken, Kategorien and a category's page, kept like the macOS app's. */
@@ -92,6 +100,8 @@ export const defaultSettings: Settings = {
     hoverPreview: true,
     liveNotifications: false,
     adSwitch: true,
+    quality: 'auto',
+    lowLatency: true,
   },
   browse: {
     language: '',
@@ -114,6 +124,7 @@ const playerSwitches = [
   'hoverPreview',
   'liveNotifications',
   'adSwitch',
+  'lowLatency',
 ] as const;
 
 function normalizePlayer(value: unknown, base: PlayerSettings): PlayerSettings {
@@ -122,6 +133,7 @@ function normalizePlayer(value: unknown, base: PlayerSettings): PlayerSettings {
   const result: PlayerSettings = {
     ...base,
     volume: typeof volume === 'number' && Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : base.volume,
+    quality: pick<QualityPreference>(raw['quality'], qualityPreferences, base.quality),
   };
   for (const key of playerSwitches) {
     const value = raw[key];

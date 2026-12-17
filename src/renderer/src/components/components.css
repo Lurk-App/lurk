@@ -135,6 +135,8 @@
   font-size: var(--type-body);
   line-height: var(--line-height-text);
   color: var(--text-secondary);
+  /* It can carry text from outside (Twitch's own message), which may be one long token. */
+  overflow-wrap: anywhere;
 }
 
 .empty-state-actions {
@@ -535,7 +537,7 @@
   margin-top: 0;
 }
 
-/* MARK: A header button that opens a system menu (sort, language) */
+/* MARK: A button that opens a system menu: a header's (sort, language, transfer) and the settings' PickerRow */
 
 .menu-picker {
   display: inline-flex;

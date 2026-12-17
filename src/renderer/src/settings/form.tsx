@@ -1,6 +1,8 @@
-// The grouped form's pieces of the settings window: a section with its title, a switch row.
+// The grouped form's pieces of the settings window: a section with its title, a switch row, a
+// picker row.
 
 import { useId, type ReactNode } from 'react';
+import { MenuPickerButton } from '../components';
 
 /** A switch in a settings form: the label on the left, the switch on the right, a note below. */
 export function ToggleRow({
@@ -32,6 +34,50 @@ export function ToggleRow({
           disabled={disabled}
           aria-describedby={note ? noteId : undefined}
           onChange={(event) => onChange(event.target.checked)}
+        />
+      </div>
+      {note ? (
+        <p className="form-note" id={noteId}>
+          {note}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A choice in a settings form, as the macOS app's menu Picker: the label on the left, on the right a
+ * button with the chosen value that opens a system menu (like the list pages' pickers), a note below.
+ */
+export function PickerRow<T extends string>({
+  label,
+  note,
+  options,
+  value,
+  title,
+  onChange,
+}: {
+  label: string;
+  note?: string;
+  options: readonly T[];
+  value: T;
+  title(option: T): string;
+  onChange(option: T): void;
+}) {
+  const id = useId();
+  const noteId = useId();
+  return (
+    <div className="form-row column">
+      <div className="form-line">
+        <label htmlFor={id}>{label}</label>
+        <MenuPickerButton
+          id={id}
+          label={label}
+          describedBy={note ? noteId : undefined}
+          options={options}
+          value={value}
+          title={title}
+          onChange={onChange}
         />
       </div>
       {note ? (

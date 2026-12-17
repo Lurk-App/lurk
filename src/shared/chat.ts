@@ -17,6 +17,9 @@ export interface ChatMessage {
   isDeleted: boolean;
 }
 
+/** Twitch's chat over WebSocket (IRC), as the macOS app's ChatClient connects to it. */
+export const twitchChatUrl = 'wss://irc-ws.chat.twitch.tv:443';
+
 export interface IrcMessage {
   tags: Record<string, string>;
   prefix: string | null;
@@ -146,6 +149,20 @@ function localId(): string {
   return `local-${counter}`;
 }
 
+/** A line of Lurk's own in the chat (as the macOS app's ChatMessage with isSystem). */
+export function systemLine(text: string): ChatMessage {
+  return {
+    id: localId(),
+    login: '',
+    author: '',
+    colorHex: null,
+    segments: [{ kind: 'text', text }],
+    isAction: false,
+    isSystem: true,
+    isDeleted: false,
+  };
+}
+
 export function messageFrom(irc: IrcMessage, wordEmotes: ReadonlyMap<string, string> = new Map()): ChatMessage | null {
   switch (irc.command) {
     case 'PRIVMSG': {
@@ -186,18 +203,7 @@ export function messageFrom(irc: IrcMessage, wordEmotes: ReadonlyMap<string, str
       };
     }
     case 'NOTICE':
-      return irc.trailing === null
-        ? null
-        : {
-            id: localId(),
-            login: '',
-            author: '',
-            colorHex: null,
-            segments: [{ kind: 'text', text: irc.trailing }],
-            isAction: false,
-            isSystem: true,
-            isDeleted: false,
-          };
+      return irc.trailing === null ? null : systemLine(irc.trailing);
     default:
       return null;
   }

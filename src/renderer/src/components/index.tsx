@@ -316,6 +316,39 @@ export function MenuButton<T extends string>({
   title(option: T): string;
   onChange(option: T): void;
 }) {
+  return (
+    <span className="menu-picker" title={help}>
+      <span className="menu-picker-label" aria-hidden="true">
+        <Icon icon={icon} size={14} />
+        {label}
+      </span>
+      <MenuPickerButton label={label} options={options} value={value} title={title} onChange={onChange} />
+    </span>
+  );
+}
+
+/**
+ * The button of a menu picker (MenuButton, the settings' PickerRow): the chosen value with a chevron;
+ * a click opens a system menu of every option below it, the chosen one checked. Its name is the
+ * picker's name with the value.
+ */
+export function MenuPickerButton<T extends string>({
+  id,
+  label,
+  describedBy,
+  options,
+  value,
+  title,
+  onChange,
+}: {
+  id?: string;
+  label: string;
+  describedBy?: string;
+  options: readonly T[];
+  value: T;
+  title(option: T): string;
+  onChange(option: T): void;
+}) {
   async function open(event: MouseEvent<HTMLButtonElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
     const chosen = await window.lurk.showMenu(
@@ -326,22 +359,18 @@ export function MenuButton<T extends string>({
     if (option !== undefined && option !== value) onChange(option);
   }
   return (
-    <span className="menu-picker" title={help}>
-      <span className="menu-picker-label" aria-hidden="true">
-        <Icon icon={icon} size={14} />
-        {label}
-      </span>
-      <button
-        type="button"
-        className="menu-button"
-        aria-haspopup="menu"
-        aria-label={`${label}: ${title(value)}`}
-        onClick={(event) => void open(event)}
-      >
-        {title(value)}
-        <Icon icon={ChevronsUpDown} size={12} className="menu-button-chevron" />
-      </button>
-    </span>
+    <button
+      id={id}
+      type="button"
+      className="menu-button"
+      aria-haspopup="menu"
+      aria-label={`${label}: ${title(value)}`}
+      aria-describedby={describedBy}
+      onClick={(event) => void open(event)}
+    >
+      {title(value)}
+      <Icon icon={ChevronsUpDown} size={12} className="menu-button-chevron" />
+    </button>
   );
 }
 

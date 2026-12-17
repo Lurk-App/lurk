@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyWordEmotes, chatColor, messageFrom, parseIrc, segmentsFor, unescapeTag } from '@shared/chat';
+import { applyWordEmotes, chatColor, messageFrom, parseIrc, segmentsFor, systemLine, unescapeTag } from '@shared/chat';
 import { contrastRatio } from '@shared/theme';
 import { decodeEmoteList, emoteListUrl, isEmoteImageUrl } from '@shared/thirdPartyEmotes';
 import { parseHermes, parseRaid, subscribeMessage } from '@shared/raids';
@@ -34,6 +34,26 @@ describe('IRC lines', () => {
       'cara hat abonniert! – Danke!',
     );
     expect(messageFrom(parseIrc(':tmi.twitch.tv 001 justinfan1 :Welcome')!)).toBeNull();
+  });
+
+  it('makes system lines of the notices of Twitch and of text of Lurk', () => {
+    const notice = messageFrom(parseIrc('@msg-id=slow_on :tmi.twitch.tv NOTICE #k :Slow mode on')!);
+    expect(notice).toMatchObject({ isSystem: true, segments: [{ kind: 'text', text: 'Slow mode on' }] });
+    expect(messageFrom(parseIrc(':tmi.twitch.tv NOTICE #k')!)).toBeNull();
+    const first = systemLine('Chat-Verbindung vom Werbeblocker gesperrt (||irc-ws.chat.twitch.tv^)');
+    const second = systemLine('x');
+    expect(first).toEqual({
+      id: first.id,
+      login: '',
+      author: '',
+      colorHex: null,
+      segments: [{ kind: 'text', text: 'Chat-Verbindung vom Werbeblocker gesperrt (||irc-ws.chat.twitch.tv^)' }],
+      isAction: false,
+      isSystem: true,
+      isDeleted: false,
+    });
+    expect(first.id).toMatch(/^local-\d+$/);
+    expect(second.id).not.toBe(first.id);
   });
 });
 

@@ -51,6 +51,7 @@ const api: LurkApi = {
     saveFilters: (text) => ipcRenderer.invoke(Channel.blockerSaveFilters, text),
     reset: () => ipcRenderer.invoke(Channel.blockerReset),
     record: (event) => void ipcRenderer.invoke(Channel.blockerRecord, event),
+    checkSocket: (url) => ipcRenderer.invoke(Channel.blockerCheckSocket, url),
   },
   follows: {
     phase: () => ipcRenderer.invoke(Channel.followsPhase),
@@ -87,7 +88,7 @@ const api: LurkApi = {
     channel: (login) => ipcRenderer.invoke(Channel.twitchChannel, login),
     video: (id) => ipcRenderer.invoke(Channel.twitchVideo, id),
     top: (count) => ipcRenderer.invoke(Channel.twitchTop, count),
-    playback: (target, source) => ipcRenderer.invoke(Channel.twitchPlayback, target, source),
+    playback: (target, source, lowLatency) => ipcRenderer.invoke(Channel.twitchPlayback, target, source, lowLatency),
     adClips: (login) => ipcRenderer.invoke(Channel.twitchAdClips, login),
     clipSource: (slug, maxHeight) => ipcRenderer.invoke(Channel.twitchClipSource, slug, maxHeight),
     playlist: (url) => ipcRenderer.invoke(Channel.twitchPlaylist, url),

@@ -7,6 +7,8 @@
   "pausedFocus": "Paused while focus is in the chat",
   "readOnly": "Read only · anonymous, no account",
   "deleted": "Message deleted",
+  "detourNote": "Chat of {{primary}} – on screen right now: {{channel}}",
+  "blocked": "Chat connection blocked by the ad blocker ({{rule}})",
   "hide": "Hide chat ({{shortcut}})",
   "show": "Show chat ({{shortcut}})",
   "raidTitle": "{{source}} is raiding {{target}}",

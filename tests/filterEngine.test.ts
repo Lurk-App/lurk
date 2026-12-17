@@ -11,6 +11,8 @@ import {
   splitArguments,
 } from '../src/shared/filterEngine';
 import { builtInPruneRules, HlsPruner } from '../src/shared/hlsPruner';
+import { isSocketAddress, maxSocketAddressLength } from '../src/shared/blocker';
+import { twitchChatUrl } from '../src/shared/chat';
 
 const sample = `! Kommentar
 ||ads.example.com^
@@ -93,6 +95,10 @@ describe('the built-in list', () => {
     expect(standard.decide('https://gql.twitch.tv/gql')).toEqual({ kind: 'none' });
   });
 
+  it('leaves the chat alone', () => {
+    expect(standard.decide(twitchChatUrl, 'websocket')).toEqual({ kind: 'none' });
+  });
+
   it('has the same playlist rules the pruner used so far', () => {
     const rules = standard.pruneRulesFor('https://example.ttvnw.net/v1/playlist/abc.m3u8');
     expect(rules.map((rule) => rule.pattern.source)).toEqual(builtInPruneRules.map((rule) => rule.pattern.source));
@@ -148,5 +154,26 @@ describe('what the player reports', () => {
     expect(adTimeParts(12.4)).toEqual({ seconds: 12 });
     expect(adTimeParts(185)).toEqual({ hours: 0, minutes: 3 });
     expect(adTimeParts(3900)).toEqual({ hours: 1, minutes: 5 });
+  });
+});
+
+describe('the chat asks before it connects', () => {
+  const decide = (filters: string) => new FilterEngine([builtInFilterList, filters]).decide(twitchChatUrl, 'websocket');
+
+  it('names the own rule that blocks the chat, as written', () => {
+    expect(decide('  ||irc-ws.chat.twitch.tv^  ')).toEqual({ kind: 'block', rule: '||irc-ws.chat.twitch.tv^' });
+    expect(decide('||chat.twitch.tv^$websocket')).toEqual({ kind: 'block', rule: '||chat.twitch.tv^$websocket' });
+    expect(decide('||twitch.tv^$~websocket')).toEqual({ kind: 'none' });
+    expect(decide('||irc-ws.chat.twitch.tv^\n@@||irc-ws.chat.twitch.tv^').kind).toBe('allow');
+  });
+
+  it('takes only WebSocket addresses', () => {
+    expect(isSocketAddress(twitchChatUrl)).toBe(true);
+    expect(isSocketAddress('ws://localhost:8080/chat')).toBe(true);
+    expect(isSocketAddress('https://irc-ws.chat.twitch.tv')).toBe(false);
+    expect(isSocketAddress('irc-ws.chat.twitch.tv')).toBe(false);
+    expect(isSocketAddress(42)).toBe(false);
+    expect(isSocketAddress(null)).toBe(false);
+    expect(isSocketAddress(`wss://x.example/${'a'.repeat(maxSocketAddressLength)}`)).toBe(false);
   });
 });

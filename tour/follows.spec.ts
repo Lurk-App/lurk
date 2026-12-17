@@ -267,10 +267,19 @@ test('after the confirmation Lurk reads, ends the sign-in, then asks', async () 
   await expect(importWindow.getByText(follows.done.forgotten)).toBeVisible();
   expect(await subscriptionCount()).toBe(3);
   await importWindow.screenshot({ path: path.join(screenshots, '22-follows-fertig.png') });
-  await Promise.all([
-    importWindow.waitForEvent('close'),
-    importWindow.getByRole('button', { name: follows.done.finish }).click(),
-  ]);
+  // "Fertig" closes the window, at times before Playwright's click has returned (seen on Linux CI,
+  // "Target page, context or browser has been closed"). That close is what this step waits for, so
+  // a click that fails is thrown only while the window is still open.
+  const closed = importWindow.waitForEvent('close');
+  closed.catch(() => undefined);
+  await importWindow
+    .getByRole('button', { name: follows.done.finish })
+    .click()
+    .catch(async (error: unknown) => {
+      await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 5_000))]);
+      if (!importWindow.isClosed()) throw error;
+    });
+  await closed;
   await expect(front().locator('.stream-tile, .channel-row')).toHaveCount(3, { timeout: 20_000 });
 });
 
