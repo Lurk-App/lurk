@@ -6,7 +6,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatCompact, formatViewers } from '@shared/format';
 import type { ChannelInfo } from '@shared/models';
-import { resultChannels, searchContext, type KeptAnswer } from '@shared/search';
+import { channelName, noneCalled, resultChannels, searchContext, searchNotice, type KeptAnswer } from '@shared/search';
 import { LoadState, Page, PageHeader, SectionTitle } from '../components';
 import './browse.css';
 import { CategoryTile, ChannelRow } from '../components/tiles';
@@ -73,7 +73,12 @@ export function SearchPage({ query }: { query: string }) {
       ) : results.failed.categories ? (
         <>
           <SectionTitle title={t('search.categoriesSection')} />
-          {loadState(t('search.categoriesFailed'))}
+          {loadState(
+            // Nothing came at all, when the term can be no channel's name and the categories alone were asked.
+            searchNotice(query, results, channels) === 'connection'
+              ? t('common:connectionFailed')
+              : t('search.categoriesFailed'),
+          )}
         </>
       ) : games.length ? (
         <>
@@ -89,6 +94,10 @@ export function SearchPage({ query }: { query: string }) {
         <>
           <SectionTitle title={t('search.channelsSection')} count={countsChannels ? channels.length : undefined} />
           {results?.failed.channels ? loadState(t('search.channelsFailed')) : null}
+          {results && noneCalled(query, results, channels) ? (
+            // The name as Twitch was asked for it: without the "@", which is not why none was found.
+            <p className="search-empty">{t('search.noChannels', { term: channelName(query) || query })}</p>
+          ) : null}
           {channels.length ? (
             <div className="channel-grid">
               {channels.map((info) => (
@@ -101,9 +110,7 @@ export function SearchPage({ query }: { query: string }) {
                 />
               ))}
             </div>
-          ) : results?.failed.channels ? null : (
-            <p className="search-empty">{t('search.noChannels', { term: query })}</p>
-          )}
+          ) : null}
         </>
       ) : null}
     </Page>

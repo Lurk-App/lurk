@@ -11,6 +11,12 @@ import { Avatar, BoxArt, Icon, Spinner, SuggestionPanel } from '../components';
 import { SearchInput, blurGraceMs } from '../components/SearchInput';
 import type { SearchModel } from './useSearch';
 
+const noticeText = {
+  connection: 'common:connectionFailed',
+  channels: 'search.channelsFailed',
+  unknown: 'search.noChannels',
+} as const;
+
 export interface SearchFieldHandle {
   focus(): void;
 }
@@ -36,8 +42,8 @@ export const SearchField = forwardRef<
     // Also while Twitch is asked, for the same term again or the next one (nextNotice).
     note = (
       <div className="suggestion-note" role="status">
-        <Icon icon={TriangleAlert} size={14} />
-        <span>{search.notice === 'connection' ? t('common:connectionFailed') : t('search.channelsFailed')}</span>
+        {search.notice === 'unknown' ? null : <Icon icon={TriangleAlert} size={14} />}
+        <span>{t(noticeText[search.notice])}</span>
       </div>
     );
   } else if (search.loading && search.suggestions.length <= 1) {

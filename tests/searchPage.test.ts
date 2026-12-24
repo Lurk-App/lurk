@@ -126,6 +126,36 @@ describe('"Alle Ergebnisse"', () => {
     });
   });
 
+  it('says that no channel is called exactly so, above the subscriptions that hold the term', () => {
+    subscribe(['1', 'gronkh']);
+    const none = (term: string) => text.noChannels.replace('{{term}}', term);
+    const some = page('gron', answered({}));
+    expect(some).toMatchObject({ rows: ['gronkh'], context: '1 Kanal · 0 Kategorien', count: '1' });
+    expect(some.text.indexOf(none('gron'))).toBeGreaterThan(0);
+    expect(some.text.indexOf(none('gron'))).toBeLessThan(some.text.indexOf('gronkh'));
+    expect(page('zzz', answered({}))).toMatchObject({ rows: [], context: '0 Kanäle · 0 Kategorien', count: '0' });
+    expect(page('zzz', answered({})).text).toContain(none('zzz'));
+    // The name Twitch was asked for, as it stands in the address.
+    expect(page('@Zzz', answered({})).text).toContain(none('zzz'));
+    expect(page('@', answered({})).text).toContain(none('@'));
+    // Not beside a channel of that name, whether Twitch found it or only Lurk knows it (a banned one).
+    const words = text.noChannels.split('„')[0]!;
+    expect(page('gron', answered({ channels: [channel('9', 'gron')] })).text).not.toContain(words);
+    expect(page('gronkh', answered({})).text).not.toContain(words);
+    // Nor before Twitch has answered.
+    expect(page('zzz', loading).text).not.toContain(words);
+    expect(page('zzz', failed(refused)).text).not.toContain(words);
+  });
+
+  it('asks to check the connection when nothing came, also when the categories alone were asked for', () => {
+    const noCategories = answered({ failed: { channels: null, categories: { kind: 'unanswered' } } });
+    expect(page('just chatting', noCategories).text).toContain(connectionFailed);
+    expect(page('just chatting', noCategories).text).not.toContain(text.categoriesFailed);
+    // Here Twitch answered for the channel: the connection is there.
+    expect(page('zzz', noCategories).text).toContain(text.categoriesFailed);
+    expect(page('zzz', noCategories).text).not.toContain(connectionFailed);
+  });
+
   it('follows the live status while it is open', () => {
     subscribe(['1', 'gronkh']);
     const answer = answered({ channels: [channel('1', 'gronkh')] });

@@ -6,7 +6,7 @@
 // counts (channelScore). A pasted twitch.tv link comes first; without one, "all results" comes last.
 
 import type { LibraryState } from './library';
-import { parseTwitchLink, type TwitchLink } from './links';
+import { isLogin, parseTwitchLink, type TwitchLink } from './links';
 import type { LoadFailure } from './loadFailure';
 import type { ChannelInfo, Game, SearchResults } from './models';
 import type { LiveState } from './subscriptions';
@@ -83,29 +83,6 @@ export function failedSearch(failure: LoadFailure): SearchResults {
 }
 
 /**
- * What stands below the suggestions when Twitch left the channel search unanswered; null when it did
- * answer. 'channels' names the twitch.tv link as the way that works. 'connection' is for no answer to
- * either half (no connection, a timeout): the link would not open then either.
- */
-export type SearchNotice = 'channels' | 'connection' | null;
-
-export function searchNotice(results: SearchResults): SearchNotice {
-  if (!results.failed.channels) return null;
-  const { channels, categories } = results.failed;
-  return channels.kind === 'unanswered' && categories?.kind === 'unanswered' ? 'connection' : 'channels';
-}
-
-/**
- * The notice for the term in the field, after the one that stands there. An answer brings its own, or
- * none. While the answer is awaited, the one before it stays: Twitch refuses every term at present, and
- * the line would go and come back with each letter. An emptied field begins without it.
- */
-export function nextNotice(standing: SearchNotice, term: string, answer: SearchResults | undefined): SearchNotice {
-  if (answer) return searchNotice(answer);
-  return term ? standing : null;
-}
-
-/**
  * Whether the suggestions ask Twitch for the term in the field. A whole answer is kept while Lurk
  * runs; one that lacks a half only for a while, so that a later try asks again, but not every key
  * stroke that leads back to the term. (The macOS app keeps a failed answer like any other.)
@@ -119,6 +96,51 @@ export function asksTwitch(kept: KeptAnswer | undefined, now: number): boolean {
 /** Whether a channel is called exactly so (`name`: channelName), in its address or as Twitch writes it. */
 function isCalled({ ref }: ChannelInfo, name: string): boolean {
   return ref.login.toLowerCase() === name || ref.displayName.toLowerCase() === name;
+}
+
+/**
+ * Whether there is no channel called like the term: Twitch answered, and none of those listed has the
+ * name. A subscription can have it although Twitch finds none – a banned channel, or a name that Twitch
+ * shows in another script than the address.
+ */
+export function noneCalled(query: string, results: SearchResults, listed: readonly ChannelInfo[]): boolean {
+  return !results.failed.channels && !listsCalled(query, listed);
+}
+
+const listsCalled = (query: string, listed: readonly ChannelInfo[]): boolean =>
+  listed.some((channel) => isCalled(channel, channelName(query)));
+
+/**
+ * What stands below the suggestions besides them. 'connection': nothing came from Twitch at all (no
+ * connection, a timeout). 'channels': Twitch did not answer for the channel. 'unknown': there is no
+ * channel called exactly so. Null: nothing to say.
+ */
+export type SearchNotice = 'connection' | 'channels' | 'unknown' | null;
+
+export function searchNotice(query: string, results: SearchResults, listed: readonly ChannelInfo[]): SearchNotice {
+  const { channels, categories } = results.failed;
+  // For a term that can be no channel's name, Twitch is asked for the categories alone.
+  const channelUnanswered = channels ? channels.kind === 'unanswered' : !isLogin(channelName(query));
+  if (channelUnanswered && categories?.kind === 'unanswered') return 'connection';
+  if (channels) return 'channels';
+  return noneCalled(query, results, listed) ? 'unknown' : null;
+}
+
+/**
+ * The notice for the term in the field, after the one that stands there; `listed` are the channels the
+ * suggestions show. An answer brings its own, or none. While the answer is awaited, the one before it
+ * stays: most beginnings of a name are no channel's, and the line would go and come back with each
+ * letter – unless a subscription called exactly so is listed above it. An emptied field begins without it.
+ */
+export function nextNotice(
+  standing: SearchNotice,
+  query: string,
+  answer: SearchResults | undefined,
+  listed: readonly ChannelInfo[],
+): SearchNotice {
+  if (answer) return searchNotice(query, answer, listed);
+  if (!query || (standing === 'unknown' && listsCalled(query, listed))) return null;
+  return standing;
 }
 
 /**

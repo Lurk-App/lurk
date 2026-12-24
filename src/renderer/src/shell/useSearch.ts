@@ -22,7 +22,7 @@ export interface SearchModel {
   setText(text: string): void;
   suggestions: Suggestion[];
   loading: boolean;
-  /** Twitch did not answer the channel search (nextNotice): the channels are Lurk's own. */
+  /** What stands below the suggestions: no channel is called so, or Twitch did not answer (nextNotice). */
   notice: SearchNotice;
   /** The field has the focus again: a term whose answer lacks a half may be asked for once more. */
   revisit(): void;
@@ -51,7 +51,8 @@ export function useSearch(context: SearchContext): SearchModel {
   const highlighted = highlightedRow(suggestions, marked);
   // Twitch is not asked for a pasted link: it opens by itself.
   const isLink = suggestions.some((suggestion) => suggestion.kind === 'link');
-  const notice = nextNotice(standing, key, answer?.results);
+  const listed = suggestions.flatMap((suggestion) => (suggestion.kind === 'channel' ? [suggestion.channel] : []));
+  const notice = nextNotice(standing, key, answer?.results, listed);
   if (notice !== standing) setStanding(notice);
 
   const setText = useCallback((value: string) => {

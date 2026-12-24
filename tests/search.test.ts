@@ -12,6 +12,7 @@ import {
   highlightedRow,
   moveHighlight,
   nextNotice,
+  noneCalled,
   resultChannels,
   searchContext,
   searchNotice,
@@ -412,36 +413,55 @@ describe('a search that Twitch did not answer in full', () => {
     expect(searchRetryMs).toBeGreaterThanOrEqual(10_000);
   });
 
-  it('names the twitch.tv link only when Twitch can be reached, and says nothing about a full answer', () => {
-    const unanswered = { kind: 'unanswered' } as const;
-    // Refused, or a failure of Twitch's: the link opens the channel.
-    expect(searchNotice(answer({ channels: refused }))).toBe('channels');
-    expect(searchNotice(answer({ channels: { kind: 'http', code: 503 } }))).toBe('channels');
-    expect(searchNotice(failedSearch(refused))).toBe('channels');
+  const unanswered = { kind: 'unanswered' } as const;
+
+  it('tells no connection from an answer that Twitch owes, and that from a name no channel has', () => {
+    const notice = (results: SearchResults, query = 'lurk') => searchNotice(query, results, results.channels);
+    // Refused, or a failure of Twitch's.
+    expect(notice(answer({ channels: refused }))).toBe('channels');
+    expect(notice(answer({ channels: { kind: 'http', code: 503 } }))).toBe('channels');
+    expect(notice(failedSearch(refused))).toBe('channels');
     // One half timed out while the other was answered: the connection is there.
-    expect(searchNotice(answer({ channels: unanswered }))).toBe('channels');
-    expect(searchNotice(answer({ channels: unanswered, categories: refused }))).toBe('channels');
-    // Nothing came at all: the link would not open either.
-    expect(searchNotice(failedSearch(unanswered))).toBe('connection');
-    expect(searchNotice(answer({}))).toBeNull();
-    expect(searchNotice(answer({ categories: unanswered }))).toBeNull();
+    expect(notice(answer({ channels: unanswered }))).toBe('channels');
+    expect(notice(answer({ channels: unanswered, categories: refused }))).toBe('channels');
+    // Nothing came at all, also when the categories alone were asked for.
+    expect(notice(failedSearch(unanswered))).toBe('connection');
+    expect(notice(answer({ categories: unanswered }), 'just chatting')).toBe('connection');
+    // Answered: there is such a channel, or there is none.
+    expect(notice({ ...answer({}), channels: [channel('lurk')] }, '@Lurk')).toBeNull();
+    for (const query of ['lurk', 'just chatting', '@']) expect(notice(answer({}), query)).toBe('unknown');
+    expect(notice(answer({ categories: unanswered }))).toBe('unknown');
+    expect(notice(answer({ categories: refused }), 'just chatting')).toBe('unknown');
   });
 
-  it('keeps the line while the next term is asked for, until an answer has the channels or the field is empty', () => {
-    const [refusal, silence] = [answer({ channels: refused }), failedSearch({ kind: 'unanswered' })];
+  it('does not say that no channel is called so while a subscription of that name is listed', () => {
+    // Twitch names no banned channel; a name in another script is not the one in the address.
+    const banned = channel('lurk');
+    const translated = { ...channel('nihon'), ref: { ...channel('nihon').ref, displayName: '日本' } };
+    expect(noneCalled('Lurk', answer({}), [channel('lurkanna'), banned])).toBe(false);
+    expect(noneCalled('日本', answer({}), [translated])).toBe(false);
+    expect(noneCalled('lurk', answer({}), [channel('lurkanna')])).toBe(true);
+    // Not answered: nobody knows.
+    expect(noneCalled('lurk', answer({ channels: refused }), [])).toBe(false);
+  });
+
+  it('keeps the line while the next term is asked for, until a channel is found or the field is empty', () => {
+    const [refusal, silence] = [answer({ channels: refused }), failedSearch(unanswered)];
     // The first term: nothing is claimed before Twitch has answered.
-    expect(nextNotice(null, 'l', undefined)).toBeNull();
-    expect(nextNotice(null, 'l', refusal)).toBe('channels');
-    expect(nextNotice('channels', 'lu', undefined)).toBe('channels');
-    expect(nextNotice('channels', 'lu', silence)).toBe('connection');
-    expect(nextNotice('connection', 'lur', undefined)).toBe('connection');
-    expect(nextNotice('connection', 'lur', refusal)).toBe('channels');
-    // The channels were answered, also when there are none; only the categories are missing.
-    expect(nextNotice('channels', 'lurk', answer({}))).toBeNull();
-    expect(nextNotice('channels', 'lurk', answer({ categories: refused }))).toBeNull();
-    expect(nextNotice(null, 'lurka', undefined)).toBeNull();
+    expect(nextNotice(null, 'l', undefined, [])).toBeNull();
+    expect(nextNotice(null, 'l', refusal, [])).toBe('channels');
+    expect(nextNotice('channels', 'lu', undefined, [])).toBe('channels');
+    expect(nextNotice('channels', 'lu', silence, [])).toBe('connection');
+    expect(nextNotice('connection', 'lur', undefined, [])).toBe('connection');
+    expect(nextNotice('connection', 'lur', answer({}), [])).toBe('unknown');
+    // The same line for the next letter, above it a subscription that begins so.
+    expect(nextNotice('unknown', 'lurk', undefined, [channel('lurkanna')])).toBe('unknown');
+    expect(nextNotice('unknown', 'lurk', { ...answer({}), channels: [channel('lurk')] }, [channel('lurk')])).toBeNull();
+    // A subscription called exactly so is there before Twitch answers.
+    expect(nextNotice('unknown', 'lurkanna', undefined, [channel('lurkanna')])).toBeNull();
+    expect(nextNotice(null, 'lurka', undefined, [])).toBeNull();
     // Emptied: the next search begins without it.
-    expect(nextNotice('channels', '', undefined)).toBeNull();
+    for (const standing of ['channels', 'unknown'] as const) expect(nextNotice(standing, '', undefined, [])).toBeNull();
   });
 
   it('keeps the subscriptions and the categories, and adds no row the arrow keys could reach', () => {

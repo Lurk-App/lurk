@@ -382,7 +382,8 @@
   color: var(--text);
 }
 
-/* Below the suggestions and none itself: "Suche …" while it waits, or that Twitch does not answer. */
+/* Below the suggestions and none itself: "Suche …" while it waits, that no channel is called so, or that
+   Twitch does not answer. */
 .suggestion-note {
   display: flex;
   align-items: center;

@@ -207,7 +207,7 @@ export function SuggestionPanel({
   label: string;
   className: string;
   children: ReactNode;
-  /** Below the list (the sidebar's "Suche …" while it waits, or that Twitch does not answer). */
+  /** Below the list (the sidebar's "Suche …" while it waits, or what came of it). */
   footer?: ReactNode;
 }) {
   return (
