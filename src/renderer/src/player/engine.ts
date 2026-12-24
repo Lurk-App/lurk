@@ -30,6 +30,8 @@
 //   Twitch answered as data (shared/loadFailure.ts); the page translates it.
 // - A hidden break stays paused, however the stream is started meanwhile (a key, the
 //   picture-in-picture window, the system's media keys): on macOS nothing can resume it.
+// - A muted live stream nobody can see is paused by Chromium; it stays so, no ad break is looked for
+//   meanwhile, and the stream goes on at the live edge once the window is back (shared/unseenStream.ts).
 // - "Nur Audio" (part 9a): hls.js leaves a master's audio-only variants out of its levels, so the
 //   stream's audio-only playlist is given to hls.js itself (shared/quality.ts, entryUrl), and the
 //   bar's menu comes from the master's variants (qualityMenu). Only the stream's first source plays
@@ -99,6 +101,7 @@ import {
 import type { AdSwitchCandidate } from '@shared/library';
 import type { ChannelRef, PlaybackSource, PlayTarget } from '@shared/models';
 import { waitForPreroll } from '@shared/preroll';
+import { catchUpPosition, UnseenStream, type PlayerMoment } from '@shared/unseenStream';
 
 export type { QualityLevel };
 
@@ -544,6 +547,8 @@ export class PlayerEngine {
    * stream's playlist is read by `failureWatcher` and the stream plays anew when the break is over.
    */
   private hiding: { since: number; until: number | null; afterFailure?: true } | null = null;
+  /** Whether the window keeps the stream paused because nobody can see it. */
+  private unseen = new UnseenStream();
   private adTimer: number | undefined;
   /**
    * The filter failed for this player: nothing is pruned any more, while the rest of the blocker
@@ -950,8 +955,12 @@ export class PlayerEngine {
     }
   }
 
-  private evaluateAds(): void {
-    if (this.stopped || !this.hls || !this.watchesBreaks) return;
+  /**
+   * `reached`: a break at the live edge counts as reached, wherever the picture stands – as it does while the
+   * stream is paused.
+   */
+  private evaluateAds(reached = false): void {
+    if (this.stopped || !this.hls || !this.watchesBreaks || this.unseen.isHeld(this.moment)) return;
     const now = Date.now();
     // A break hidden after a failure ends in the error screen, rather than staying hidden for ever
     // (unlike macOS; see DESIGN.md), once its stream can no longer be read – or its playlist, read
@@ -966,7 +975,7 @@ export class PlayerEngine {
         return;
       }
     }
-    const playbackDate = this.hls.playingDate?.getTime() ?? null;
+    const playbackDate = reached ? null : (this.hls.playingDate?.getTime() ?? null);
     if (this.evaluateSwitch(now, playbackDate) || !this.watchesAds) return;
     // "Nur Audio" chosen while the second source plays: back to the first once its break is over.
     if (this.audioReturn && this.returnForAudio(now)) return;
@@ -1229,10 +1238,10 @@ export class PlayerEngine {
    * see playlistStallMs; hls.js would wait for ever), no playlist at all for 45 s, or segments that
    * were asked for and have not come for 45 s, once the picture has stood for 20 s (a video's segment
    * may take longer than that on a slow line, see nothingArrivesMs). Its clocks run only while the
-   * picture should move: not while paused (by the viewer or a hidden break) – before hls.js has a
-   * playlist, though, the video is paused only because nothing has started it yet –, and they start
-   * again after a late look (a window the system throttles, the computer asleep), when hls.js's own
-   * requests were held back as well.
+   * picture should move: not while paused (by the viewer, a hidden break or a window nobody can see) –
+   * before hls.js has a playlist, though, the video is paused only because nothing has started it yet –,
+   * and they start again after a late look (a window the system throttles, the computer asleep), when
+   * hls.js's own requests were held back as well.
    */
   private checkStall(): void {
     const now = Date.now();
@@ -1358,7 +1367,10 @@ export class PlayerEngine {
     });
     this.video.addEventListener('playing', this.onPlaying);
     this.video.addEventListener('play', this.keepHidden);
+    this.video.addEventListener('play', this.onPlay);
+    this.video.addEventListener('pause', this.onPause);
     this.video.addEventListener('seeking', this.onSeeking);
+    document.addEventListener('visibilitychange', this.onVisibility);
     // hls.js has retried what its load policies allow and stopped loading. A network failure is
     // started again, a media failure recovered – a bounded number of times –, the rest runs the ladder.
     hls.on(Hls.Events.ERROR, (_event, data: ErrorData) => {
@@ -1516,9 +1528,7 @@ export class PlayerEngine {
     for (const candidate of this.candidates.values()) candidate.watcher.stop();
     this.candidates.clear();
     // Nothing plays behind the error screen, and no late 'playing' takes it away.
-    this.video.removeEventListener('playing', this.onPlaying);
-    this.video.removeEventListener('play', this.keepHidden);
-    this.video.removeEventListener('seeking', this.onSeeking);
+    this.stopListening();
     this.notePlace();
     this.hls?.destroy();
     this.hls = null;
@@ -1535,7 +1545,38 @@ export class PlayerEngine {
     this.callbacks.onFatal(this.failure, this.isVideo ? this.startPosition : null);
   }
 
+  private stopListening(): void {
+    this.video.removeEventListener('playing', this.onPlaying);
+    this.video.removeEventListener('play', this.keepHidden);
+    this.video.removeEventListener('play', this.onPlay);
+    this.video.removeEventListener('pause', this.onPause);
+    this.video.removeEventListener('seeking', this.onSeeking);
+    document.removeEventListener('visibilitychange', this.onVisibility);
+  }
+
   private onPlaying = () => this.callbacks.onPlaying();
+
+  private get moment(): PlayerMoment {
+    return { unseen: document.hidden, live: this.isLivePlayer, adBreak: this.hiding !== null, now: Date.now() };
+  }
+
+  private onVisibility = () => this.unseen.visibilityChanged(this.moment);
+  private onPause = () => this.unseen.videoPaused(this.moment);
+  private onPlay = () => {
+    if (this.unseen.videoPlays(this.moment)) this.catchUp();
+  };
+
+  /**
+   * On at the live edge, after the time nobody could see the stream. An ad break there comes first: it is
+   * hidden or avoided at once, because the picture could no longer reach its start (a break that has run for
+   * a while has left the playlist with it) and would stand still until its end.
+   */
+  private catchUp(): void {
+    this.evaluateAds(true);
+    if (this.hiding) return;
+    const position = catchUpPosition(this.video.currentTime, this.hls?.liveSyncPosition ?? null);
+    if (position !== null) this.video.currentTime = position;
+  }
 
   /**
    * The viewer goes elsewhere in a video, perhaps past the very place whose segments do not come: the
@@ -1636,9 +1677,7 @@ export class PlayerEngine {
     this.failureWatcher = null;
     for (const candidate of this.candidates.values()) candidate.watcher.stop();
     this.candidates.clear();
-    this.video.removeEventListener('playing', this.onPlaying);
-    this.video.removeEventListener('play', this.keepHidden);
-    this.video.removeEventListener('seeking', this.onSeeking);
+    this.stopListening();
     this.hls?.destroy();
     this.hls = null;
     this.video.removeAttribute('src');

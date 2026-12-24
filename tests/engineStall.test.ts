@@ -1,12 +1,13 @@
-// The stall watchdog in the engine itself, with the real hls.js in fake time: what hls.js reports, or
+// The engine itself, with the real hls.js in fake time. First the stall watchdog: what hls.js reports, or
 // keeps to itself, reaches the rule (StallWatch, tests/playbackFailure.test.ts), and the ladder ends
 // in the error screen. Twitch and the browser are stubs: the segments hold sound alone, and unless a
 // test says otherwise the picture never has anything left to play – the harshest case for a stream
-// that is well.
+// that is well. Then a muted stream nobody can see (the rule: tests/unseenStream.test.ts).
 
 import type { FragmentLoaderContext, HlsConfig, LoaderConfiguration } from 'hls.js';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EngineCallbacks, QualityLevel } from '../src/renderer/src/player/engine';
+import type { PlayTarget } from '../src/shared/models';
 
 // Some play long videos in fake time: 1.5 s on a fast Mac, too near vitest's limit of 5 s for a slow machine.
 vi.setConfig({ testTimeout: 30_000 });
@@ -22,8 +23,6 @@ let segment: (seconds: number, n: number) => SegmentAnswer;
 let audioPlaylist: Answer;
 /** How long Twitch takes to answer a playlist's request (ms). */
 let playlistMs: number;
-/** The newest segments that Twitch lists from `from` to `to` (s) are ads, which the filter removes. */
-let adBreak: { from: number; to: number };
 let quality: 'auto' | 'audio' | '1080' | '360' | '160';
 /** How long a segment that has come takes into the picture's buffer (ms). */
 let appendMs: number;
@@ -31,6 +30,11 @@ let appendMs: number;
 let opens: boolean;
 /** How many seconds the picture still has to play, whatever is loaded. */
 let ahead: (seconds: number) => number;
+/** Whether the segment that comes `at` seconds into the stream is an ad, which the filter removes, in that session. */
+let ad: (at: number, session: string) => boolean;
+/** When the live stream ends. */
+let endsAt: number;
+let adSwitch: boolean;
 let video: FakeVideo;
 /** When the viewer chooses another quality (s), by its height; null is "Automatisch". */
 let choices: { at: number; height: number | 'audio' | null }[];
@@ -53,17 +57,16 @@ https://video.ttvnw.net/audio.m3u8`;
 
 const numberIn = (url: string) => parseInt(url.split('/').at(-1)!);
 
-/** 30 s of a live stream that goes on, or a whole video. */
-function playlist(live: boolean): string {
-  const first = live ? 1000 + Math.floor(now() / 2) : 0;
+/** 30 s of a live stream that goes on until it ends, or a whole video. */
+function playlist(live: boolean, session: string): string {
+  const first = live ? 1000 + Math.floor(Math.min(now(), endsAt) / 2) : 0;
   const lines = ['#EXTM3U', '#EXT-X-TARGETDURATION:6', `#EXT-X-MEDIA-SEQUENCE:${first}`];
   for (let n = first; n < first + 15; n++) {
-    const listedAt = (n - 1014) * 2;
-    lines.push(`#EXT-X-PROGRAM-DATE-TIME:${new Date(startedAt + listedAt * 1000).toISOString()}`);
-    lines.push(`#EXTINF:2.000,${listedAt >= adBreak.from && listedAt < adBreak.to ? 'Amazon' : 'live'}`);
-    lines.push(`https://video.ttvnw.net/${n}.ts`);
+    const at = (n - 1014) * 2;
+    lines.push(`#EXT-X-PROGRAM-DATE-TIME:${new Date(startedAt + at * 1000).toISOString()}`);
+    lines.push(`#EXTINF:2.000,${live && ad(at, session) ? 'Amazon|1' : 'live'}`, `https://video.ttvnw.net/${n}.ts`);
   }
-  return [...lines, ...(live ? [] : ['#EXT-X-ENDLIST'])].join('\n');
+  return [...lines, ...(live && now() < endsAt ? [] : ['#EXT-X-ENDLIST'])].join('\n');
 }
 
 type Buffered = Pick<TimeRanges, 'length' | 'start' | 'end'>;
@@ -74,8 +77,8 @@ class FakeVideo extends EventTarget {
   duration = Infinity;
   playbackRate = 1;
   textTracks = Object.assign(new EventTarget(), { length: 0 });
-  play = async () => void (this.paused = false);
-  pause = () => void (this.paused = true);
+  play = async (): Promise<void> => void (this.paused = false);
+  pause = (): void => void (this.paused = true);
   load = () => undefined;
   removeAttribute = () => undefined;
   querySelectorAll = () => [];
@@ -162,13 +165,15 @@ class FakeRequest {
 
 /** What the main process fetches: playlists, and a video's segments. */
 const twitch = (live: boolean) => ({
-  playback: async () => 'https://usher.ttvnw.net/master.m3u8',
+  playback: async (target: PlayTarget, source = 'primary') =>
+    `https://usher.ttvnw.net/master.m3u8?${target.kind === 'live' ? target.login : 'video'}-${source}`,
   playlist: async (url: string) => {
-    if (url.includes('usher')) return { status: 200, text: master };
+    const session = url.split('?')[1]!;
+    if (url.includes('usher')) return { status: 200, text: master.replaceAll('.m3u8', `.m3u8?${session}`) };
     if (playlistMs) await new Promise((resolve) => setTimeout(resolve, playlistMs));
-    if (!url.includes('audio')) return { status: 200, text: playlist(live) };
+    if (!url.includes('audio')) return { status: 200, text: playlist(live, session) };
     if (audioPlaylist === null) throw new Error('no answer');
-    return { status: audioPlaylist, text: audioPlaylist === 200 ? playlist(live) : '' };
+    return { status: audioPlaylist, text: audioPlaylist === 200 ? playlist(live, session) : '' };
   },
   segment: async (url: string) => {
     const answer = segment(now(), numberIn(url));
@@ -182,7 +187,10 @@ const twitch = (live: boolean) => ({
   cancelSegment: () => undefined,
 });
 
-/** Plays for that many seconds and returns what the page was told: `filter` for the filter's failure. */
+/**
+ * Plays for that many seconds and returns what the page was told: a failure's cause, `filter` for the
+ * filter's failure, and what was done about ad breaks.
+ */
 async function play(
   kind: 'live' | 'vod',
   seconds: number,
@@ -191,13 +199,15 @@ async function play(
 ): Promise<{ at: number; cause: string; place: number | null }[]> {
   vi.stubGlobal('lurk', {
     settings: {
-      get: async () => ({ blocker: { enabled: true }, player: { adSwitch: false, quality, lowLatency: true } }),
+      get: async () => ({ blocker: { enabled: true }, player: { adSwitch, quality, lowLatency: true } }),
     },
+    subscriptions: { adSwitchCandidates: async () => [{ ref: { id: '2', login: 'other' }, title: '' }] },
     blocker: { state: async () => ({ user: { text: '' } }) },
     twitch: site,
   });
   const { PlayerEngine } = await import('../src/renderer/src/player/engine');
   const told: Awaited<ReturnType<typeof play>> = [];
+  const tell = (cause: string) => told.push({ at: now(), cause, place: null });
   let menu: QualityLevel[] = [];
   const callbacks: EngineCallbacks = {
     onPreroll: () => undefined,
@@ -205,10 +215,16 @@ async function play(
     onLevels: (levels) => (menu = levels),
     onLevel: () => undefined,
     onFatal: (cause, place) => told.push({ at: now(), cause, place }),
-    onFilterFailed: () => told.push({ at: now(), cause: 'filter', place: null }),
+    onFilterFailed: () => tell('filter'),
+    onAdHide: () => tell('hide'),
+    onAdResume: () => tell('resume'),
+    onSourceSwitch: () => tell('second source'),
+    onDetour: () => tell('other channel'),
+    onDetourEnd: () => tell('back'),
   };
   const engine = new PlayerEngine(video as unknown as HTMLVideoElement, callbacks);
-  void engine.start(kind === 'live' ? { kind, login: 'channel' } : { kind, id: '1' }, { startPosition });
+  const target: PlayTarget = kind === 'live' ? { kind, login: 'channel' } : { kind, id: '1' };
+  void engine.start(target, { startPosition, channelId: '1' });
   for (const { at, height } of choices) {
     // The menu knows no height for "Nur Audio".
     const wanted = height === 'audio' ? null : height;
@@ -227,11 +243,13 @@ beforeEach(() => {
   segment = () => 200;
   audioPlaylist = 200;
   playlistMs = 0;
-  adBreak = { from: 0, to: 0 };
   quality = 'auto';
   appendMs = 1;
   opens = true;
   ahead = () => 0;
+  ad = () => false;
+  endsAt = Infinity;
+  adSwitch = false;
   video = new FakeVideo();
   choices = [];
   shieldAt = Infinity;
@@ -239,6 +257,7 @@ beforeEach(() => {
   vi.stubGlobal('self', globalThis);
   vi.stubGlobal('window', globalThis);
   vi.stubGlobal('location', new URL('lurk://app/index.html'));
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }));
   vi.stubGlobal('MediaSource', FakeMediaSource);
   vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:stream');
   vi.stubGlobal('SourceBuffer', FakeSourceBuffer);
@@ -368,10 +387,10 @@ it('a stream whose answers never end again shows the error 20 s after a long buf
 // In a break the filter removes hls.js has nothing new to ask for, so it gets over the last segment before
 // it only some time after the break.
 it('the last segment before a break that the filter removes may hang: no failure', async () => {
-  adBreak = { from: 42, to: 76 };
+  ad = (at) => at >= 42 && at < 76;
   const asked: SegmentAnswer[] = [];
   segment = (seconds) => {
-    asked.push(seconds >= 40 && seconds < adBreak.to ? 'unfinished' : 200);
+    asked.push(seconds >= 40 && seconds < 76 ? 'unfinished' : 200);
     return asked.at(-1)!;
   };
   expect(await play('live', 200)).toEqual([]);
@@ -1005,7 +1024,7 @@ it('a choice by hand gives a live stream its whole time as well', async () => {
     playlist: async (url: string) => {
       if (url.includes('usher')) return { status: 200, text: videoMaster };
       await new Promise((resolve) => setTimeout(resolve, 3000));
-      return { status: 200, text: playlist(true) };
+      return { status: 200, text: playlist(true, 'channel-primary') };
     },
   };
   expect(await play('live', 200, slow)).toEqual([]);
@@ -1080,4 +1099,229 @@ it('a segment that hls.js gave up says only that, and one that is over is not gi
     expect(callbacks.onAbort).not.toHaveBeenCalled();
   }
   expect(cancelled).toEqual([]);
+});
+
+describe('a stream nobody can see', () => {
+  /** A video whose picture moves and has all it needs, in a window as Chromium treats it (measured on macOS). */
+  class SeenVideo extends FakeVideo {
+    muted = true;
+    loaded: Buffered = nothing;
+    private pausedByWindow = false;
+
+    override get readyState() {
+      return 4;
+    }
+    override get buffered() {
+      return this.loaded;
+    }
+    /** By itself, not by a jump. */
+    move(seconds: number): void {
+      if (!this.paused && this.loaded !== nothing) this.time += seconds;
+    }
+
+    override play = async () => {
+      if (!this.paused) return;
+      this.paused = false;
+      this.tell('play');
+      if (document.hidden) this.unseen();
+    };
+    override pause = () => {
+      this.pausedByWindow = false;
+      if (this.paused) return;
+      this.paused = true;
+      this.tell('pause');
+    };
+
+    unseen(): void {
+      if (!this.muted || this.paused) return;
+      this.pause();
+      this.pausedByWindow = true;
+    }
+    seen(): void {
+      if (!this.pausedByWindow) return;
+      this.pausedByWindow = false;
+      void this.play();
+    }
+    private tell(event: string): void {
+      setTimeout(() => this.dispatchEvent(new Event(event)), 0);
+    }
+  }
+
+  let seenVideo: SeenVideo;
+  let hiddenSince: number;
+  const at = (seconds: number, run: () => void) => void setTimeout(run, seconds * 1000);
+  const setHidden = (hidden: boolean) => {
+    Object.assign(document, { hidden });
+    hiddenSince = hidden ? now() : Infinity;
+    document.dispatchEvent(new Event('visibilitychange'));
+    if (hidden) seenVideo.unseen();
+    else seenVideo.seen();
+  };
+  const hide = () => setHidden(true);
+  const show = () => setHidden(false);
+  /** How far the picture is behind the clock: always the same while a live stream plays. */
+  const behind = () => now() - seenVideo.currentTime;
+  /** `behind` at that moment. */
+  const behindAt = (seconds: number) => new Promise<number>((resolve) => at(seconds, () => resolve(behind())));
+  /** To within a segment of the stream. */
+  const near = (value: number, expected: number) => expect(Math.abs(value - expected)).toBeLessThan(2);
+  const causes = (told: { cause: string }[]) => told.map((event) => event.cause);
+
+  beforeEach(() => {
+    seenVideo = new SeenVideo();
+    video = seenVideo;
+    hiddenSince = Infinity;
+    segment = () => {
+      seenVideo.loaded = { length: 1, start: () => 0, end: () => 1e6 };
+      return 200;
+    };
+    const everySoOften = setInterval;
+    everySoOften(() => seenVideo.move(0.1), 100);
+    // After a minute without sound the page's intervals come once a minute.
+    vi.stubGlobal('setInterval', (run: () => void, ms: number) => {
+      let last = 0;
+      return everySoOften(() => {
+        if (seenVideo.muted && now() - hiddenSince > 60 && now() - last < 60) return;
+        last = now();
+        run();
+      }, ms);
+    });
+  });
+
+  it('goes on at the live edge once the window is back', async () => {
+    const before = behindAt(29);
+    at(30, hide);
+    const unseen = behindAt(629);
+    at(630, show);
+    const after = behindAt(632);
+    expect(await play('live', 900)).toEqual([]);
+    expect((await unseen) - (await before)).toBeGreaterThan(595);
+    near((await after) - (await before), 0);
+    near(behind() - (await before), 0);
+  });
+
+  it('does so when it began unseen, as after a raid', async () => {
+    hide();
+    at(300, show);
+    const after = behindAt(302);
+    expect(await play('live', 303)).toEqual([]);
+    // The 30 s before it began are there at the start, and the picture begins 18 s behind the edge.
+    near(await after, -12);
+  });
+
+  it('does so again after a return for a moment only', async () => {
+    const before = behindAt(29);
+    at(30, hide);
+    at(200, () => {
+      show();
+      hide();
+    });
+    at(400, show);
+    at(400.3, hide);
+    at(600, show);
+    await play('live', 602);
+    near(behind() - (await before), 0);
+  });
+
+  it('keeps the place where the viewer paused it, before or while nobody could see it', async () => {
+    const before = behindAt(19);
+    at(20, () => seenVideo.pause());
+    at(30, hide);
+    at(330, show);
+    at(340, () => void seenVideo.play());
+    const between = behindAt(341);
+    // With sound Chromium pauses nothing, and a media key does.
+    at(350, () => (seenVideo.muted = false));
+    at(360, hide);
+    at(380, () => seenVideo.pause());
+    at(480, show);
+    at(490, () => void seenVideo.play());
+    await play('live', 500);
+    near((await between) - (await before), 320);
+    near(behind() - (await between), 110);
+  });
+
+  it('plays on with sound, without a jump', async () => {
+    seenVideo.muted = false;
+    const before = behindAt(29);
+    at(30, hide);
+    const unseen = behindAt(299);
+    at(300, show);
+    await play('live', 302);
+    near(await unseen, await before);
+    near(behind(), await before);
+  });
+
+  it('keeps the place in a video', async () => {
+    at(10, hide);
+    at(300, show);
+    await play('vod', 302);
+    expect(seenVideo.currentTime).toBeGreaterThan(10);
+    expect(seenVideo.currentTime).toBeLessThan(13);
+  });
+
+  it('tells nothing of an ad break that came and went meanwhile', async () => {
+    ad = (seconds) => seconds >= 100 && seconds < 160;
+    const before = behindAt(29);
+    at(30, hide);
+    at(400, show);
+    expect(await play('live', 402)).toEqual([]);
+    // The filter took the 60 s of ads out of the stream.
+    near(behind() - (await before), 60);
+  });
+
+  it('hides a running ad break at the return, also when its beginning has left the playlist', async () => {
+    ad = (seconds) => seconds >= 200 && seconds < 280;
+    // Still in the first segment, the only one this video loads, so that hls.js knows the picture's time.
+    at(1, hide);
+    at(260, show);
+    const paused = new Promise((resolve) => at(262, () => resolve(seenVideo.paused)));
+    const told = await play('live', 300);
+    expect(causes(told)).toEqual(['hide', 'resume']);
+    expect(told[0]!.at).toBeCloseTo(260, 1);
+    expect(await paused).toBe(true);
+    expect(told[1]!.at).toBeGreaterThan(280);
+    expect(seenVideo.paused).toBe(false);
+  });
+
+  it('goes on from the second source at the return, not before', async () => {
+    ad = (seconds, session) => session === 'channel-primary' && seconds >= 200 && seconds < 280;
+    at(30, hide);
+    at(260, show);
+    const told = await play('live', 300);
+    expect(causes(told)).toEqual(['second source']);
+    expect(told[0]!.at).toBeCloseTo(260, 1);
+  });
+
+  it('keeps a hidden ad break paused, and catches up when that ended unseen', async () => {
+    ad = (seconds) => (seconds >= 40 && seconds < 80) || (seconds >= 200 && seconds < 240);
+    const before = behindAt(29);
+    at(60, hide);
+    at(70, show);
+    const paused = new Promise((resolve) => at(75, () => resolve(seenVideo.paused)));
+    at(210, hide);
+    at(600, show);
+    const told = await play('live', 602);
+    expect(causes(told)).toEqual(['hide', 'resume', 'hide', 'resume']);
+    expect(await paused).toBe(true);
+    expect(told[3]!.at).toBeLessThan(600);
+    near(behind() - (await before), 80);
+  });
+
+  it('comes back from the other channel of the ad-break switch at the return', async () => {
+    adSwitch = true;
+    ad = (seconds, session) => session.startsWith('channel') && seconds >= 60 && seconds < 120;
+    at(80, hide);
+    at(400, show);
+    const told = await play('live', 402);
+    expect(causes(told)).toEqual(['other channel', 'back']);
+    expect(told[1]!.at).toBeCloseTo(400, 1);
+  });
+
+  it('ends no stream whose segments fail meanwhile and come again soon after the return', async () => {
+    segment = (seconds) => (seconds > 30 && seconds < 650 ? 503 : 200);
+    at(40, hide);
+    at(630, show);
+    expect(await play('live', 800)).toEqual([]);
+  });
 });

@@ -155,6 +155,10 @@ All notable changes to Lurk are listed here. The format follows
 - In a hidden, minimised or covered window, a stream that plays with the volume at 0, or falls silent for
   more than about half a minute, got only part of its watch time. It now counts from the picture's own
   clock, as in the macOS app, and in full at double speed too.
+- A muted live stream came back from a hidden, minimised or covered window as far behind as the window had
+  been away, beside a chat that was live, and ad breaks it never showed were counted meanwhile, with wrong
+  times. It now goes on at the live edge, and nothing is counted. It still pauses meanwhile, unlike in the
+  macOS app: playing on unseen would take about a third of a processor core and keep the display awake.
 - The last changes and up to 30 seconds of watch time were lost when Windows shut down, restarted or
   logged off with Lurk open; Lurk now saves them first (not checked on Windows by hand). A change that
   could not be saved is tried again when Lurk quits.

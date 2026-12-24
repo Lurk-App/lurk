@@ -489,6 +489,24 @@ Built (stage 1, part 2):
     segment again. And segments that come but cannot be read are still left out one after the other in a running
     broadcast's video, which then may jump far (on a fast line 6 s of them skipped more than an hour). All
     seen 2026-12-29 with hls.js 1.7.4, in fake time but for the last.
+  - A muted live stream nobody can see pauses (`shared/unseenStream.ts`), a deliberate deviation: in the
+    macOS app's code nothing pauses it, so it stays live and counts watch time. While a window is hidden,
+    minimised or covered, Chromium pauses a video without sound, and again at once whatever starts it; once
+    the window is back, it plays on from the old place, minutes behind the chat beside it (measured on
+    macOS). Lurk leaves the pause, because playing on would take about a third of a processor core at 720p60
+    (29 to 40 %, paused 1.5 %) and keep the display awake behind a minimised window (measured on macOS), and
+    goes on at the live edge at the return.
+    - Meanwhile no watch time counts, and no ad break is looked for: none is hidden, avoided or counted, and
+      the ad-break switch neither comes nor goes. Chat, raids and the playlists go on. At the return a break
+      at the live edge is hidden or avoided at once. The time for a failure (30, 45 and 20 s, see above)
+      does not run meanwhile and begins anew at the return.
+    - Only what Chromium itself paused catches up. The viewer's own pause keeps its place, whether it came
+      before or meanwhile (a media key), and so does a video. With sound, with the volume at 0 and in
+      picture-in-picture the stream plays on unseen (measured on macOS), and nothing jumps. Less than 2 s
+      behind, it stays where it is.
+    - Under Playwright a page always counts as visible. The tour imitates the window, the pause and the start
+      after it; that they come as described needs a look by hand, with the display on (with it off, a hidden
+      window counts as visible too). Windows and Linux are not checked.
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
     seit" (VODs: length, date, views); the avatar's ring follows the stream. While a stream plays,
     title, category, viewers and uptime are asked again every 60 s, as on macOS, without restarting
@@ -571,8 +589,8 @@ Built (stage 1, part 2):
     the same with the volume at 0, with "Nur Audio", in picture-in-picture and in a window nobody can see:
     Chromium runs the timers of a hidden page without sound only once a minute, but goes on reporting the
     picture's place about four times a second (measured on macOS; Windows and Linux are not checked). A
-    muted live stream is another matter: Chromium pauses it while nobody can see the window, and nothing
-    counts. At double speed the 5 s are the stream's, as on macOS.
+    muted live stream is another matter: it pauses while nobody can see the window (see the player), and
+    nothing counts. At double speed the 5 s are the stream's, as on macOS.
   - Whenever the channel on screen changes, a break is hidden, the stream is attached anew, or the player or
     Lurk is closed, less than 5 s are lost: what was counted since the last full 5 s belongs to no channel.
     (On macOS the next 5 s go to the channel on screen at their end.)

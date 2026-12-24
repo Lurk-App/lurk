@@ -2,14 +2,14 @@
 // the tour puts one in: it answers the app's https requests itself (installed through Playwright,
 // everything passed through to Twitch) and marks the newest segments of a session's playlists as
 // an ad for a while – the way Twitch's stitched ads look. No hook in the app. It checks the second
-// source with its toast (while the first session plays), hiding a mid-roll with a clip (kept when
-// the preferred quality changes; the stream's picture-in-picture window kept and paused meanwhile),
-// the dimmed preview without clips, and that the shield's switch keeps the bar, the popover and the
-// quality. Then it spoils the playlists' answers the same way (none, the same answer over and over,
-// nothing but ads, 404s), or the segments' alone, and checks how Lurk gets over a failure, also while
-// a break is hidden, and answers new sessions with Twitch's refusals (403, 500, 404) or none at all to
-// check what the player says. On the way, "Nur Audio" chosen while the second source plays. Needs
-// network.
+// source with its toast (while the first session plays), a break while the stream stands still in a
+// window nobody can see (imitated), hiding a mid-roll with a clip (kept when the preferred quality
+// changes; the stream's picture-in-picture window kept and paused meanwhile), the dimmed preview
+// without clips, and that the shield's switch keeps the bar, the popover and the quality. Then it
+// spoils the playlists' answers the same way (none, the same answer over and over, nothing but ads,
+// 404s), or the segments' alone, and checks how Lurk gets over a failure, also while a break is
+// hidden, and answers new sessions with Twitch's refusals (403, 500, 404) or none at all to check
+// what the player says. On the way, "Nur Audio" chosen while the second source plays. Needs network.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -417,6 +417,37 @@ test('a stream plays, and its second source is opened in the background', async 
       { timeout: 20_000 },
     )
     .toBe(true);
+});
+
+test('a stream that stood still unseen goes on at the live edge, and a break meanwhile does not count', async () => {
+  test.setTimeout(300_000);
+  // Under Playwright a page always counts as visible, so the tour does what Chromium does to a muted stream
+  // when its window goes out of sight and comes back: that part is imitated, the way back to live is not.
+  const setUnseen = (unseen: boolean) =>
+    video().evaluate((element: HTMLVideoElement, unseen) => {
+      if (unseen) Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      else delete (document as { hidden?: boolean }).hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+      if (unseen) element.pause();
+      else void element.play();
+    }, unseen);
+  /** How far the picture is from the end of the stream, as hls.js knows it. */
+  const behind = () => video().evaluate((element: HTMLVideoElement) => element.seekable.end(0) - element.currentTime);
+  await twitchAdsOver();
+  const before = { behind: await behind(), breaks: (await blockerTotals()).adBreaks };
+  await setUnseen(true);
+  const stood = await currentTime();
+  await planAd('all', 10);
+  // Until the break has left the playlists and enough of the stream has followed it.
+  await page.waitForTimeout(60_000);
+  expect(await currentTime(), 'the stream stands still').toBeCloseTo(stood, 0);
+  expect(await behind(), 'the stream has gone on without the picture').toBeGreaterThan(before.behind + 10);
+  expect((await blockerTotals()).adBreaks, 'breaks counted meanwhile').toBe(before.breaks);
+  await setUnseen(false);
+  await expect.poll(behind, { timeout: 10_000 }).toBeLessThan(before.behind + 5);
+  const back = await currentTime();
+  await expect.poll(currentTime, { timeout: 20_000 }).toBeGreaterThan(back + 3);
+  expect(await behind(), 'it stays there').toBeLessThan(before.behind + 5);
 });
 
 test('with ads only in the first session, the stream goes on from the second source', async () => {
