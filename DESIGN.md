@@ -196,8 +196,9 @@ Built (stage 1, part 2):
   window's light or dark colours, as on macOS. Every source has its own place and its own time; one
   notice shows at a time, in the order hiding, downloads, multiview (as on macOS), data files, and a
   lower one follows while its time still runs. So far only the data files have something to say (see
-  "Data files"). Nothing shows, and no time runs, before the window is on the screen. An error stays
-  7 s here too, as everywhere in Lurk (the macOS app's window notices stay 6 s).
+  "Data files"). Nothing shows, and no time runs, before the window is on the screen; a notice about a data
+  file that comes later waits while the window is hidden, minimised or covered. An error stays 7 s here
+  too, as everywhere in Lurk (the macOS app's window notices stay 6 s).
   - With the player on top, its own notices stay on its stage, 74 px above the stage's bottom, as on
     macOS. The window's notice lies below them, over the info strip, so both can show at once and
     neither covers the other. In fullscreen, where the stage ends at the window's edge, the window's
@@ -728,13 +729,32 @@ Built (stage 1, part 2):
       and a stream that plays on fills the cache anew.
     - Removing single entries, "Gemerkte Videopositionen löschen", "Sehzeit zurücksetzen" and "Alle Abos
       entfernen …" leave the copies and the cache alone.
-  - A write that fails leaves the old file as it was, and is tried again with the next change and when
-    Lurk quits; for the own filters the tab says that nothing was saved, and "Verlauf löschen" says so
-    for the history. Nothing else does yet: while library.json can be read but not replaced (locked in
-    the Finder, measured on macOS), what a session changes, an import too, is gone at the next start
-    without a word. When Windows shuts down,
-    restarts or logs off, Lurk saves what is pending before its windows go (tested as a unit; not
-    checked on Windows by hand).
+  - A write that fails (a full disk, a file locked in the Finder or by another program, no right to write)
+    leaves the old file as it was. The newest state stays in memory and is tried again once after 8 s, so
+    that a virus scanner or a backup that holds the file for a moment raises no alarm, with the next change
+    and when Lurk quits.
+    - When the second try fails too, the window says so: which data Lurk cannot save right now, and that the
+      latest changes are gone if it also fails when Lurk quits. It is the notice of the start (the warning
+      symbol, 7 s, "Im Finder zeigen" for the file), and a deliberate deviation: the macOS app only logs it.
+    - Once a session for each file, however often it fails again. When another file follows, the new notice
+      names every file that cannot be saved at that moment, as it takes the place of the last one. What
+      works again before a window has shown it is not said any more. Only the main window says it: while that
+      one is closed or cannot be seen, the notice waits for it, also with the settings open.
+    - An import (from a file or from Twitch), "Alle Abos entfernen …", "Gemerkte Videopositionen löschen",
+      "Sehzeit zurücksetzen …", "Statistik und Protokoll zurücksetzen …" and "Auf Standard zurücksetzen …"
+      are written at once, and count as done only then. When that fails, the change stays for the session,
+      and a system message says that it is not saved yet and when Lurk tries again – in the place of the
+      import's result; the import window closes instead of showing "done".
+    - While the last save of library.json failed, the actions of this kind in the library first try to save
+      once more. When that fails too, a system message says that nothing has changed and what to look for,
+      before a file is chosen or a sign-in begins. Not so "Verlauf löschen": it empties the history and the
+      cache all the same, and says that the history is not deleted yet.
+    - The own filters are not part of this: their tab says at once that nothing was saved, the text stays in
+      the field, and Lurk goes on with the old filters. Nor is window.json, which holds nothing to lose.
+    - Limitation: a failure that comes only while Lurk quits cannot be shown any more, as the windows are
+      gone. What changed since the last save that worked is lost then; only the log says so.
+    - When Windows shuts down, restarts or logs off, Lurk saves what is pending before its windows go (tested
+      as a unit; not checked on Windows by hand).
   - When a file was set aside or cannot be read, the window says so at the start – the macOS app says
     nothing, but a limitation is stated openly here: one notice for all files (an error: the warning
     symbol, 7 s from the moment the window is visible) with which data it is, the file's name when it

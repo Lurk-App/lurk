@@ -9,7 +9,7 @@ import { exportJSON, exportText, parseImport } from '@shared/subscriptions';
 import { menuFormat, menuText } from './i18n';
 import { libraryStore } from './libraryStore';
 import { liveMonitor } from './liveMonitor';
-import { tell } from './messages';
+import { saved, tell } from './messages';
 import { channelsByLogin } from './twitch';
 
 /** An import file larger than this is not a list of channels. */
@@ -37,6 +37,7 @@ export async function importSubscriptions(owner: BrowserWindow | null): Promise<
     const resolved = await channelsByLogin(logins.filter((login) => !known.has(login)));
     const added = libraryStore.subscribe([...channels, ...resolved]);
     if (added) void liveMonitor.refresh();
+    if (added && !(await saved(owner, libraryStore, 'library'))) return;
     await report(
       owner,
       added === 0

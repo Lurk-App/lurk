@@ -139,14 +139,20 @@ class FollowsImport {
     if (this.phase.kind === 'code' && this.grant) clipboard.writeText(this.grant.userCode);
   }
 
-  /** "Übernehmen": the sign-in is already ended; only now are the channels subscribed. */
-  confirm(): void {
-    if (this.phase.kind !== 'confirm') return;
+  /**
+   * "Übernehmen": the sign-in is already ended; only now are the channels subscribed. "Done" shows once
+   * `saved` says that they are in library.json; false: they are not, and the user has been told.
+   */
+  async confirm(saved: () => Promise<boolean>): Promise<void> {
     const channels = this.pending;
+    // Empty: a second click while the first is being saved.
+    if (this.phase.kind !== 'confirm' || !channels.length) return;
     this.pending = [];
+    const attempt = this.attempt;
     const added = libraryStore.subscribe(channels);
     if (added) void liveMonitor.refresh();
-    this.set({ kind: 'done', added, total: channels.length });
+    if (added && !(await saved())) return;
+    if (this.isCurrent(attempt)) this.set({ kind: 'done', added, total: channels.length });
   }
 
   /** The window closed (also after its page crashed): stop, revoke, forget. */

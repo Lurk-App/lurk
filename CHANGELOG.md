@@ -128,6 +128,12 @@ All notable changes to Lurk are listed here. The format follows
   over it). While that is library.json,
   Lurk says so instead of importing subscriptions, removing them all or deleting history, positions or
   watch time, which the next start would undo.
+- While library.json, settings.json or werbeblocker.json could not be written – a full disk, a locked file –,
+  everything a session changed was gone at the next start without a word, and an import reported success.
+  Lurk now tries again after 8 s; when that fails too, a notice at the bottom of the window says which data
+  it cannot save, with "Im Finder zeigen", once a session for each file. Importing, removing all
+  subscriptions, deleting the positions and every reset say when they are not saved yet, and in the library
+  they change nothing while the last save has failed. The macOS app only logs it.
 - When suggestions appeared under a resting pointer, the highlight jumped to the row below it, and
   Return opened that one; now the pointer marks a row only when it moves.
 - A tag longer than 50 characters stood in the context line of Entdecken, but did not filter; the field

@@ -9,6 +9,7 @@ import type { BrowserWindow, MessageBoxOptions } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import menu from '../locales/en/menu.json' with { type: 'json' };
 import type { ChannelRef } from '../src/shared/models';
+import { allowSaves, canRefuse, refuseSaves } from './refusals';
 
 const electron = vi.hoisted(() => ({ folder: '', file: '', messages: [] as unknown[][] }));
 const windows = vi.hoisted(() => ({ main: null as BrowserWindow | null }));
@@ -40,7 +41,10 @@ beforeEach(() => {
   electron.folder = mkdtempSync(path.join(os.tmpdir(), 'lurk-import-'));
   twitch.channelsByLogin.mockReset();
 });
-afterEach(() => rmSync(electron.folder, { recursive: true, force: true }));
+afterEach(() => {
+  allowSaves(electron.folder);
+  rmSync(electron.folder, { recursive: true, force: true });
+});
 
 describe('the import of the library.json that was set aside', () => {
   it('fails and says so: no word of it is taken for a channel', async () => {
@@ -67,6 +71,38 @@ describe('the import of the library.json that was set aside', () => {
     // It stays as it is, to be mended by hand.
     expect(readFileSync(electron.file, 'utf8')).toBe(library.slice(0, -5));
     warn.mockRestore();
+  });
+});
+
+describe.runIf(canRefuse)('an import that cannot be saved', () => {
+  it('claims nothing, keeps the channels for the session, and saves them when Lurk quits', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const library = path.join(electron.folder, 'library.json');
+    const before = JSON.stringify({ subscriptions: [{ ...anna, addedAt: '2026-11-24T10:00:00.000Z' }] });
+    writeFileSync(library, before);
+    electron.file = path.join(electron.folder, 'list.json');
+    writeFileSync(electron.file, JSON.stringify({ subscriptions: [anna, { ...anna, id: '2', login: 'bert' }] }));
+    twitch.channelsByLogin.mockResolvedValue([]);
+    const { importSubscriptions } = await import('../src/main/subscriptionFiles');
+    const { libraryStore } = await import('../src/main/libraryStore');
+    libraryStore.get();
+    refuseSaves(electron.folder);
+    await importSubscriptions(null);
+    expect(details()).toEqual([menu.unsaved.replace('{{file}}', 'library.json')]);
+    expect(electron.messages[0]!.at(-1)).toMatchObject({ type: 'warning', message: menu.unsavedTitle });
+    expect(libraryStore.get().subscriptions.map(({ login }) => login)).toEqual(['anna', 'bert']);
+    expect(readFileSync(library, 'utf8')).toBe(before);
+
+    // Nothing new in the file: nothing had to be saved, and nothing is said of it.
+    await importSubscriptions(null);
+    expect(details().at(-1)).toBe(menu.importNone);
+
+    allowSaves(electron.folder);
+    await libraryStore.flush();
+    expect((JSON.parse(readFileSync(library, 'utf8')) as { subscriptions: ChannelRef[] }).subscriptions).toHaveLength(
+      2,
+    );
+    vi.mocked(console.error).mockRestore();
   });
 });
 
