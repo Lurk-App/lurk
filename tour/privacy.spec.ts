@@ -130,11 +130,45 @@ async function allArrived(times: number): Promise<void> {
 }
 
 /** The data folder's files in which `text` stands. Asked once Lurk has quit: until then some is only in memory. */
-const filesNaming = (text: string) =>
-  readdirSync(dataDir, { recursive: true, withFileTypes: true })
+const filesNaming = (text: string, folder = dataDir) =>
+  readdirSync(folder, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => path.join(entry.parentPath, entry.name))
     .filter((file) => readFileSync(file).includes(text));
+
+/** What the player and the lists fetch while a stream plays: a piece of it, a picture, a clip. */
+const watchedAddresses = (part: string) => ({
+  piece: `https://video.ttvnw.net/${channel.login}/${part}.ts`,
+  picture: `https://static-cdn.jtvnw.net/live_user_${channel.login}-${part}.jpg`,
+  clip: `https://clips.lurk.invalid/${channel.login}-${part}.mp4`,
+});
+
+const watch = (part: string) =>
+  page.evaluate(async (addresses) => {
+    await (await fetch(addresses.piece)).arrayBuffer();
+    const until = (target: EventTarget, ...events: string[]) =>
+      new Promise((resolve) => events.forEach((event) => target.addEventListener(event, resolve)));
+    const picture = new Image();
+    picture.src = addresses.picture;
+    await until(picture, 'load', 'error');
+    const clip = document.createElement('video');
+    clip.src = addresses.clip;
+    await until(clip, 'error');
+  }, watchedAddresses(part));
+
+/** All of it is on the disk. */
+function expectKept(part: string): void {
+  for (const address of Object.values(watchedAddresses(part))) expect(filesNaming(address), address).not.toEqual([]);
+}
+
+/** While Lurk runs: whether the cache on the disk names the channel. Asked again when a file goes meanwhile. */
+const expectCached = (cached: boolean) =>
+  expect(() => expect(filesNaming(channel.login, inFolder('Cache')).length > 0).toBe(cached)).toPass({
+    timeout: 5_000,
+  });
+
+const saveHistory = (on: boolean) =>
+  page.evaluate((on) => window.lurk.settings.update({ privacy: { saveHistory: on } }), on);
 
 /** How many cookies each of the data folder's jars holds (every kept session has its own file). */
 function cookiesOnDisk(): number[] {
@@ -413,7 +447,7 @@ test('playlists and pieces of a video are fetched anew each time, and leave noth
 
 test('"Wiedergabeverlauf löschen …" leaves nothing of the channel in the data folder, and only that goes', async () => {
   await start();
-  await page.evaluate(async () => {
+  await page.evaluate(() => {
     window.localStorage.setItem('lurk.sidebarWidth', '300');
     window.lurk.library.record({
       target: { kind: 'live', login: 'lurktour' },
@@ -424,22 +458,12 @@ test('"Wiedergabeverlauf löschen …" leaves nothing of the channel in the data
       thumbnailURL: null,
       duration: null,
     });
-    // As the player and the lists fetch them: a piece of a stream, a picture, a clip.
-    await (await fetch('https://video.ttvnw.net/lurktour/live.ts')).arrayBuffer();
-    const until = (target: EventTarget, ...events: string[]) =>
-      new Promise((resolve) => events.forEach((event) => target.addEventListener(event, resolve)));
-    const picture = new Image();
-    picture.src = 'https://static-cdn.jtvnw.net/live_user_lurktour.jpg';
-    await until(picture, 'load', 'error');
-    const clip = document.createElement('video');
-    clip.src = 'https://clips.lurk.invalid/lurktour.mp4';
-    await until(clip, 'error');
   });
+  await watch('live');
   await app.close();
   const names = (files: string[]) => new Set(files.map((file) => path.relative(dataDir, file).split(path.sep)[0]));
   expect(names(filesNaming(channel.login))).toEqual(new Set(['Cache', 'library.json']));
-  for (const address of ['lurktour/live.ts', 'live_user_lurktour.jpg', 'lurktour.mp4'])
-    expect(filesNaming(address), address).not.toEqual([]);
+  expectKept('live');
 
   // Also what an earlier session left.
   await start();
@@ -452,4 +476,46 @@ test('"Wiedergabeverlauf löschen …" leaves nothing of the channel in the data
   // The interface's own storage is no trace of a stream.
   await start();
   expect(await page.evaluate(() => window.localStorage.getItem('lurk.sidebarWidth'))).toBe('300');
+});
+
+test('with "Wiedergabeverlauf speichern" on the cache stays, and with it off nothing of a stream does', async () => {
+  await start();
+  await watch('on');
+  await app.close();
+  expectKept('on');
+
+  // Turned off: what is there goes at once, and what is watched from then on when Lurk quits.
+  await start();
+  await expectCached(true);
+  await saveHistory(false);
+  await expectCached(false);
+  await watch('off');
+  await expectCached(true);
+  await app.close();
+  expect(filesNaming(channel.login)).toEqual([]);
+
+  // Turned on again: what was watched while it was off goes at once, as quitting deletes nothing any more.
+  await start();
+  await watch('still-off');
+  await expectCached(true);
+  await saveHistory(true);
+  await expectCached(false);
+  await app.close();
+  expect(filesNaming(channel.login)).toEqual([]);
+});
+
+test('Lurk quits although the cache cannot be emptied in time, and the next start does it', async () => {
+  writeFileSync(inFolder('settings.json'), JSON.stringify({ privacy: { saveHistory: false } }));
+  await start();
+  await watch('late');
+  await app.evaluate(({ session }) => {
+    session.defaultSession.clearCache = () => new Promise(() => undefined);
+  });
+  await app.close();
+  expectKept('late');
+
+  await start();
+  await expectCached(false);
+  await app.close();
+  expect(filesNaming(channel.login)).toEqual([]);
 });
