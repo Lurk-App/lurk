@@ -754,7 +754,9 @@ Built (stage 1, part 2):
   (Wiedergabeverlauf speichern, Position in Videos merken) and "Löschen" (both destructive, off while
   there is nothing to delete). For "Wiedergabeverlauf löschen …" and the page Verlauf's button a copy of
   library.json that Lurk put aside is something to delete, too: both are on with an empty history then
-  (see "Data files").
+  (see "Data files"). What lies only in Chromium's cache does not count: with an empty history and no such copy
+  both stay off, although pictures and pieces of streams can lie there – with "Wiedergabeverlauf speichern" off, after
+  the entries were removed one by one, or after a stream played on. Nothing else in Lurk empties the cache.
 - **Menus in pages** are the system's own (opened by the main process at the button), like the
   macOS app's.
 - **"Von Twitch übernehmen"** (part 6b; first in the Abos page's "Import/Export" and on the
