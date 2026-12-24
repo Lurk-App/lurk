@@ -81,6 +81,8 @@ export class DataFile {
    */
   private trouble: 'none' | 'waiting' | 'retrying' | 'lasting' = 'none';
   private retryTimer: NodeJS.Timeout | undefined;
+  /** The turn of the second try, once it is made. */
+  private secondTry = 0;
 
   constructor(private readonly id: DataFileId) {}
 
@@ -262,21 +264,25 @@ export class DataFile {
       // What saveSync() overtook has nothing left to save.
       if (turn <= this.overtaken) return true;
       console.error(`Could not save ${this.name}`, error);
-      this.failed();
+      this.failed(turn);
       return false;
     }
   }
 
-  /** Changes that fail while the second try is awaited neither put it off nor count as one. */
-  private failed(): void {
+  /**
+   * Changes that fail while the second try is awaited neither put it off nor count as one, nor does one
+   * still being written when it is made.
+   */
+  private failed(turn: number): void {
     if (this.trouble === 'none') {
       this.trouble = 'waiting';
       this.retryTimer = setTimeout(() => {
         this.trouble = 'retrying';
+        this.secondTry = this.turn + 1;
         // By now perhaps newer than the text that failed.
         if (this.unsaved !== null) this.save(this.unsaved);
       }, secondTryMs);
-    } else if (this.trouble === 'retrying') {
+    } else if (this.trouble === 'retrying' && turn >= this.secondTry) {
       this.trouble = 'lasting';
       dataNotices.report({ file: this.id, kind: 'unsaved' }, this.path);
     }

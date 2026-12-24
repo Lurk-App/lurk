@@ -924,6 +924,40 @@ describe('a save that fails is tried again, and then the window says so', () => 
     },
   );
 
+  it('a change still being written when the second try is due does not count as it, one behind it does', async () => {
+    const { settingsStore, dataNotices, announced } = await startWithFiles();
+    const full = failure('ENOSPC');
+    /** A first save fails; the next change is being written when the 8 s are up. Ends that write. */
+    const failAndHold = async (volume: number) => {
+      vi.mocked(lurk.writeFile).mockClear().mockRejectedValueOnce(full);
+      settingsStore.update({ player: { volume: 0.9 } });
+      await pass(0, 1);
+      let end = () => {};
+      vi.mocked(lurk.writeFile).mockImplementationOnce(() => new Promise((_, reject) => (end = () => reject(full))));
+      await pass(retryMs - 1);
+      settingsStore.update({ player: { volume } });
+      await until(() => expect(lurk.writeFile).toHaveBeenCalledTimes(2));
+      vi.advanceTimersByTime(1);
+      return () => end();
+    };
+    (await failAndHold(0.2))();
+    await until(() => expect(volume()).toBe(0.2));
+    await until(() => expect(settingsStore.failing).toBe(false));
+    expect(console.error).toHaveBeenCalledTimes(1);
+    expect(announced).not.toHaveBeenCalled();
+    expect(dataNotices.take()).toEqual([]);
+
+    // A newer change takes the second try's place, and fails like it.
+    const end = await failAndHold(0.3);
+    settingsStore.update({ player: { volume: 0.4 } });
+    vi.mocked(lurk.writeFile).mockRejectedValueOnce(full);
+    end();
+    await until(() => expect(console.error).toHaveBeenCalledTimes(2));
+    expect(announced).toHaveBeenCalledOnce();
+    expect(dataNotices.take()).toEqual([{ file: 'settings', kind: 'unsaved' }]);
+    expect(volume()).toBe(0.2);
+  });
+
   it.runIf(canRefuse)('names every file that cannot be saved, when a second one follows the first', async () => {
     const app = await startWithFiles();
     const { libraryStore, settingsStore, dataNotices, announced, showInFolder } = app;
