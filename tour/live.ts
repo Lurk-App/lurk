@@ -381,8 +381,8 @@ const noteFilterFailures = (page: Page): Promise<void> =>
 
 /**
  * After every step of a tour that plays streams: since the first of them Lurk has said that its filter
- * failed only as often as the tour made it fail. Once more is a false alarm of Lurk's, and nothing else
- * would tell.
+ * failed only as often as the tour made it fail. Once more is a false alarm of Lurk's or a stream that
+ * Twitch broke off; either way the steps after it would no longer test the filter, and nothing would tell.
  */
 export async function filterFailedOnly(page: Page, times: number): Promise<void> {
   const failures = await page.evaluate(() => (window as unknown as PageNotes).tourFilterFailures ?? 0);
