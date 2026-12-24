@@ -9,12 +9,21 @@ import { app, session, type Session } from 'electron';
 import type { Platform } from '@shared/ipc';
 import { disabledFeatures, hasHeader, withoutHeader } from '@shared/network';
 import { lurkName, nameTable, userAgentFor, withUserAgent } from '@shared/userAgent';
+import { atMost } from './atMost';
 import { blocker } from './blocker';
 import { devPolicyFor, restrictPermissions } from './security';
+import { settingsStore } from './settingsStore';
 
 const web = { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] };
 /** What openSession called its sessions; every other one is the default session. */
 const sessionNames = new WeakMap<Session, string>();
+
+/** Emptying the cache may hold up quitting this long at most. */
+const cacheTimeoutMs = 3_000;
+/** "Wiedergabeverlauf speichern", as the cache goes by it; null before the start. */
+let savesHistory: boolean | null = null;
+/** Settled once nothing is being emptied any more. */
+let emptying: Promise<unknown> = Promise.resolve();
 
 /** Must run before the app is ready: from then on no session exists without the rules. */
 export function guardNetwork(): void {
@@ -46,7 +55,36 @@ export async function openSession(name: 'follows'): Promise<Session> {
  * the channel. Only the default session has one.
  */
 export function clearCache(): Promise<void> {
-  return session.defaultSession.clearCache();
+  const done = session.defaultSession.clearCache();
+  // One that began later can be done first: it finds nothing left to delete.
+  emptying = Promise.allSettled([emptying, done]);
+  return done;
+}
+
+/**
+ * With "Wiedergabeverlauf speichern" off, nothing of what was watched stays in the cache either. The start
+ * empties it of what quitting did not: after a crash, at the end of a Windows session, or when it took too
+ * long. Nothing waits for that, and usually there is nothing to delete.
+ */
+export function followHistorySetting(): void {
+  savesHistory = settingsStore.get().privacy.saveHistory;
+  if (!savesHistory) void clearCache();
+  settingsStore.onChange(({ privacy }) => {
+    if (privacy.saveHistory === savesHistory) return;
+    savesHistory = privacy.saveHistory;
+    // Turned on again as well: from now on nothing would delete what was watched while it was off.
+    void clearCache();
+  });
+}
+
+/**
+ * Lurk quits: with the history off the cache is emptied, and an emptying on its way ("Verlauf löschen") may
+ * finish, both for a few seconds at most. Before the start it touches neither the settings nor the session:
+ * a second Lurk quits like this, and they are the first one's.
+ */
+export async function settleCache(): Promise<void> {
+  if (savesHistory === false) void clearCache();
+  await atMost(emptying, cacheTimeoutMs);
 }
 
 function guard(target: Session): void {

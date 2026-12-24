@@ -775,8 +775,16 @@ Built (stage 1, part 2):
   there is nothing to delete). For "Wiedergabeverlauf löschen …" and the page Verlauf's button a copy of
   library.json that Lurk put aside is something to delete, too: both are on with an empty history then
   (see "Data files"). What lies only in Chromium's cache does not count: with an empty history and no such copy
-  both stay off, although pictures and pieces of streams can lie there – with "Wiedergabeverlauf speichern" off, after
-  the entries were removed one by one, or after a stream played on. Nothing else in Lurk empties the cache.
+  both stay off, although pictures and pieces of streams can lie there – with "Wiedergabeverlauf speichern" off until
+  Lurk quits, after the entries were removed one by one, or after a stream played on.
+  - With "Wiedergabeverlauf speichern" off, nothing of what was watched stays in Chromium's cache: Lurk empties the
+    whole cache when the setting is turned off and whenever it quits while it is off. A stream that plays goes on, and
+    its pieces lie there until then. The macOS app only stops recording; its picture cache stays.
+  - It is emptied too when the setting is turned on again, as what was watched meanwhile would stay otherwise. From
+    then on only "Verlauf löschen" empties it.
+  - Quitting waits for it for 3 s at most, no longer than for the end of a sign-in at Twitch, and both run at the same
+    time. What is left goes at the next start, if the setting is still off then; so does everything when Lurk crashed
+    or Windows shut down, restarted or logged off. Until then it lies on the disk. The start does not wait for it.
 - **Menus in pages** are the system's own (opened by the main process at the button), like the
   macOS app's.
 - **"Von Twitch übernehmen"** (part 6b; first in the Abos page's "Import/Export" and on the

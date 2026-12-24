@@ -7,7 +7,7 @@ import path from 'node:path';
 import { describeApp } from './about';
 import { registerIpc } from './ipc';
 import { installMenu } from './menu';
-import { guardNetwork } from './network';
+import { followHistorySetting, guardNetwork, settleCache } from './network';
 import { handleAppScheme, registerAppScheme } from './protocol';
 import { secureWebContents } from './security';
 import { libraryStore } from './libraryStore';
@@ -99,6 +99,7 @@ if (!app.requestSingleInstanceLock()) {
     nativeTheme.on('updated', refreshBackgrounds);
 
     handleAppScheme(session.defaultSession, path.join(import.meta.dirname, '../renderer'));
+    followHistorySetting();
     // The first request of a start.
     liveMonitor.start();
     registerIpc();
@@ -119,8 +120,8 @@ app.on('window-all-closed', () => {
 
 // The library, the ad blocker's totals and the windows' places are written a moment after a change; what
 // is pending is written before Lurk quits. An open "Von Twitch übernehmen" ends its sign-in at Twitch
-// (at most 3 s). Quit is held for all of it, then the app exits (a second app.quit() would not end it on
-// every system).
+// (at most 3 s), and with the history off Chromium's cache is emptied (at most 3 s, meanwhile). Quit is held
+// for all of it, then the app exits (a second app.quit() would not end it on every system).
 app.on('will-quit', (event) => {
   if (quitting) return;
   quitting = true;
@@ -132,12 +133,14 @@ app.on('will-quit', (event) => {
     blocker.flush(),
     windowFrames.flush(),
     followsImport.forget(),
+    settleCache(),
   ]).finally(() => app.exit(0));
 });
 
 // When Windows shuts down, restarts or logs off, Electron emits no 'will-quit', but 'session-end' at
 // every window (on no other system), and nothing waits for a promise then. Every window listens, as
-// the main window may be closed; after the first one nothing is pending any more.
+// the main window may be closed; after the first one nothing is pending any more. The cache has to wait for
+// the next start (followHistorySetting).
 app.on('browser-window-created', (_event, window) => {
   window.on('session-end', () => {
     libraryStore.flushSync();

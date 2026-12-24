@@ -64,6 +64,9 @@ All notable changes to Lurk are listed here. The format follows
   can still stand in them. The question says so before, with their number, and that subscriptions that
   are only there are gone too; a system message says when something could not be deleted, or when old
   copies may still be there because Lurk cannot list its folder. The macOS app leaves the copies.
+- With "Wiedergabeverlauf speichern" off, nothing of what was watched stays in Chromium's cache either. Lurk
+  empties it when the setting is turned off or on again, whenever it quits while it is off, and at the next
+  start when quitting did not get to it. The macOS app keeps its picture cache.
 - Lurk for macOS is built for Macs with an Apple chip only; Intel Macs are not supported.
 - Categories are named as Twitch names them in Lurk's language, as in the macOS app: in German "Kunst"
   instead of "Art", for some of them.

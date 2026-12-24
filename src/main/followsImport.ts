@@ -30,6 +30,7 @@ import {
 } from '@shared/follows';
 import type { ChannelRef } from '@shared/models';
 import { lurkTwitchClientId } from '@shared/twitchClient';
+import { atMost } from './atMost';
 import { libraryStore } from './libraryStore';
 import { liveMonitor } from './liveMonitor';
 import { openSession } from './network';
@@ -77,10 +78,6 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
     }, ms);
     signal.addEventListener('abort', onAbort, { once: true });
   });
-}
-
-function atMost(promise: Promise<unknown>, ms: number): Promise<void> {
-  return Promise.race([promise.then(() => undefined), new Promise<void>((resolve) => setTimeout(resolve, ms))]);
 }
 
 class FollowsImport {
