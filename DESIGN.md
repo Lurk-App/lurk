@@ -200,14 +200,16 @@ Built (stage 1, part 2):
       exportieren …" and "Als Textliste exportieren …" (the words of the Abos page's "Import/Export";
       the exports are off without a subscription), and what an import takes. The result comes as a
       system message, as on the Abos page; the macOS app writes it as a line into the form. A message
-      whose window was closed meanwhile (a text list waits for Twitch) stands on its own.
+      whose window was closed meanwhile (a text list waits for Twitch) stands over the main window, and
+      on its own only without that one. A second click while an import runs does nothing in that window,
+      nor does one on any other action whose question or file dialog is still open.
     - "Speicherort": the folder's path to copy, whole and over as many lines as it needs (the macOS app:
       at most two, shortened in the middle), and "Im Finder zeigen", which shows library.json.
     - "Alle Abos entfernen …" (destructive, off without a subscription), with a system confirmation that
       names the number and the tip to export first. History, positions and watch time stay, as on macOS.
       For a single one it asks "1 Abo entfernen?" (the macOS app: "Alle 1 Abos entfernen?").
     - While library.json cannot be read, a `.warning-line` with `role="status"` stays at the top and says
-      so; importing and removing are off (see "Data files").
+      so, and that "Abos importieren …" and "Alle Abos entfernen …" are off (see "Data files").
 - **Menus:** translated. macOS: Lurk (Über, Einstellungen ⌘,, Lurk anpassen ⌥⌘,), Bearbeiten
   (Suchen ⌘F), Darstellung (Seitenleiste ⌃⌘S, Zurück ⌘[, Vollbild), Fenster. Windows and Linux:
   Datei (Einstellungen Ctrl+,, Lurk anpassen Ctrl+Alt+,, Beenden), Bearbeiten, Darstellung

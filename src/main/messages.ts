@@ -3,10 +3,33 @@
 
 import { dialog, type BrowserWindow, type MessageBoxOptions } from 'electron';
 import { menuText } from './i18n';
+import { getMainWindow } from './windows';
 
-/** A message can come late (an import waits for Twitch): without its window, closed meanwhile, it stands alone. */
+/**
+ * A message can come late (an import waits for Twitch): without its window, closed meanwhile, it stands
+ * over the main window, and only without that one alone.
+ */
 function show(owner: BrowserWindow | null, options: MessageBoxOptions) {
-  return owner && !owner.isDestroyed() ? dialog.showMessageBox(owner, options) : dialog.showMessageBox(options);
+  const window = [owner, getMainWindow()].find((one) => one && !one.isDestroyed());
+  return window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
+}
+
+/**
+ * An action that asks a question or opens a file dialog, once at a time in each window: until it is over
+ * – answered, done and told, or failed –, a second click on it does nothing (false).
+ */
+export function onceAtATime<T>(action: (owner: BrowserWindow | null, ...args: unknown[]) => Promise<T>) {
+  const running = new WeakSet<BrowserWindow>();
+  return async (owner: BrowserWindow | null, ...args: unknown[]): Promise<T | false> => {
+    if (!owner) return action(owner, ...args);
+    if (running.has(owner)) return false;
+    running.add(owner);
+    try {
+      return await action(owner, ...args);
+    } finally {
+      running.delete(owner);
+    }
+  };
 }
 
 export async function tell(

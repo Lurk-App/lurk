@@ -14,7 +14,7 @@ import { parseFolderTarget, type DataState } from '@shared/dataFiles';
 import { defaultAppearance } from '@shared/theme';
 import { formatNumber } from '@shared/format';
 import { currentLanguage, menuFormat, menuPlural, menuText } from './i18n';
-import { confirmed, tell } from './messages';
+import { confirmed, onceAtATime, tell } from './messages';
 import { isTrustedSender, openExternal } from './security';
 import { settingsStore } from './settingsStore';
 import { isContentType, isStreamLanguage, isStreamSort, maxTagLength } from '@shared/browse';
@@ -54,6 +54,15 @@ function handle<T>(channel: Channel, listener: (event: IpcMainInvokeEvent, ...ar
 }
 
 const windowOf = (event: IpcMainInvokeEvent) => BrowserWindow.fromWebContents(event.sender);
+
+/** Registers an action with a question or a file dialog of its own, over the window it comes from. */
+function handleAsking(
+  channel: Channel,
+  action: (owner: BrowserWindow | null, ...args: unknown[]) => Promise<unknown>,
+): void {
+  const once = onceAtATime(action);
+  handle(channel, (event, ...args) => once(windowOf(event), ...args));
+}
 
 /**
  * Whether an import, a deletion or a reset in the library would last. While library.json is blocked
@@ -105,8 +114,7 @@ export function registerIpc(): void {
 
   handle(Channel.settingsGet, () => settingsStore.get());
   handle(Channel.settingsUpdate, (_event, patch) => settingsStore.update(patch));
-  handle(Channel.settingsReset, async (event) => {
-    const owner = windowOf(event);
+  handleAsking(Channel.settingsReset, async (owner) => {
     const question = {
       message: menuText('resetTitle'),
       detail: menuText('resetDetail'),
@@ -140,8 +148,7 @@ export function registerIpc(): void {
     libraryStore.unsubscribe(id);
     liveMonitor.forget(id);
   });
-  handle(Channel.unsubscribeAll, async (event) => {
-    const owner = windowOf(event);
+  handleAsking(Channel.unsubscribeAll, async (owner) => {
     const count = libraryStore.get().subscriptions.length;
     if (!count || !(await libraryLasts(owner))) return false;
     const question = {
@@ -159,12 +166,11 @@ export function registerIpc(): void {
   });
   handle(Channel.liveGet, () => liveMonitor.get());
   handle(Channel.liveRefresh, () => void liveMonitor.refresh());
-  handle(Channel.subscriptionsImport, async (event) => {
-    const owner = windowOf(event);
+  handleAsking(Channel.subscriptionsImport, async (owner) => {
     if (await libraryLasts(owner)) await importSubscriptions(owner);
   });
-  handle(Channel.subscriptionsExport, (event, format) =>
-    exportSubscriptions(windowOf(event), format === 'text' ? 'text' : 'json'),
+  handleAsking(Channel.subscriptionsExport, (owner, format) =>
+    exportSubscriptions(owner, format === 'text' ? 'text' : 'json'),
   );
   handle(Channel.subscriptionsImportTwitch, async (event) => {
     // Asked before the sign-in, not after it.
@@ -186,8 +192,7 @@ export function registerIpc(): void {
     if (!isSocketAddress(url)) throw new Error('Not a WebSocket address');
     return blocker.checkSocket(url);
   });
-  handle(Channel.blockerReset, async (event) => {
-    const owner = windowOf(event);
+  handleAsking(Channel.blockerReset, async (owner) => {
     const question = {
       message: menuText('blockerResetTitle'),
       detail: menuText('blockerResetDetail'),
@@ -205,8 +210,7 @@ export function registerIpc(): void {
   handle(Channel.libraryRemove, (_event, id) => {
     if (typeof id === 'string') libraryStore.remove(id);
   });
-  handle(Channel.libraryClearHistory, async (event) => {
-    const owner = windowOf(event);
+  handleAsking(Channel.libraryClearHistory, async (owner) => {
     if (!(await libraryLasts(owner))) return false;
     const { names, count } = libraryStore.copies();
     const undone = menuText('clearHistoryDetail');
@@ -239,8 +243,7 @@ export function registerIpc(): void {
     if (typeof id === 'string' && /^\d{1,20}$/.test(id) && typeof seconds === 'number' && seconds > 0 && seconds <= 10)
       libraryStore.addWatchTime(id, seconds);
   });
-  handle(Channel.libraryResetWatchTime, async (event) => {
-    const owner = windowOf(event);
+  handleAsking(Channel.libraryResetWatchTime, async (owner) => {
     const question = {
       message: menuText('watchTimeResetTitle'),
       detail: menuText('watchTimeResetDetail'),

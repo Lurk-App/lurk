@@ -143,7 +143,7 @@
     "reset": "Sehzeit zurücksetzen …"
   },
   "data": {
-    "blocked": "Lurk kann library.json nicht lesen und speichert dort bis zum nächsten Start nichts. So lange lassen sich Abos weder importieren noch entfernen.",
+    "blocked": "Lurk kann library.json nicht lesen und speichert dort bis zum nächsten Start nichts. So lange sind „Abos importieren …“ und „Alle Abos entfernen …“ aus.",
     "subscriptionsSection": "Abos ({{number}})",
     "importNote": "Der Import nimmt Lurk-JSON, Textlisten mit Kanalnamen (eine pro Zeile oder durch Komma getrennt) und twitch.tv-Links.",
     "folderSection": "Speicherort",

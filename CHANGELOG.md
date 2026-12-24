@@ -121,6 +121,7 @@ All notable changes to Lurk are listed here. The format follows
   now takes no more than 50.
 - The result of an import of subscriptions could get lost when its window was closed before Twitch had
   answered.
+- A second click could open the same question or file dialog twice.
 - The last changes and up to 30 seconds of watch time were lost when Windows shut down, restarted or
   logged off with Lurk open; Lurk now saves them first (not checked on Windows by hand). A change that
   could not be saved is tried again when Lurk quits.

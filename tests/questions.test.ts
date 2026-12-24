@@ -18,6 +18,8 @@ const electron = vi.hoisted(() => ({
   /** What Lurk asked and told, and the answers to come: 0 is the button that does it. */
   shown: [] as MessageBoxOptions[],
   answer: (): number | Promise<number> => 0,
+  /** The file dialogs opened; each is cancelled once `answer` says so. */
+  fileDialogs: 0,
 }));
 vi.mock('electron', () => ({
   app: {
@@ -27,6 +29,16 @@ vi.mock('electron', () => ({
   },
   BrowserWindow: { fromWebContents: (sender: { window: unknown }) => sender.window },
   dialog: {
+    showOpenDialog: async () => {
+      electron.fileDialogs++;
+      await electron.answer();
+      return { canceled: true, filePaths: [] };
+    },
+    showSaveDialog: async () => {
+      electron.fileDialogs++;
+      await electron.answer();
+      return { canceled: true };
+    },
     showMessageBox: async (...args: unknown[]) => {
       electron.shown.push(args.at(-1) as MessageBoxOptions);
       return { response: await electron.answer(), checkboxChecked: false };
@@ -60,13 +72,15 @@ async function start() {
   const { registerIpc } = await import('../src/main/ipc');
   registerIpc();
   const { libraryStore } = await import('../src/main/libraryStore');
-  return { libraryStore, call: (channel: Channel) => electron.handlers.get(channel)!({ sender: { window: null } }) };
+  const call = (channel: Channel, window: unknown = null) => electron.handlers.get(channel)!({ sender: { window } });
+  return { libraryStore, call };
 }
 
 beforeEach(() => {
   electron.folder = mkdtempSync(path.join(os.tmpdir(), 'lurk-questions-'));
   electron.shown = [];
   electron.answer = () => 0;
+  electron.fileDialogs = 0;
   writeFileSync(inFolder('library.json'), JSON.stringify(library));
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -176,5 +190,62 @@ describe.each([
     expect(await call(Channel.libraryClearHistory)).toBe(false);
     expect(electron.shown.map(({ message }) => message)).toEqual([text.libraryBlockedTitle]);
     expect(files()).toEqual(['library.json', first].sort());
+  });
+});
+
+describe('a second click while the question or the file dialog is still open', () => {
+  const window = () => ({ isDestroyed: () => false });
+  const asked = () => electron.shown.length + electron.fileDialogs;
+  beforeEach(() => {
+    const subscription = {
+      id: '1',
+      login: 'anna',
+      displayName: 'Anna',
+      profileImageURL: null,
+      addedAt: view.watchedAt,
+    };
+    writeFileSync(inFolder('library.json'), JSON.stringify({ ...library, subscriptions: [subscription] }));
+  });
+
+  it.each([
+    Channel.settingsReset,
+    Channel.unsubscribeAll,
+    Channel.blockerReset,
+    Channel.libraryClearHistory,
+    Channel.libraryResetWatchTime,
+    Channel.subscriptionsImport,
+    Channel.subscriptionsExport,
+  ])('%s: opens no second one in that window, and works again afterwards', async (channel) => {
+    const { call } = await start();
+    const [main, settings] = [window(), window()];
+    let answer: (response: number) => void = () => {};
+    electron.answer = () => new Promise((resolve) => (answer = resolve));
+    const first = call(channel, main);
+    await vi.waitFor(() => expect(asked()).toBe(1));
+    expect(await call(channel, main)).toBe(false);
+    expect(asked()).toBe(1);
+    // Another window's click is another question.
+    const answerFirst = answer;
+    const other = call(channel, settings);
+    await vi.waitFor(() => expect(asked()).toBe(2));
+    answer(1);
+    answerFirst(1);
+    await Promise.all([first, other]);
+
+    // Cancelled: the next click asks again. So it does after a dialog that failed.
+    electron.answer = () => Promise.reject(new Error('Object has been destroyed'));
+    await expect(call(channel, main)).rejects.toThrow('destroyed');
+    electron.answer = () => 1;
+    await call(channel, main);
+    expect(asked()).toBe(4);
+  });
+
+  it('holds back only the same action', async () => {
+    const { call } = await start();
+    const main = window();
+    electron.answer = () => new Promise(() => {});
+    void call(Channel.libraryClearHistory, main);
+    void call(Channel.blockerReset, main);
+    await vi.waitFor(() => expect(asked()).toBe(2));
   });
 });

@@ -1,8 +1,8 @@
 // Tour, part "subscriptions": the empty Abos page, subscribing on a channel page and with the heart
 // in the search, the sidebar's live section and badge, a subscription among the search's suggestions
-// (the tour holds and then gives Twitch's answer to that search), export and import (the system's file dialogs
-// answered by the tour), unsubscribing, the notification switch and the settings tab "Daten". Needs
-// network. Screenshots in tour/out/<platform>/.
+// (the tour holds and then gives Twitch's answer to that search), export and import (the system's file
+// dialogs answered by the tour), unsubscribing, the notification switch and the settings tab "Daten".
+// Needs network. Screenshots in tour/out/<platform>/.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';

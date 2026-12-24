@@ -151,7 +151,8 @@ test('the settings window changes the appearance in every window at once', async
   await expect(appearanceTab).toHaveAttribute('aria-selected', 'true');
   await expect(appearanceTab).toBeFocused();
   await expect.poll(() => settings.title()).toBe(settingsText.tabs.appearance);
-  // All tabs fit side by side, none cut, in this system's font.
+  // All tabs fit side by side, none cut and each label in one line, in this system's font. The labels are
+  // compared, not the tabs: those are always equally high, as their row stretches them.
   const tabs = settings.getByRole('tab');
   await expect(tabs).toHaveText(settingsTabs.map((tab) => settingsText.tabs[tab]));
   expect(
@@ -162,6 +163,8 @@ test('the settings window changes the appearance in every window at once', async
       }),
     ),
   ).toBe(true);
+  const heights = await tabs.locator('span').evaluateAll((all) => all.map((label) => label.clientHeight));
+  expect(heights, 'one line each').toEqual(settingsTabs.map(() => heights[0]));
   await settle();
   await settings.screenshot({ path: path.join(screenshots, 'settings-dark.png') });
 

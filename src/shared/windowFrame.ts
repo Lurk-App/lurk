@@ -100,7 +100,11 @@ function largest(frame: Area, workAreas: readonly Area[], share: (frame: Area, a
 /** The work area that shows most of the frame's title bar, or null when it can be reached on none. */
 const reachedArea = (frame: Area, workAreas: readonly Area[]) => largest(frame, workAreas, shownStrip);
 
-/** The work area that holds most of the frame: there the system maximises the window. */
+/**
+ * The work area that holds most of the frame: there the system maximises the window. Windows compares
+ * whole displays, taskbar included, and this what the displays leave to windows: for a frame that two
+ * displays share almost equally, or that lies mostly behind a taskbar, the answers can differ.
+ */
 const fullestArea = (frame: Area, workAreas: readonly Area[]) => largest(frame, workAreas, overlap);
 
 const sameArea = (a: Area | null, b: Area) => a !== null && a.x === b.x && a.y === b.y;
@@ -122,7 +126,9 @@ function centredIn(area: Area, { width, height }: Size, platform: Platform): { x
  * What is kept of a window that fills the display with the work area `display`: `normal`, the frame it
  * goes back to. Its place also decides on which display the window is maximised at the next start: on the
  * one that holds most of it. So a window that was taken to another one, maximised or just before, gets a
- * place in the middle of that one – as does one placeWindow() would not open in this very place.
+ * place in the middle of that one – as does one whose title bar is out of reach, or that placeWindow()
+ * would fit to another display. A frame that is only too large for its display is kept: the next start
+ * fits it and opens it on the same display.
  */
 export function maximizedFrame(
   normal: WindowFrame,

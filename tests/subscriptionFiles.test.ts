@@ -10,6 +10,7 @@ import menu from '../locales/en/menu.json' with { type: 'json' };
 import type { ChannelRef } from '../src/shared/models';
 
 const electron = vi.hoisted(() => ({ folder: '', file: '', messages: [] as unknown[][] }));
+const windows = vi.hoisted(() => ({ main: null as BrowserWindow | null }));
 const twitch = vi.hoisted(() => ({ channelsByLogin: vi.fn<(logins: string[]) => Promise<unknown[]>>() }));
 vi.mock('electron', () => ({
   app: { getPath: () => electron.folder, getPreferredSystemLanguages: () => ['en-US'], isPackaged: true },
@@ -24,6 +25,7 @@ vi.mock('electron', () => ({
   },
 }));
 vi.mock('../src/main/twitch', () => twitch);
+vi.mock('../src/main/windows', () => ({ getMainWindow: () => windows.main }));
 vi.mock('../src/main/liveMonitor', () => ({ liveMonitor: { refresh: vi.fn() } }));
 
 const anna: ChannelRef = { id: '1', login: 'anna', displayName: 'Anna', profileImageURL: null };
@@ -36,6 +38,7 @@ describe('an import from a window that is closed meanwhile', () => {
   beforeEach(() => {
     vi.resetModules();
     destroyed = false;
+    windows.main = null;
     electron.messages = [];
     electron.folder = mkdtempSync(path.join(os.tmpdir(), 'lurk-import-'));
     electron.file = path.join(electron.folder, 'list.txt');
@@ -60,7 +63,21 @@ describe('an import from a window that is closed meanwhile', () => {
     expect(details()).toEqual([menu.importDoneOne]);
   });
 
-  it('tells it without the window when that was closed, success and failure alike', async () => {
+  it('tells it over the main window when its own was closed and that one is still there', async () => {
+    const main = { isDestroyed: () => false } as BrowserWindow;
+    windows.main = main;
+    twitch.channelsByLogin.mockImplementationOnce(async () => {
+      destroyed = true;
+      return [anna];
+    });
+    expect(await importList()).toEqual(['anna']);
+    expect(electron.messages).toHaveLength(1);
+    expect(electron.messages[0]![0]).toBe(main);
+    expect(details()).toEqual([menu.importDoneOne]);
+  });
+
+  it('tells it without any window when both were closed, success and failure alike', async () => {
+    windows.main = { isDestroyed: () => destroyed } as BrowserWindow;
     twitch.channelsByLogin.mockImplementationOnce(async () => {
       destroyed = true;
       return [anna];
