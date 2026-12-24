@@ -54,7 +54,10 @@ independent, unofficial project, not affiliated with Twitch, Kick or YouTube.
 - **No paging:** Twitch allows anonymous paging only with an integrity token. Lurk does not get
   around that.
 - **Search:** suggestions come from the subscriptions, at once, and from Twitch's public search; a
-  pasted twitch.tv link (channel, video, clip) opens directly.
+  pasted twitch.tv link (channel, video, clip) opens directly. Since December 2026 Twitch refuses the
+  search for channels without an integrity token, and Lurk does not get around that: by name it finds the
+  subscribed channels and the categories, every other channel opens by its twitch.tv link. The suggestions
+  and "Alle Ergebnisse" say so instead of claiming that there is no such channel.
 - **Appearance:** dark by default; light and "like the system" are optional, as are the background
   tone and the accent. Contrast is tested for every tone in both modes.
 - **Security:** text from outside (chat, titles, names) is only ever inserted as text. The

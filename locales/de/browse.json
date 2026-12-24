@@ -77,6 +77,8 @@
     "channelsSection": "Kanäle",
     "noChannels": "Keine Kanäle zu „{{term}}“ gefunden.",
     "failedTitle": "Suche fehlgeschlagen",
+    "channelsFailed": "Twitch beantwortet die Kanalsuche gerade nicht. Ein Link wie twitch.tv/name im Suchfeld öffnet den Kanal.",
+    "categoriesFailed": "Twitch beantwortet die Kategoriensuche gerade nicht.",
     "live": "Live",
     "offline": "Offline",
     "followers": "{{value}} Follower"

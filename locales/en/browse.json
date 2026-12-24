@@ -77,6 +77,8 @@
     "channelsSection": "Channels",
     "noChannels": "No channels found for “{{term}}”.",
     "failedTitle": "Search failed",
+    "channelsFailed": "Twitch is not answering the channel search right now. A link like twitch.tv/name in the search field opens the channel.",
+    "categoriesFailed": "Twitch is not answering the category search right now.",
     "live": "Live",
     "offline": "Offline",
     "followers": "{{value}} followers"

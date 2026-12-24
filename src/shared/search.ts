@@ -6,6 +6,7 @@
 
 import type { LibraryState } from './library';
 import { parseTwitchLink, type TwitchLink } from './links';
+import type { LoadFailure } from './loadFailure';
 import type { ChannelInfo, Game, SearchResults } from './models';
 import type { LiveState } from './subscriptions';
 
@@ -52,6 +53,30 @@ export const maxChannelSuggestions = 6;
 export const maxCategorySuggestions = 3;
 /** Pause in typing before Twitch is asked. */
 export const searchDebounceMs = 220;
+/** How long the suggestions leave a term alone after an answer that lacks a half. */
+export const searchRetryMs = 30_000;
+
+/** An answer the suggestions keep for its term, and when it came (Date.now()). */
+export interface KeptAnswer {
+  results: SearchResults;
+  at: number;
+}
+
+/** What is kept when Twitch answered neither half. */
+export function failedSearch(failure: LoadFailure): SearchResults {
+  return { channels: [], categories: [], failed: { channels: failure, categories: failure } };
+}
+
+/**
+ * Whether the suggestions ask Twitch for the term in the field. A whole answer is kept while Lurk
+ * runs; one that lacks a half only for a while, so that a later try asks again, but not every key
+ * stroke that leads back to the term. (The macOS app keeps a failed answer like any other.)
+ */
+export function asksTwitch(kept: KeptAnswer | undefined, now: number): boolean {
+  if (!kept) return true;
+  const { channels, categories } = kept.results.failed;
+  return (channels !== null || categories !== null) && now - kept.at >= searchRetryMs;
+}
 
 export function channelScore(channel: ChannelInfo, term: string, context: SearchContext): number {
   const login = channel.ref.login.toLowerCase();
@@ -70,7 +95,7 @@ export function channelScore(channel: ChannelInfo, term: string, context: Search
 
 export function buildSuggestions(
   query: string,
-  remote: SearchResults | undefined,
+  remote: Pick<SearchResults, 'channels' | 'categories'> | undefined,
   context: SearchContext = emptySearchContext,
 ): Suggestion[] {
   const term = query.trim();

@@ -382,13 +382,18 @@
   color: var(--text);
 }
 
-.suggestion-loading {
+/* Below the suggestions and none itself: "Suche …" while it waits, or that Twitch does not answer. */
+.suggestion-note {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 10px;
   font-size: var(--type-callout);
   color: var(--text-secondary);
+}
+
+.suggestion-note svg {
+  flex: none;
 }
 
 /* MARK: Content */

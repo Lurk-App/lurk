@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFailure } from '@shared/loadFailure';
-import { channelStatuses, gqlQuery } from '../src/main/twitch';
+import { channelStatuses, gqlQuery, search } from '../src/main/twitch';
 
 // The main process's Twitch requests, with Electron's fetch stubbed: what Twitch's GraphQL
 // interface answers, and what it does not.
@@ -62,6 +62,85 @@ describe('a GraphQL query (the macOS app’s TwitchError)', () => {
     const timeout = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
     expect(await failureOf(brokenOff(timeout))).toBeNull();
     expect(await failureOf(brokenOff(new Error('net::ERR_CONNECTION_RESET')))).toBeNull();
+  });
+});
+
+describe('the search, asked in two halves', () => {
+  // In braces: Vitest would call a function handed back here (the stub) after the test.
+  beforeEach(() => {
+    fetch.mockReset();
+  });
+
+  const user = { id: '1', login: 'anna', displayName: 'Anna', profileImageURL: null, stream: null, followers: null };
+  const game = { id: '7', name: 'Art', displayName: 'Kunst', boxArtURL: null, viewersCount: 3 };
+  const channelsAnswer = () => Response.json({ data: { searchFor: { channels: { items: [user] } } } });
+  const categoriesAnswer = () => Response.json({ data: { searchCategories: { edges: [{ node: game }] } } });
+  // Twitch's refusal since December 2026: status 200, an error and no data.
+  const refusal = () =>
+    Response.json({
+      errors: [{ message: 'failed integrity check', extensions: { code: 'IntegrityCheckFailed' } }],
+      data: { searchFor: null },
+    });
+  const refused = { kind: 'graphQL', message: 'failed integrity check' };
+
+  /** What each half gets: an answer, or no answer at all. */
+  function twitchAnswers(channels: () => Response, categories: () => Response) {
+    fetch.mockImplementation(async (_url, init) =>
+      String(init?.body).includes('searchFor(') ? channels() : categories(),
+    );
+  }
+  const noAnswer = (): Response => {
+    throw new TypeError('fetch failed');
+  };
+
+  it('answers both halves, and names no failure', async () => {
+    twitchAnswers(channelsAnswer, categoriesAnswer);
+    const results = await search(' anna ');
+    expect(results.channels.map(({ ref }) => ref.login)).toEqual(['anna']);
+    expect(results.categories.map(({ displayName }) => displayName)).toEqual(['Kunst']);
+    expect(results.failed).toEqual({ channels: null, categories: null });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes an empty answer as an answer', async () => {
+    twitchAnswers(
+      () => Response.json({ data: { searchFor: { channels: { items: [] } } } }),
+      () => Response.json({ data: { searchCategories: { edges: [] } } }),
+    );
+    const nothing = { channels: [], categories: [], failed: { channels: null, categories: null } };
+    expect(await search('zzz')).toEqual(nothing);
+    fetch.mockClear();
+    expect(await search('   ')).toEqual(nothing);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('keeps the categories and names the failure when Twitch refuses the channels', async () => {
+    twitchAnswers(refusal, categoriesAnswer);
+    const results = await search('anna');
+    expect(results.channels).toEqual([]);
+    expect(results.categories).toHaveLength(1);
+    expect(results.failed).toEqual({ channels: refused, categories: null });
+  });
+
+  it('keeps the channels and names the failure when the categories get no answer', async () => {
+    twitchAnswers(channelsAnswer, noAnswer);
+    const results = await search('anna');
+    expect(results.channels).toHaveLength(1);
+    expect(results.categories).toEqual([]);
+    expect(results.failed).toEqual({ channels: null, categories: { kind: 'unanswered' } });
+    twitchAnswers(channelsAnswer, () => new Response('', { status: 503 }));
+    expect((await search('anna')).failed.categories).toEqual({ kind: 'http', code: 503 });
+  });
+
+  it('fails when neither half was answered, with the channels’ failure', async () => {
+    twitchAnswers(refusal, noAnswer);
+    const error = await search('anna').then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+    expect(readFailure(error)).toEqual(refused);
+    twitchAnswers(noAnswer, noAnswer);
+    await expect(search('anna')).rejects.toThrow('fetch failed');
   });
 });
 

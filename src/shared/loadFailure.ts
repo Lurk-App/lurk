@@ -21,7 +21,8 @@ export type LoadFailure =
   | { kind: 'restricted' }
   /**
    * No answer of Twitch's: no connection, a timeout – an error that carries no failure. The page
-   * makes this one itself (readFailure finds none); nothing sends it.
+   * makes this one itself (readFailure finds none); only the search sends it, for one half of its
+   * answer (SearchResults).
    */
   | { kind: 'unanswered' };
 

@@ -1,13 +1,16 @@
 // The search model behind the sidebar field: suggestions while typing – the subscriptions at once,
-// Twitch's after a short pause –, the highlight for the arrow keys, and a cache per term.
+// Twitch's after a short pause –, the highlight for the arrow keys, and the answer kept per term.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { SearchResults } from '@shared/models';
+import { readFailure } from '@shared/loadFailure';
 import {
+  asksTwitch,
   buildSuggestions,
+  failedSearch,
   highlightedRow,
   moveHighlight,
   searchDebounceMs,
+  type KeptAnswer,
   type SearchContext,
   type Suggestion,
 } from '@shared/search';
@@ -17,6 +20,10 @@ export interface SearchModel {
   setText(text: string): void;
   suggestions: Suggestion[];
   loading: boolean;
+  /** Twitch did not answer the channel search for this term: the channels listed are Lurk's own. */
+  channelsFailed: boolean;
+  /** The field has the focus again: a term whose answer lacks a half may be asked for once more. */
+  revisit(): void;
   highlighted: number | null;
   setHighlighted(index: number | null): void;
   move(delta: number): void;
@@ -27,13 +34,16 @@ export function useSearch(context: SearchContext): SearchModel {
   const [text, setTextState] = useState('');
   // The suggestion's id, not its row: the list re-orders while it is open.
   const [marked, setMarked] = useState<string | null>(null);
-  const [cache, setCache] = useState<ReadonlyMap<string, SearchResults>>(new Map());
+  const [cache, setCache] = useState<ReadonlyMap<string, KeptAnswer>>(new Map());
+  const [visits, setVisits] = useState(0);
   const [pending, setPending] = useState<string | null>(null);
+  // Terms whose answer is on its way.
+  const asked = useRef(new Set<string>());
   const timer = useRef<number | undefined>(undefined);
 
   const term = text.trim();
   const key = term.toLowerCase();
-  const answer = cache.get(key);
+  const answer = cache.get(key)?.results;
   const suggestions = useMemo(() => buildSuggestions(term, answer, context), [term, answer, context]);
   const highlighted = highlightedRow(suggestions, marked);
 
@@ -42,24 +52,38 @@ export function useSearch(context: SearchContext): SearchModel {
     setMarked(null);
   }, []);
 
+  const revisit = useCallback(() => setVisits((count) => count + 1), []);
+
+  // An answer changes the cache and runs this again; asksTwitch then leaves the term alone, so a
+  // refusal never leads to the next request.
   useEffect(() => {
     window.clearTimeout(timer.current);
-    if (!key || cache.has(key) || buildSuggestions(term, undefined).some((s) => s.kind === 'link')) {
+    if (asked.current.has(key)) {
+      setPending(key);
+      return;
+    }
+    if (
+      !key ||
+      !asksTwitch(cache.get(key), Date.now()) ||
+      buildSuggestions(term, undefined).some((s) => s.kind === 'link')
+    ) {
       setPending(null);
       return;
     }
     setPending(key);
     timer.current = window.setTimeout(() => {
+      asked.current.add(key);
       window.lurk.twitch
         .search(term)
-        .catch((): SearchResults => ({ channels: [], categories: [] }))
+        .catch((error: unknown) => failedSearch(readFailure(error) ?? { kind: 'unanswered' }))
         .then((results) => {
-          setCache((previous) => new Map(previous).set(key, results));
+          asked.current.delete(key);
+          setCache((previous) => new Map(previous).set(key, { results, at: Date.now() }));
           setPending((current) => (current === key ? null : current));
         });
     }, searchDebounceMs);
     return () => window.clearTimeout(timer.current);
-  }, [key, term, cache]);
+  }, [key, term, cache, visits]);
 
   // Gone from the list: not marked again should it come back.
   useEffect(() => {
@@ -71,6 +95,8 @@ export function useSearch(context: SearchContext): SearchModel {
     setText,
     suggestions,
     loading: pending !== null && pending === key,
+    channelsFailed: answer !== undefined && answer.failed.channels !== null,
+    revisit,
     highlighted,
     setHighlighted: (index) => setMarked(index === null ? null : (suggestions[index]?.id ?? null)),
     move: (delta) =>

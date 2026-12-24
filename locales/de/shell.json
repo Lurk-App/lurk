@@ -18,6 +18,7 @@
     "label": "Suche",
     "clear": "Suche leeren",
     "searching": "Suche …",
+    "channelsFailed": "Twitch beantwortet die Kanalsuche gerade nicht. Ein Link wie twitch.tv/name öffnet den Kanal.",
     "suggestions": "Vorschläge",
     "live": "Live",
     "offline": "Offline",

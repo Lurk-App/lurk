@@ -4,7 +4,7 @@
 
 import { forwardRef, useImperativeHandle, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronRight, CornerDownLeft, Heart, Link, Play, Search } from 'lucide-react';
+import { ChevronRight, CornerDownLeft, Heart, Link, Play, Search, TriangleAlert } from 'lucide-react';
 import { formatCompact, formatViewers } from '@shared/format';
 import type { Suggestion } from '@shared/search';
 import { Avatar, BoxArt, Icon, Spinner, SuggestionPanel } from '../components';
@@ -29,6 +29,23 @@ export const SearchField = forwardRef<
 
   const open = panelWanted && search.text.trim() !== '';
   const listId = 'search-suggestions';
+  // Below the list and no option: the arrow keys do not reach it.
+  let note = null;
+  if (open && search.loading && search.suggestions.length <= 1) {
+    note = (
+      <div className="suggestion-note">
+        <Spinner size="small" />
+        <span>{t('search.searching')}</span>
+      </div>
+    );
+  } else if (open && !search.loading && search.channelsFailed) {
+    note = (
+      <div className="suggestion-note" role="status">
+        <Icon icon={TriangleAlert} size={14} />
+        <span>{t('search.channelsFailed')}</span>
+      </div>
+    );
+  }
 
   function activate(suggestion: Suggestion) {
     window.clearTimeout(blurTimer.current);
@@ -90,6 +107,7 @@ export const SearchField = forwardRef<
           onFocus: () => {
             window.clearTimeout(blurTimer.current);
             setPanelWanted(true);
+            search.revisit();
           },
           onBlur: () => {
             blurTimer.current = window.setTimeout(() => setPanelWanted(false), blurGraceMs);
@@ -101,14 +119,7 @@ export const SearchField = forwardRef<
         listId={listId}
         label={t('search.suggestions')}
         className="suggestion-panel"
-        footer={
-          open && search.loading && search.suggestions.length <= 1 ? (
-            <div className="suggestion-loading">
-              <Spinner size="small" />
-              <span>{t('search.searching')}</span>
-            </div>
-          ) : null
-        }
+        footer={note}
       >
         {search.suggestions.map((suggestion, index) => (
           <SuggestionRow

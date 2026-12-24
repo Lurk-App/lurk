@@ -25,6 +25,21 @@ export function SearchPage({ query }: { query: string }) {
     [results],
   );
   const games = results?.categories ?? [];
+  // Neither half was answered: the failure view stands for the page.
+  const unanswered = results === null && loader.error !== null;
+
+  /**
+   * In the place of a half Twitch did not answer: Lurk's failure view, as for the videos of the
+   * channel page. "Erneut versuchen" asks for both halves; when that fails as a whole, this one
+   * failure stands for it too.
+   */
+  const failure = (text: string) => (
+    <LoadState
+      loader={{ ...loader, items: [], error: loader.error ?? text }}
+      failedTitle={t('search.failedTitle')}
+      emptyText=""
+    />
+  );
 
   function subtitle(info: ChannelInfo): string {
     if (info.stream) {
@@ -43,16 +58,25 @@ export function SearchPage({ query }: { query: string }) {
     <Page>
       <PageHeader
         title={t('search.title', { term: query })}
-        // Counted from the start, as the macOS app does ("0 Kanäle · 0 Kategorien" while it searches).
-        subtitle={[
-          t('search.channels', { count: channels.length }),
-          t('search.categories', { count: games.length }),
-        ].join(' · ')}
+        // Counted from the start, as the macOS app does ("0 Kanäle · 0 Kategorien" while it searches);
+        // what Twitch did not answer has no number.
+        subtitle={
+          [
+            ...(unanswered || results?.failed.channels ? [] : [t('search.channels', { count: channels.length })]),
+            ...(unanswered || results?.failed.categories ? [] : [t('search.categories', { count: games.length })]),
+          ].join(' · ') || null
+        }
       />
-      <LoadState loader={loader} failedTitle={t('search.failedTitle')} emptyIcon={Search} emptyText="" />
-      {results ? (
+      {results === null ? (
+        <LoadState loader={loader} failedTitle={t('search.failedTitle')} emptyIcon={Search} emptyText="" />
+      ) : (
         <>
-          {games.length ? (
+          {results.failed.categories ? (
+            <>
+              <SectionTitle title={t('search.categoriesSection')} />
+              {failure(t('search.categoriesFailed'))}
+            </>
+          ) : games.length ? (
             <>
               <SectionTitle title={t('search.categoriesSection')} count={games.length} />
               <div className="category-strip">
@@ -62,8 +86,13 @@ export function SearchPage({ query }: { query: string }) {
               </div>
             </>
           ) : null}
-          <SectionTitle title={t('search.channelsSection')} count={channels.length} />
-          {channels.length ? (
+          <SectionTitle
+            title={t('search.channelsSection')}
+            count={results.failed.channels ? undefined : channels.length}
+          />
+          {results.failed.channels ? (
+            failure(t('search.channelsFailed'))
+          ) : channels.length ? (
             <div className="channel-grid">
               {channels.map((info) => (
                 <ChannelRow
@@ -79,7 +108,7 @@ export function SearchPage({ query }: { query: string }) {
             <p className="search-empty">{t('search.noChannels', { term: query })}</p>
           )}
         </>
-      ) : null}
+      )}
     </Page>
   );
 }

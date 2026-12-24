@@ -18,6 +18,7 @@
     "label": "Search",
     "clear": "Clear search",
     "searching": "Searching …",
+    "channelsFailed": "Twitch is not answering the channel search right now. A link like twitch.tv/name opens the channel.",
     "suggestions": "Suggestions",
     "live": "Live",
     "offline": "Offline",

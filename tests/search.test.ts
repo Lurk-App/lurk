@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { parseTwitchLink, twitchUrl } from '@shared/links';
 import { normalizeLibrary } from '@shared/library';
-import type { ChannelInfo } from '@shared/models';
+import type { ChannelInfo, SearchResults } from '@shared/models';
 import {
+  asksTwitch,
   buildSuggestions,
   channelScore,
   emptySearchContext,
+  failedSearch,
   highlightedRow,
   moveHighlight,
   searchContext,
+  searchRetryMs,
   type SearchContext,
   type Suggestion,
 } from '@shared/search';
@@ -232,6 +235,43 @@ describe('suggestions that know the subscriptions', () => {
     const gone = buildSuggestions('gron', undefined, searchContext(libraryOf([['1', 'gronkh']]), null));
     expect(highlightedRow(gone, marked)).toBeNull();
     expect(highlightedRow(gone, null)).toBeNull();
+  });
+});
+
+describe('a search that Twitch did not answer in full', () => {
+  const refused = { kind: 'graphQL', message: 'refused' } as const;
+  const answer = (failed: Partial<SearchResults['failed']>): SearchResults => ({
+    channels: [],
+    categories: [{ id: '7', name: 'Lurking', displayName: 'Lurking', boxArtURL: null, viewersCount: 3 }],
+    failed: { channels: null, categories: null, ...failed },
+  });
+
+  it('asks once for a term Twitch answered, also when it found nothing', () => {
+    expect(asksTwitch(undefined, 0)).toBe(true);
+    const nothing = { ...answer({}), categories: [] };
+    for (const results of [answer({}), nothing]) {
+      expect(asksTwitch({ results, at: 1_000 }, 1_000)).toBe(false);
+      expect(asksTwitch({ results, at: 1_000 }, 1_000 + 100 * searchRetryMs)).toBe(false);
+    }
+  });
+
+  it('asks again after an answer that lacks a half, or both, but not at once', () => {
+    const kept = [answer({ channels: refused }), answer({ categories: { kind: 'unanswered' } }), failedSearch(refused)];
+    for (const results of kept) {
+      expect(asksTwitch({ results, at: 1_000 }, 1_000)).toBe(false);
+      expect(asksTwitch({ results, at: 1_000 }, 999 + searchRetryMs)).toBe(false);
+      expect(asksTwitch({ results, at: 1_000 }, 1_000 + searchRetryMs)).toBe(true);
+    }
+    // Longer than somebody corrects the term at the keyboard.
+    expect(searchRetryMs).toBeGreaterThanOrEqual(10_000);
+  });
+
+  it('keeps the subscriptions and the categories, and adds no row the arrow keys could reach', () => {
+    const context = searchContext(libraryOf([['1', 'lurkanna']]), null);
+    const kinds = (remote: SearchResults) => buildSuggestions('lurk', remote, context).map((s) => s.kind);
+    expect(kinds(answer({ channels: refused }))).toEqual(['channel', 'category', 'all']);
+    expect(kinds(failedSearch(refused))).toEqual(['channel', 'all']);
+    expect(failedSearch(refused).failed).toEqual({ channels: refused, categories: refused });
   });
 });
 

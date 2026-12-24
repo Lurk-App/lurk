@@ -17,7 +17,7 @@ import type {
   VideoDetails,
   VideoKind,
 } from '@shared/models';
-import { LoadError } from '@shared/loadFailure';
+import { LoadError, readFailure, type LoadFailure } from '@shared/loadFailure';
 import { twitchWebClientId as clientId } from '@shared/twitchClient';
 import { asksLowLatency, isPlaylistHost, usherUrl, type PlaybackToken } from '@shared/usher';
 import { currentLanguage } from './i18n';
@@ -136,15 +136,25 @@ export async function searchCategories(term: string): Promise<Game[]> {
   return (data.searchCategories?.edges ?? []).flatMap((edge) => (edge?.node ? [toGame(edge.node)] : []));
 }
 
-/** Channels and categories for the sidebar search; one failing half does not hide the other. */
+/** Why a half of the search has no answer, null when it has one. */
+function halfFailure(half: PromiseSettledResult<unknown>): LoadFailure | null {
+  return half.status === 'rejected' ? (readFailure(half.reason) ?? { kind: 'unanswered' }) : null;
+}
+
+/**
+ * Channels and categories for the sidebar search. One failing half does not hide the other, and the
+ * answer names it: "nothing found" is only for a half Twitch answered. Since December 2026 Twitch
+ * refuses the channels without an integrity token, and Lurk does not get around that.
+ */
 export async function search(term: string): Promise<SearchResults> {
   const query = term.trim().slice(0, 100);
-  if (!query) return { channels: [], categories: [] };
+  if (!query) return { channels: [], categories: [], failed: { channels: null, categories: null } };
   const [channels, categories] = await Promise.allSettled([searchChannels(query), searchCategories(query)]);
   if (channels.status === 'rejected' && categories.status === 'rejected') throw channels.reason;
   return {
     channels: channels.status === 'fulfilled' ? channels.value : [],
     categories: categories.status === 'fulfilled' ? categories.value : [],
+    failed: { channels: halfFailure(channels), categories: halfFailure(categories) },
   };
 }
 
