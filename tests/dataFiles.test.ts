@@ -990,6 +990,60 @@ describe('a save that fails is tried again, and then the window says so', () => 
     expect(dataNotices.take()).toEqual([{ file: 'blockerTotals', kind: 'unsaved' }]);
   });
 
+  it.runIf(canRefuse)('names one that fails for good again too, when another follows', async () => {
+    const { libraryStore, settingsStore, dataNotices, announced } = await startWithFiles();
+    const failSettings = async (volume: number) => {
+      refuseSaves(electron.folder);
+      settingsStore.update({ player: { volume } });
+      await pass(0, 1);
+      await pass(retryMs, 1);
+    };
+    await failSettings(0.1);
+    expect(dataNotices.take()).toEqual([{ file: 'settings', kind: 'unsaved' }]);
+    allowSaves(electron.folder);
+    await settingsStore.flush();
+    expect(settingsStore.failing).toBe(false);
+    // Once a session: nothing is said of it now.
+    await failSettings(0.2);
+    expect(announced).toHaveBeenCalledOnce();
+    libraryStore.unsubscribe('2');
+    await pass(1500, 1);
+    await pass(retryMs, 1);
+    expect(dataNotices.take()).toEqual([
+      { file: 'library', kind: 'unsaved' },
+      { file: 'settings', kind: 'unsaved' },
+    ]);
+  });
+
+  it.runIf(canRefuse).each([
+    [[], 'settings.json'],
+    [[{ file: 'userFilters', kind: 'blocked' }], 'eigene-filter.txt'],
+  ] as const)(
+    'comes before a file the start set aside, and after one it could not read (%j)',
+    async (blocked, shown) => {
+      put('library.json', 'broken');
+      put('settings.json', fileText(defaultSettings));
+      if (blocked.length > 0) fs.mkdirSync(inFolder('eigene-filter.txt'));
+      const { libraryStore, settingsStore, blocker, dataNotices, showInFolder } = await start();
+      settingsStore.get();
+      libraryStore.get();
+      blocker.load();
+      holdClock();
+      refuseSaves(electron.folder);
+      settingsStore.update({ player: { volume: 0.1 } });
+      await pass(0, 1);
+      await pass(retryMs, 1);
+      // No window has asked for those of the start yet.
+      expect(dataNotices.take()).toEqual([
+        ...blocked,
+        { file: 'settings', kind: 'unsaved' },
+        { file: 'library', kind: 'setAside' },
+      ]);
+      await showInFolder({ kind: 'notice' });
+      expect(electron.showItemInFolder.mock.calls).toEqual([[inFolder(shown)]]);
+    },
+  );
+
   it.runIf(canRefuse)('waits for a window, and is dropped when the save works before one asks', async () => {
     const { settingsStore, dataNotices, announced } = await startWithFiles();
     const fail = async (volume: number) => {
