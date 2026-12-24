@@ -144,7 +144,7 @@ test('a start asks for the subscriptions once, and "Abos" asks again when the an
   await expect.poll(questions).toBe(2);
 });
 
-test('every session has the network filter and no spell checker, a later one too', async () => {
+test('every session has the network filter, no permissions and no spell checker, a later one too', async () => {
   await start();
   const sessions = await app.evaluate(async ({ net, session }) => {
     const follows = session.fromPartition('follows', { cache: false });
@@ -165,6 +165,25 @@ test('every session has the network filter and no spell checker, a later one too
   const rules = { spellChecker: false, free: 200, listed: 'Error: net::ERR_BLOCKED_BY_CLIENT' };
   expect(sessions).toEqual({ default: rules, follows: rules, later: rules, kept: rules });
   expect(server.asked.map(({ host }) => host)).not.toContain('ad.doubleclick.net');
+
+  // Electron grants everything where nothing refuses it. Looking one up and asking for one are
+  // refused in two places.
+  const permissions = async () => {
+    const names = ['camera', 'microphone', 'geolocation', 'notifications'] as const;
+    const states = await Promise.all(names.map((name) => navigator.permissions.query({ name })));
+    return [...states.map(({ state }) => state), await Notification.requestPermission()];
+  };
+  const [laterPage] = await Promise.all([
+    app.waitForEvent('window'),
+    app.evaluate(({ BrowserWindow }) =>
+      new BrowserWindow({ show: false, webPreferences: { partition: 'tour-later' } }).loadURL(
+        'https://free.lurk.invalid/',
+      ),
+    ),
+  ]);
+  const refused = Array(5).fill('denied');
+  expect(await page.evaluate(permissions), "Lurk's own page").toEqual(refused);
+  expect(await laterPage.evaluate(permissions), 'a page in a later session').toEqual(refused);
 });
 
 test('Chromium reports no request to an address a service names', async () => {
