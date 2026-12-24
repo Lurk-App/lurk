@@ -70,6 +70,56 @@ async function start(...flags: string[]): Promise<void> {
   ({ app, page } = await startLurk(dataDir, ...server.flags(dataDir, '*'), ...flags));
 }
 
+/** The main process asks, also in the sign-in's session and in ones that come later. */
+const askFromMain = () =>
+  app.evaluate(async ({ net, session }) => {
+    const partitions = {
+      follows: session.fromPartition('follows', { cache: false }),
+      later: session.fromPartition('tour-later'),
+      kept: session.fromPartition('persist:tour-kept'),
+    };
+    await net.fetch('https://main.lurk.invalid/fetch');
+    await net.fetch('https://main.lurk.invalid/redirect');
+    for (const [name, target] of Object.entries(partitions))
+      await target.fetch(`https://main.lurk.invalid/${name}`, { credentials: 'include' });
+  });
+
+/** Lurk's page asks in every way there is, and so do a worker and an embedded page. */
+const askFromPage = () =>
+  page.evaluate(async () => {
+    const from = 'https://page.lurk.invalid';
+    const until = (target: EventTarget, ...events: string[]) =>
+      new Promise((resolve) => events.forEach((event) => target.addEventListener(event, resolve)));
+    await fetch(`${from}/fetch`, { credentials: 'include' }).catch(() => undefined);
+    const image = new Image();
+    image.src = `${from}/image?${Math.random()}`;
+    await until(image, 'load', 'error');
+    const video = document.createElement('video');
+    video.src = `${from}/video?${Math.random()}`;
+    await until(video, 'error');
+    await until(new WebSocket('wss://page.lurk.invalid/socket'), 'close');
+    const script = `fetch('${from}/worker', { credentials: 'include' }).catch(() => undefined).then(() => {
+      new WebSocket('wss://page.lurk.invalid/worker-socket').onclose = () => postMessage('done');
+    });`;
+    await until(new Worker(URL.createObjectURL(new Blob([script]))), 'message');
+    const embedded = document.createElement('iframe');
+    embedded.src = 'https://www.youtube-nocookie.com/frame';
+    document.body.append(embedded);
+    await until(embedded, 'load');
+  });
+
+/** Whether all of that arrived, this many times. */
+async function allArrived(times: number): Promise<void> {
+  const count = (address: string) => server.asked.filter(({ host, path }) => `${host}${path}` === address).length;
+  for (const address of [
+    ...['fetch', 'redirect', 'follows', 'later', 'kept'].map((name) => `main.lurk.invalid/${name}`),
+    'redirected.lurk.invalid/target',
+    ...['fetch', 'image', 'video', 'socket', 'worker', 'worker-socket'].map((name) => `page.lurk.invalid/${name}`),
+    ...['frame', 'after-script'].map((name) => `www.youtube-nocookie.com/${name}`),
+  ])
+    await expect.poll(() => count(address), address).toBeGreaterThanOrEqual(times);
+}
+
 /** How many cookies each of the data folder's jars holds (every kept session has its own file). */
 function cookiesOnDisk(): number[] {
   return readdirSync(dataDir, { recursive: true, encoding: 'utf8' })
@@ -215,8 +265,7 @@ test('Chromium reports no request to an address a service names', async () => {
 
 test('no cookie is sent back or kept, whoever asks and in whichever session', async () => {
   await start();
-  // Everything twice: what the first answer sets, the second request could bring back.
-  await app.evaluate(async ({ net, session }) => {
+  await app.evaluate(({ session }) => {
     const follows = session.fromPartition('follows', { cache: false });
     const later = session.fromPartition('tour-later');
     const kept = session.fromPartition('persist:tour-kept');
@@ -224,41 +273,13 @@ test('no cookie is sent back or kept, whoever asks and in whichever session', as
     (globalThis as Record<string, unknown>)['tourEntered'] = entered;
     for (const { cookies: jar } of [session.defaultSession, follows, later, kept])
       jar.on('changed', (_event, { name, path }, _cause, removed) => void (removed || entered.push(name + path)));
-    for (let time = 0; time < 2; time++) {
-      await net.fetch('https://main.lurk.invalid/fetch');
-      await net.fetch('https://main.lurk.invalid/redirect');
-      await follows.fetch('https://main.lurk.invalid/follows', { credentials: 'include' });
-      await later.fetch('https://main.lurk.invalid/later');
-      await kept.fetch('https://main.lurk.invalid/kept');
-    }
   });
-  await page.evaluate(async () => {
-    const from = 'https://page.lurk.invalid';
-    const until = (target: EventTarget, ...events: string[]) =>
-      new Promise((resolve) => events.forEach((event) => target.addEventListener(event, resolve)));
-    for (let time = 0; time < 2; time++) {
-      await fetch(`${from}/fetch`, { credentials: 'include' }).catch(() => undefined);
-      const image = new Image();
-      image.src = `${from}/image?${time}`;
-      await until(image, 'load', 'error');
-      const video = document.createElement('video');
-      video.src = `${from}/video?${time}`;
-      await until(video, 'error');
-      await until(new WebSocket('wss://page.lurk.invalid/socket'), 'close');
-      const embedded = document.createElement('iframe');
-      embedded.src = 'https://www.youtube-nocookie.com/frame';
-      document.body.append(embedded);
-      await until(embedded, 'load');
-    }
-  });
-  const times = (address: string) => server.asked.filter(({ host, path }) => `${host}${path}` === address).length;
-  for (const address of [
-    ...['fetch', 'redirect', 'follows', 'later', 'kept'].map((name) => `main.lurk.invalid/${name}`),
-    'redirected.lurk.invalid/target',
-    ...['fetch', 'image', 'video', 'socket'].map((name) => `page.lurk.invalid/${name}`),
-    ...['frame', 'after-script'].map((name) => `www.youtube-nocookie.com/${name}`),
-  ])
-    await expect.poll(() => times(address), address).toBeGreaterThanOrEqual(2);
+  // Everything twice: what the first answer sets, the second request could bring back.
+  for (let time = 0; time < 2; time++) {
+    await askFromMain();
+    await askFromPage();
+  }
+  await allArrived(2);
   expect(server.cookiesSent()).toEqual([]);
 
   // No answer got a cookie into a jar; what the frame's script kept itself is gone again.
