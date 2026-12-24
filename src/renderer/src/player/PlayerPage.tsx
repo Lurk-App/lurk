@@ -143,15 +143,18 @@ export function PlayerPage({
 
   const targetKey = target.kind === 'live' ? `live:${target.login.toLowerCase()}` : `vod:${target.id}`;
   /**
-   * What the next player of the same target – "Erneut versuchen" – takes over: that the filter failed
-   * (the macOS app's blockerFailed; the shield's switch keeps it as well), and where the viewer was in a
-   * video that failed, perhaps after a jump to a place that never came. The library knows only what played.
+   * What the next player of the same target – "Erneut versuchen", or a new start after a stream's end –
+   * takes over: that the filter failed (the macOS app's blockerFailed; the shield's switch keeps it as
+   * well), and where the viewer was in a video that failed, perhaps after a jump to a place that never
+   * came. The library knows only what played.
    */
   const carried = useRef<{ key: string; unfiltered: boolean; place: number | null }>({
     key: targetKey,
     unfiltered: false,
     place: null,
   });
+  /** When the broadcast began after whose end the page started the player anew by itself. */
+  const renewedAfter = useRef<string | null | undefined>(undefined);
 
   // Load the channel or video, then start a session. Only the page on top is mounted, so leaving
   // or covering the player stops it and frees hls.js.
@@ -177,6 +180,8 @@ export function PlayerPage({
     let skipping = false;
     // What the history keeps once playback runs ("Wiedergabeverlauf speichern" decides in main).
     let historyRecord: HistoryRecord | null = null;
+    /** When the broadcast that plays began. */
+    let broadcast: string | null = null;
     const session = new PlayerEngine(element, {
       onPreroll: (end) => {
         if (cancelled) return;
@@ -254,7 +259,18 @@ export function PlayerPage({
         setFailure(null);
         setPhase('failed');
       },
-      onOver: () => !cancelled && setPhase('offline'),
+      // The channel may be live again since. A new start asks Twitch: it plays the new broadcast or ends in
+      // the offline panel. Only once for each broadcast, as Twitch may still call one live that is over.
+      onOver: () => {
+        if (cancelled) return;
+        if (renewedAfter.current === broadcast) {
+          setFailure(null);
+          setPhase('failed');
+          return;
+        }
+        renewedAfter.current = broadcast;
+        setAttempt((value) => value + 1);
+      },
       // As the macOS app: once per player and channel, as a warning; the stream restarts unfiltered.
       onFilterFailed: () => {
         if (cancelled) return;
@@ -275,6 +291,7 @@ export function PlayerPage({
             setPhase('offline');
             return;
           }
+          broadcast = details.stream.startedAt;
           historyRecord = {
             target: { kind: 'live', login: details.ref.login },
             channelLogin: details.ref.login,

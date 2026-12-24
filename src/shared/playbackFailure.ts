@@ -277,7 +277,7 @@ export function retryUnanswered(
 export type FallbackStep =
   /** A failure while the break is already hidden: it stays hidden, its end read in the background. */
   | 'hideAfterFailure'
-  /** The stream is over: the offline panel. */
+  /** The stream is over: the page asks Twitch what the channel shows now. */
   | 'over'
   /** Rung 1: the break at the live edge is hidden. */
   | 'hide'

@@ -7,7 +7,7 @@
 // changes; the stream's picture-in-picture window kept and paused meanwhile), the dimmed preview
 // without clips, and that the shield's switch keeps the bar, the popover and the quality. Then it
 // spoils the playlists' answers the same way (none, the same answer over and over, nothing but ads,
-// 404s), or the segments' alone, and checks how Lurk gets over a failure, also while a break is
+// 404s, an end), or the segments' alone, and checks how Lurk gets over a failure, also while a break is
 // hidden, and answers new sessions with Twitch's refusals (403, 500, 404) or none at all to check
 // what the player says. On the way, "Nur Audio" chosen while the second source plays. Needs network.
 
@@ -92,17 +92,20 @@ interface TourFault {
    * ad title, so a filter that starts afresh leaves nothing of the playlist; 'gone': each playlist's
    * first two requests get a 404, and every segment a 404 – hls.js tries every other variant after a
    * 404, and once every variant has failed it asks some of them again, then gives up; 'lost': every
-   * request gets no answer; 'segments': no segment gets an answer, while the playlists go on. (A 404
-   * for each playlist once is no failure for hls.js: the variant it asks again gets an answer. Nor are
-   * two while a segment comes through: a buffered fragment clears its variant's error, and unfiltered,
-   * hls.js loads the break's segments while it is hidden.)
+   * request gets no answer; 'segments': no segment gets an answer, while the playlists go on; 'ended':
+   * the sessions opened before are over, and their last segments are gone (404). (A 404 for each
+   * playlist once is no failure for hls.js: the variant it asks again gets an answer. Nor are two while
+   * a segment comes through: a buffered fragment clears its variant's error, and unfiltered, hls.js
+   * loads the break's segments while it is hidden.)
    */
-  kind: 'none' | 'unanswered' | 'frozen' | 'adsOnly' | 'gone' | 'lost' | 'segments';
+  kind: 'none' | 'unanswered' | 'frozen' | 'adsOnly' | 'gone' | 'lost' | 'segments' | 'ended';
   sessions: 'all' | 'embed' | 'popout';
   /** 'unanswered': the sessions whose next request still goes unanswered. */
   pending: string[];
-  /** 'frozen': playlist (without query) → the answer it repeats. */
+  /** 'frozen' and 'ended': playlist (without query) → the answer it repeats. */
   frozen: Record<string, string>;
+  /** 'ended': the playlists (without query) of the sessions opened before. */
+  over: string[];
   /** 'gone': playlist (without query) → how many 404s it got. */
   gone: Record<string, number>;
   /** 'gone' and 'segments': how many segment requests were spoiled. */
@@ -144,6 +147,7 @@ async function setFault(kind: TourFault['kind'], sessions: TourFault['sessions']
         sessions: which,
         pending: ['embed', 'popout'],
         frozen: {},
+        over: Object.keys(state.sessionOf),
         gone: {},
         segments: 0,
         asked: [],
@@ -213,7 +217,7 @@ test.beforeAll(async () => {
       readAt: {},
       audioOf: {},
       audioReads: {},
-      fault: { kind: 'none', sessions: 'all', pending: [], frozen: {}, gone: {}, segments: 0, asked: [] },
+      fault: { kind: 'none', sessions: 'all', pending: [], frozen: {}, over: [], gone: {}, segments: 0, asked: [] },
       usher: 0,
       refused: [],
       gql: null,
@@ -234,6 +238,9 @@ test.beforeAll(async () => {
       const fault = state.fault;
       const faulty =
         type !== undefined && fault.kind !== 'none' && (fault.sessions === 'all' || fault.sessions === type);
+      if (url.pathname.startsWith('/tour-gone-')) {
+        return new Response('', { status: 404, headers: { 'Access-Control-Allow-Origin': '*' } });
+      }
       const segment = segmentOf.get(plain(request.url));
       const spoils = fault.kind === 'gone' || fault.kind === 'segments';
       if (segment !== undefined && spoils && (fault.sessions === 'all' || fault.sessions === segment)) {
@@ -296,6 +303,16 @@ test.beforeAll(async () => {
       }
       if (faulty && fault.kind === 'frozen') {
         fault.frozen[plain(request.url)] ??= text;
+        fault.asked.push({ url: plain(request.url), type, at: asked, spoiled: true });
+        return new Response(fault.frozen[plain(request.url)], { status: 200, headers });
+      }
+      if (faulty && fault.kind === 'ended' && fault.over.includes(plain(request.url))) {
+        if (!fault.frozen[plain(request.url)]) {
+          // Segments nobody has loaded yet: with all of them loaded, the stream would play to its end.
+          const last = text.split('\n').findLast((line) => line.startsWith('https://')) ?? request.url;
+          const lost = [1, 2, 3].map((n) => `#EXTINF:2.000,live\n${new URL(`/tour-gone-${n}.ts`, last).href}`);
+          fault.frozen[plain(request.url)] = [text.trimEnd(), ...lost, '#EXT-X-ENDLIST', ''].join('\n');
+        }
         fault.asked.push({ url: plain(request.url), type, at: asked, spoiled: true });
         return new Response(fault.frozen[plain(request.url)], { status: 200, headers });
       }
@@ -1199,6 +1216,29 @@ test('a break hidden after a failure whose stream can no longer be read ends in 
   await setFault('none');
   // A new session after the planned break, as a person would try again.
   await expect.poll(async () => (await ads()).end < Date.now(), { timeout: 60_000 }).toBe(true);
+  await playsAgain(page, twitch, login);
+});
+
+test('a stream that is over while its channel is live plays from a new session, by itself only once', async () => {
+  test.setTimeout(480_000);
+  await twitchAdsOver();
+  const sessions = async () => (await ads()).ushers.filter((type) => type === 'embed').length;
+  const failed = page.getByText(player.failedTitle);
+  const before = await sessions();
+  // Both sessions end, and what is left of them can no longer be loaded. Twitch still has the channel live,
+  // as when a new broadcast has begun: Lurk asks, and opens a new session, which goes on.
+  await setFault('ended');
+  await expect.poll(sessions, { timeout: 150_000 }).toBe(before + 1);
+  await expect(failed).toHaveCount(0);
+  await expect(page.locator('.offline-title')).toHaveCount(0);
+  await expect.poll(currentTime, { timeout: 90_000 }).toBeGreaterThan(2);
+  const started = await currentTime();
+  await expect.poll(currentTime, { timeout: 30_000 }).toBeGreaterThan(started + 1);
+  // The same broadcast is over once more: now the viewer decides.
+  await setFault('ended');
+  await expect(failed).toBeVisible({ timeout: 150_000 });
+  expect(await sessions(), 'no third session by itself').toBe(before + 1);
+  await setFault('none');
   await playsAgain(page, twitch, login);
 });
 
