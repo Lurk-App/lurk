@@ -246,7 +246,8 @@ Built (stage 1, part 2):
       system message, as on the Abos page; the macOS app writes it as a line into the form. A message
       whose window was closed meanwhile (a text list waits for Twitch) stands over the main window, and
       on its own only without that one. A second click while an import runs does nothing in that window,
-      nor does one on any other action whose question or file dialog is still open.
+      nor does one on any other action whose question, system message or file dialog is still open or on
+      its way.
     - "Speicherort": the folder's path to copy, whole and over as many lines as it needs (the macOS app:
       at most two, shortened in the middle), and "Im Finder zeigen", which shows library.json.
     - "Alle Abos entfernen …" (destructive, off without a subscription), with a system confirmation that

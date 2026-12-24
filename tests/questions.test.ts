@@ -401,6 +401,30 @@ describe('a second click while the question or the file dialog is still open', (
     expect(asked()).toBe(4);
   });
 
+  // Nothing is open yet then: Lurk first tries to save once more.
+  it
+    .runIf(canRefuse)
+    .each([
+      Channel.unsubscribeAll,
+      Channel.subscriptionsImport,
+      Channel.subscriptionsImportTwitch,
+      Channel.libraryClearProgress,
+      Channel.libraryResetWatchTime,
+    ])('%s: before the message that nothing can be saved, it brings no second one', async (channel) => {
+    electron.language = 'en-US';
+    const { call, libraryStore } = await start();
+    refuseSaves(electron.folder);
+    libraryStore.saveProgress('11', 600, 3600);
+    await libraryStore.flush();
+    const [main, settings] = [window(), window()];
+    const twice = () => Promise.all([call(channel, main), call(channel, main)]);
+    await twice();
+    expect(electron.shown.map(({ message }) => message)).toEqual([en.libraryUnsavedTitle]);
+    // Once it is closed, a click gets its answer again, and so does another window's.
+    await Promise.all([twice(), call(channel, settings)]);
+    expect(electron.shown).toHaveLength(3);
+  });
+
   it('holds back only the same action', async () => {
     const { call } = await start();
     const main = window();

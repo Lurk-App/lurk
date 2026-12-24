@@ -16,8 +16,9 @@ function show(owner: BrowserWindow | null, options: MessageBoxOptions) {
 }
 
 /**
- * An action that asks a question or opens a file dialog, once at a time in each window: until it is over
- * – answered, done and told, or failed –, a second click on it does nothing (false).
+ * An action that asks a question, tells something or opens a file dialog, once at a time in each window:
+ * until it is over – answered, done and told, or failed –, a second click on it does nothing (false). Also
+ * before anything is open: a save that is tried first takes a moment.
  */
 export function onceAtATime<T>(action: (owner: BrowserWindow | null, ...args: unknown[]) => Promise<T>) {
   const running = new WeakSet<BrowserWindow>();

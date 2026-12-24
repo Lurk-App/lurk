@@ -64,7 +64,7 @@ function handle<T>(channel: Channel, listener: (event: IpcMainInvokeEvent, ...ar
 
 const windowOf = (event: IpcMainInvokeEvent) => BrowserWindow.fromWebContents(event.sender);
 
-/** Registers an action with a question or a file dialog of its own, over the window it comes from. */
+/** Registers an action with a question, a system message or a file dialog of its own, over the window it comes from. */
 function handleAsking(
   channel: Channel,
   action: (owner: BrowserWindow | null, ...args: unknown[]) => Promise<unknown>,
@@ -201,9 +201,9 @@ export function registerIpc(): void {
   handleAsking(Channel.subscriptionsExport, (owner, format) =>
     exportSubscriptions(owner, format === 'text' ? 'text' : 'json'),
   );
-  handle(Channel.subscriptionsImportTwitch, async (event) => {
+  handleAsking(Channel.subscriptionsImportTwitch, async (owner) => {
     // Asked before the sign-in, not after it.
-    if (followsClientId() && (await libraryLasts(windowOf(event)))) openFollowsWindow();
+    if (followsClientId() && (await libraryLasts(owner))) openFollowsWindow();
   });
   handleFollows(Channel.followsPhase, () => followsImport.get());
   handleFollows(Channel.followsOpenActivation, () => followsImport.openActivation());
@@ -276,8 +276,7 @@ export function registerIpc(): void {
     }
     return false;
   });
-  handle(Channel.libraryClearProgress, async (event) => {
-    const owner = windowOf(event);
+  handleAsking(Channel.libraryClearProgress, async (owner) => {
     if (!(await libraryLasts(owner))) return;
     libraryStore.clearProgress();
     await saved(owner, libraryStore, 'library');
