@@ -1,6 +1,6 @@
 // Tour, part "player": plays the most watched live Twitch stream, opened through the search like a
-// user would, then the next one with the Video settings changed, an offline channel from the
-// search's results, and picture-in-picture last; watches Lurk's real raid connection (Twitch's
+// user would, then the next one with the Video settings changed, an offline channel that the search
+// finds by its "@name", and picture-in-picture last; watches Lurk's real raid connection (Twitch's
 // Hermes) on the way – tour/raids.spec.ts plays Hermes itself. Needs network (as the GitHub runners
 // have). Screenshots in tour/out/<platform>/.
 
@@ -32,6 +32,7 @@ import {
   enterPictureInPicture,
   front,
   leavePictureInPicture,
+  offlineChannel,
   pictureInPicture,
   playFromSearch,
   searchableLiveStreams,
@@ -153,7 +154,8 @@ test.beforeAll(async () => {
         .json()
         .catch(() => null)) as { data?: { user?: User & { lastBroadcast?: unknown } } } | null;
       const user = body?.data?.user;
-      // Only the player's question about a channel asks for the stream's preview and the last broadcast.
+      // Only the player's question about a channel asks for the stream's preview and the last broadcast,
+      // not the search's for the same channel.
       if (user?.login !== refresh.login || !user.stream?.previewImageURL || !('lastBroadcast' in user)) return response;
       if (refresh.mode === 'ended') user.stream = null;
       else user.stream.title = refresh.title;
@@ -889,32 +891,27 @@ test('the stage stays dark in light mode', async () => {
 });
 
 test('beside an offline channel the chat shows too, also in fullscreen', async () => {
-  // Two terms; a search Twitch fails is asked again (shown). Within the file's 120 s per test (D19):
-  // when Twitch fails again and again, the step fails and the tour is run again.
+  // A search Twitch fails is asked again (shown). Within the file's 120 s per test (D19): when Twitch
+  // fails again and again, the step fails and the tour is run again.
+  const { login: offline, displayName: name } = await offlineChannel(page);
+  // Typed as a mention: no channel's name has the "@", so the window's title at the end can only be the
+  // term's.
+  const term = `@${offline}`;
   const search = page.getByRole('combobox', { name: shell.search.label, exact: true });
   const row = front(page)
     .locator('.channel-row')
     .filter({ hasNot: page.locator('.live-badge') })
     .first();
-  for (const term of ['zzzlurktour', 'lurk']) {
-    await search.fill(term);
-    await search.press('Enter');
-    await expect(
-      front(page).getByRole('heading', {
-        level: 1,
-        name: browse.search.title.replace('{{term}}', term),
-        exact: true,
-      }),
-    ).toBeVisible();
-    await shown(
-      page,
-      front(page).getByRole('heading', { level: 2, name: new RegExp(browse.search.channelsSection) }),
-      10_000,
-    );
-    if (await row.isVisible()) break;
-  }
-  await expect(row).toBeVisible({ timeout: 10_000 });
-  const name = ((await row.locator('.tile-title').textContent()) ?? '').trim();
+  const results = front(page).getByRole('heading', {
+    level: 1,
+    name: browse.search.title.replace('{{term}}', term),
+    exact: true,
+  });
+  await search.fill(term);
+  await search.press('Enter');
+  await expect(results).toBeVisible();
+  await shown(page, row, 10_000);
+  await expect(row.locator('.tile-title')).toHaveText(name);
   // The system menu: the tour picks "Ansehen" (Playwright cannot click it). Only the row's menu is
   // answered; the app menu, rebuilt on a settings change meanwhile, passes through.
   await app.evaluate(({ Menu }, label) => {
@@ -942,6 +939,7 @@ test('beside an offline channel the chat shows too, also in fullscreen', async (
   await expect(page.locator('.control-bar')).toHaveCount(0);
   // It is that channel's chat.
   const chatLogin = ((await panel.locator('.chat-channel').textContent()) ?? '').trim().replace(/^#/, '');
+  expect(chatLogin).toBe(offline);
   const details = await askAgain(() => page.evaluate((who) => window.lurk.twitch.channel(who), chatLogin));
   expect(details?.ref.displayName).toBe(name);
   await page.screenshot({ path: path.join(screenshots, 'player-offline-chat.png') });
@@ -963,9 +961,8 @@ test('beside an offline channel the chat shows too, also in fullscreen', async (
   await expect.poll(() => openHermes().length).toBe(0);
   await page.getByRole('button', { name: shell.back, exact: true }).click();
   // The search again, and the window is called like its term.
-  const term = await front(page).getByRole('heading', { level: 1 }).textContent();
-  await expect.poll(async () => term?.includes(await page.title())).toBe(true);
-  await expect.poll(() => page.title()).not.toBe(name);
+  await expect(results).toBeVisible();
+  await expect.poll(() => page.title()).toBe(term);
 });
 
 test('picture-in-picture from the video: the shield keeps it, another channel and "Zurück" end it', async () => {

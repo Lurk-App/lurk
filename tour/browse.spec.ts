@@ -76,22 +76,20 @@ const within = (locator: Locator, timeout: number): Promise<boolean> =>
   );
 
 /**
- * Waits for the search page's answer, its channels section. When Twitch fails both halves of the
- * search, Lurk shows its failure view; the tour presses "Erneut versuchen" up to twice, as a person
- * would. False when no answer came: the step then tries another term.
+ * Waits for the search page's answer about the channel: its row, or that none is called so. When Twitch
+ * fails it, with or without the categories, Lurk shows its failure view; the tour presses "Erneut
+ * versuchen" up to twice, as a person would. False when no answer came: the step then tries another term.
  */
 async function searchAnswered(): Promise<boolean> {
-  const section = front()
-    .getByRole('heading', { level: 2, name: new RegExp(browse.search.channelsSection) })
-    .first();
+  const answer = front().locator('.channel-row, .search-empty').first();
   const retry = front().getByRole('button', { name: common.retry, exact: true });
   for (let retries = 0; ; retries++) {
-    if (!(await within(section.or(retry).first(), 15_000))) return false;
-    if (await section.isVisible()) return true;
+    if (!(await within(answer.or(retry).first(), 15_000))) return false;
+    if (await answer.isVisible()) return true;
     if (retries === 2) return false;
     await retry.click();
     // The failure gives way to a spinner until Twitch answers again.
-    if (await within(section, 15_000)) return true;
+    if (await within(answer, 15_000)) return true;
   }
 }
 
@@ -405,14 +403,16 @@ test('Kategorien finds a genre, and refuses an unknown one', async () => {
   await genreField().fill('');
 });
 
-test('the search lists channels and categories on its own page', async () => {
+test('the search lists the channel of that name and the categories on its own page', async () => {
   // Up to three terms, each asked again twice, with a pause between them.
   test.setTimeout(300_000);
   const search = page.getByRole('combobox', { name: shell.search.label, exact: true });
   const channels = front().locator('.channel-row');
   const categories = front().locator('.category-tile');
-  // Twitch's search now and then answers without channels or without categories, or fails both
-  // (CI, 2026-11-24); the step takes the first term it lists both for. All three are categories.
+  let found = '';
+  // Twitch now and then answers without categories, or fails one half of the search or both (CI,
+  // 2026-11-24); the step takes the first term it lists both for. All three are categories, and
+  // channels called exactly so.
   for (const [index, term] of ['minecraft', 'fortnite', 'valorant'].entries()) {
     // A person waits a moment before trying another term.
     if (index > 0) await page.waitForTimeout(5_000);
@@ -424,10 +424,15 @@ test('the search lists channels and categories on its own page', async () => {
       front().getByRole('heading', { level: 1, name: browse.search.title.replace('{{term}}', term) }),
     ).toBeVisible();
     if (!(await searchAnswered())) continue;
-    await expect(front().locator('.channel-row, .search-empty').first()).toBeVisible();
+    found = term;
     if ((await channels.count()) > 0 && (await categories.count()) > 0) break;
   }
-  await expect(channels.first()).toBeVisible();
+  // The one channel of that name, and none that is only called alike: nothing is subscribed here.
+  await expect(channels).toHaveCount(1);
+  await expect(channels.locator('.tile-title')).toHaveText(new RegExp(`^${found}$`, 'i'));
+  await expect(
+    front().getByRole('heading', { level: 2, name: new RegExp(browse.search.channelsSection) }),
+  ).toBeVisible();
   // Counts in the interface language, singular or plural.
   await expect(subtitle()).toHaveText(/^\d[\d.,]* \S+ · \d[\d.,]* \S+$/);
   await expect(categories.first()).toBeVisible();

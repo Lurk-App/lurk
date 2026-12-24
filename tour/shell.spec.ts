@@ -125,7 +125,7 @@ test('search: arrow keys, Escape and "all results"', async () => {
   );
   // The window's title is the bare term, as on macOS.
   await expect.poll(() => page.title()).toBe('zzzlurktour');
-  // Twitch's search is fuzzy: whatever it finds, the channels section is there. When Twitch fails
+  // Whether or not a channel is called exactly so, the channels section is there. When Twitch fails
   // both halves of the search, Lurk shows its failure view; "Erneut versuchen" asks again.
   const channels = front(page).getByRole('heading', { level: 2, name: new RegExp(browse.search.channelsSection) });
   await shown(page, channels, 15_000);

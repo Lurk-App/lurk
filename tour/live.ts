@@ -1,9 +1,8 @@
 // Live channels for the tour, chosen before the steps, the ways a person asks Twitch again, the
 // player bar's quality menu, and the stream's picture-in-picture. Twitch's answers differ by region
-// and moment (on GitHub's machines the search sometimes lists a big live channel as offline, and a
-// channel, a list or a video now and then answers "service error" or times out); the steps are about
-// Lurk, not about Twitch. Each helper still fails when Lurk itself shows nothing, the wrong thing,
-// or no way to ask again.
+// and moment (its lists lag behind a channel that has just ended, and a channel, a list or a video now
+// and then answers "service error" or times out); the steps are about Lurk, not about Twitch. Each
+// helper still fails when Lurk itself shows nothing, the wrong thing, or no way to ask again.
 
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import deBrowse from '../locales/de/browse.json' with { type: 'json' };
@@ -15,6 +14,7 @@ import enCommon from '../locales/en/common.json' with { type: 'json' };
 import enPlayer from '../locales/en/player.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
 import type { BrowseStream } from '../src/shared/browse';
+import type { ChannelRef } from '../src/shared/models';
 
 const german = async (page: Page) => (await page.evaluate(() => document.documentElement.lang)) === 'de';
 
@@ -44,9 +44,9 @@ export function liveStreams(page: Page): Promise<BrowseStream[]> {
 }
 
 /**
- * The most watched English streams that Twitch's search lists as live, most watched first. A search
- * that Twitch did not answer, or answered without any channel, is asked once more; a channel the
- * search lists as offline is Twitch's answer and is passed over.
+ * The most watched English streams whose channels the search finds by their exact name, live, most
+ * watched first. A name that Twitch did not answer for, or answered without a channel, is asked for
+ * once more; a channel the search finds offline is Twitch's answer and is passed over.
  */
 export async function searchableLiveStreams(page: Page, count = 1): Promise<BrowseStream[]> {
   const top = (await liveStreams(page)).slice(0, 12);
@@ -69,8 +69,22 @@ export async function searchableLiveStreams(page: Page, count = 1): Promise<Brow
       await ask(stream);
     }
   }
-  expect(chosen.size, "live streams that Twitch's search lists as live").toBe(count);
+  expect(chosen.size, 'live streams whose channels the search finds, live').toBe(count);
   return top.filter((stream) => chosen.has(stream));
+}
+
+/**
+ * A well-known channel that is offline now, as the search finds it by its exact name: the first of the
+ * list. One that is live, or that Twitch does not answer for, is passed over.
+ */
+export async function offlineChannel(page: Page): Promise<ChannelRef> {
+  const names = ['twitchdev', 'twitchgaming', 'xbox', 'playstation', 'twitch', 'minecraft', 'riotgames'];
+  for (const login of names) {
+    const results = await page.evaluate((term) => window.lurk.twitch.search(term), login).catch(() => null);
+    const found = results?.channels.find((channel) => channel.ref.login === login);
+    if (found && !found.stream) return found.ref;
+  }
+  throw new Error(`The search found none of these channels offline: ${names.join(', ')}`);
 }
 
 /**
@@ -107,9 +121,10 @@ export async function playFromSearch(page: Page, login: string): Promise<void> {
 }
 
 /**
- * Opens a live channel's player from the sidebar search. Twitch's search now and then answers
- * without channels (CI, 2026-11-24), and Lurk keeps an answer for its term; the tour then types the
- * channel's twitch.tv link and plays it from the channel page, as a person would.
+ * Opens a live channel's player from the sidebar search, by its exact name. Twitch now and then fails
+ * the search (CI, 2026-11-24), and Lurk then asks for the same term again only after a while; the tour
+ * types the channel's twitch.tv link instead, which asks at once and again (channelShown), and plays it
+ * from the channel page, as a person would.
  */
 export async function openFromSearch(page: Page, login: string): Promise<void> {
   const de = await german(page);
@@ -117,9 +132,9 @@ export async function openFromSearch(page: Page, login: string): Promise<void> {
   const browse = de ? deBrowse : enBrowse;
   const search = page.getByRole('combobox', { name: shell.search.label, exact: true });
   await search.fill(login);
-  // The channel's own suggestion, not the first live one: the term can match other live channels
-  // too, and one of three viewers once came first (2026-11-26). Its name is the login apart from
-  // case; a display name in another script finds no row here and goes the link's way.
+  // The channel's own suggestion, not the first live one: subscriptions whose name holds the login are
+  // listed too. Its name is the login apart from case; a display name in another script finds no row
+  // here and goes the link's way.
   const escaped = login.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const live = page
     .getByRole('option')
@@ -133,6 +148,9 @@ export async function openFromSearch(page: Page, login: string): Promise<void> {
   if (listed) {
     await live.click();
   } else {
+    // By now Lurk has an answer: a channel – offline, or in another script –, or the line that says why not.
+    const said = page.locator('.suggestion-panel').locator('.avatar, .suggestion-note[role="status"]');
+    await expect(said.first(), `what the search says about ${login}`).toBeAttached();
     await search.fill(`twitch.tv/${login}`);
     await page.getByRole('option', { name: shell.search.linkChannel.replace('{{login}}', login) }).click();
     await channelShown(page);

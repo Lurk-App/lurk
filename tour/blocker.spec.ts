@@ -131,8 +131,8 @@ test('a request to a filtered server is blocked, counted and logged; reset clear
 });
 
 test('the shield opens its popover; Esc closes it; the link opens the tab', async () => {
-  // The search may answer without the channel, and the player may meet "service error" (CI,
-  // 2026-11-24): the twitch.tv link and "Erneut versuchen" ask again, which takes longer.
+  // Twitch may fail the search, and the player may meet "service error" (CI, 2026-11-24): the twitch.tv
+  // link and "Erneut versuchen" ask again, which takes longer.
   test.setTimeout(180_000);
   await playFromSearch(page, login);
   await page.getByRole('region', { name: player.player }).hover();
