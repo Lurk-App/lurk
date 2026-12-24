@@ -6,7 +6,7 @@
 // replaces the first without a word.
 
 import { app, session, type Session } from 'electron';
-import { disabledFeatures, withoutHeader } from '@shared/network';
+import { disabledFeatures, hasHeader, withoutHeader } from '@shared/network';
 import { blocker } from './blocker';
 import { devPolicyFor, restrictPermissions } from './security';
 
@@ -45,8 +45,11 @@ function guard(target: Session): void {
     callback({ requestHeaders: withoutHeader(details.requestHeaders, 'cookie') });
   });
   target.webRequest.onHeadersReceived(web, (details, callback) => {
-    const responseHeaders = withoutHeader(details.responseHeaders ?? {}, 'set-cookie');
+    const received = details.responseHeaders ?? {};
     const policy = devPolicyFor(details.url);
+    // Headers that are handed back lose their letters beyond ASCII: what needs no change passes as it came.
+    if (!policy && !hasHeader(received, 'set-cookie')) return callback({});
+    const responseHeaders = withoutHeader(received, 'set-cookie');
     if (policy) responseHeaders['Content-Security-Policy'] = [policy];
     callback({ responseHeaders });
   });

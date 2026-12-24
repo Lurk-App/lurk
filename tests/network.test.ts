@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { disabledFeatures, withoutHeader } from '@shared/network';
+import { disabledFeatures, hasHeader, withoutHeader } from '@shared/network';
 
 describe('the features switched off at start', () => {
   const reports = ['Reporting', 'NetworkErrorLogging'];
@@ -14,6 +14,12 @@ describe('the features switched off at start', () => {
 });
 
 describe('cookies', () => {
+  it('are found by their header, however it is spelled', () => {
+    expect(hasHeader({ ETag: ['x'], 'Set-Cookie': ['a=1'] }, 'set-cookie')).toBe(true);
+    expect(hasHeader({ 'SET-COOKIE': ['a=1'] }, 'set-cookie')).toBe(true);
+    expect(hasHeader({ 'X-Set-Cookie': ['a=1'] }, 'set-cookie')).toBe(false);
+  });
+
   it('leave with their header, however it is spelled, and nothing else does', () => {
     const headers = { Cookie: 'a=1', cookie: 'b=2', COOKIE: 'c=3', 'X-Cookie': 'kept', Accept: '*/*' };
     expect(withoutHeader(headers, 'cookie')).toEqual({ 'X-Cookie': 'kept', Accept: '*/*' });

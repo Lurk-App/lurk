@@ -48,6 +48,9 @@ const frame = `<!doctype html><script>
   fetch('/after-script');
 </script>`;
 
+/** An answer without a cookie, and with a letter beyond ASCII in a header the page may read. */
+const plain = { 'Set-Cookie': [], 'X-Name': 'café', 'Access-Control-Expose-Headers': 'X-Name' };
+
 /** Twitch's answers wait for this. */
 let twitchAnswers: Promise<void>;
 
@@ -59,6 +62,7 @@ async function answer({ host, path }: Asked): Promise<Answer> {
   if (path === '/redirect') return { status: 302, headers: { Location: 'https://redirected.lurk.invalid/target' } };
   if (path === '/frame') return { headers: { 'Content-Type': 'text/html' }, body: frame };
   if (host.endsWith('reporting.lurk.invalid')) return { headers: reportAll };
+  if (host === 'plain.lurk.invalid') return { headers: plain };
   return json({});
 }
 
@@ -273,6 +277,12 @@ test('no cookie is sent back or kept, whoever asks and in whichever session', as
   await expect.poll(jars).toEqual({ default: [], follows: [], later: [], kept: [] });
   await app.close();
   expect(cookiesOnDisk()).toEqual([0, 0]);
+});
+
+test('an answer without a cookie reaches the page as it was sent', async () => {
+  await start();
+  const name = await page.evaluate(async () => (await fetch('https://plain.lurk.invalid/')).headers.get('X-Name'));
+  expect(name).toBe('café');
 });
 
 test('cookies of an earlier version are never sent and go at the next start, and nothing else does', async () => {
