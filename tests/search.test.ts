@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { parseTwitchLink, twitchUrl } from '@shared/links';
+import { isLogin, parseTwitchLink, twitchUrl } from '@shared/links';
 import { normalizeLibrary } from '@shared/library';
 import type { ChannelInfo, SearchResults } from '@shared/models';
 import {
   asksTwitch,
   buildSuggestions,
+  channelName,
   channelScore,
   emptySearchContext,
   failedSearch,
@@ -48,6 +49,19 @@ describe('twitch.tv links', () => {
     expect(parseTwitchLink('https://twitch.tv.evil.example/gronkh')).toBeNull();
     expect(parseTwitchLink('gronkh')).toBeNull();
     expect(parseTwitchLink('https://www.twitch.tv/')).toBeNull();
+  });
+
+  it('knows the names a channel can have, the same in a link and typed', () => {
+    for (const name of ['a', 'gro', 'gronkh_tv', '99', 'x'.repeat(25)]) {
+      expect(isLogin(name)).toBe(true);
+      expect(parseTwitchLink(`twitch.tv/${name}`)).toEqual({ kind: 'channel', login: name });
+    }
+    for (const name of ['', 'Gronkh', 'just chatting', 'gronkh!', 'x'.repeat(26), 'grönkh', 'gronkh\n'])
+      expect(isLogin(name)).toBe(false);
+    expect(channelName(' @GronkhTV ')).toBe('gronkhtv');
+    expect(channelName('@@gronkh')).toBe('@gronkh');
+    expect(channelName('Just Chatting')).toBe('just chatting');
+    expect(channelName('@')).toBe('');
   });
 
   it('builds the twitch.tv address back', () => {

@@ -3,7 +3,7 @@
 // subscribe, liveChannels, offlineSubscriptions, import and export, normalizeLogin).
 
 import type { BrowseStream } from './browse';
-import { parseTwitchLink } from './links';
+import { isLogin, parseTwitchLink } from './links';
 import type { ChannelRef } from './models';
 
 export interface Subscription {
@@ -115,7 +115,7 @@ export function normalizeLogin(raw: string): string | null {
     value = link.login;
   }
   value = value.toLowerCase();
-  return /^[a-z0-9_]{1,25}$/.test(value) ? value : null;
+  return isLogin(value) ? value : null;
 }
 
 /**

@@ -49,6 +49,14 @@ export function searchContext(library: LibraryState | null, live: LiveState | nu
   };
 }
 
+/**
+ * The name a term asks a channel by: as it is typed, without one "@" in front and in lower case, as in
+ * the channel's address. Spaces inside stay: Lurk does not guess what was meant.
+ */
+export function channelName(term: string): string {
+  return term.trim().replace(/^@/, '').toLowerCase();
+}
+
 export const maxChannelSuggestions = 6;
 export const maxCategorySuggestions = 3;
 /** Pause in typing before Twitch is asked. */
