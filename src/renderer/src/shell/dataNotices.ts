@@ -1,15 +1,28 @@
-// What the window says when a data file could not be used at the start (src/main/dataFile.ts): which
-// data is concerned and what happens now. The macOS app sets its library aside without a word.
+// What the window says when a data file could not be used at the start, or cannot be saved
+// (src/main/dataFile.ts): which data is concerned and what happens now. The macOS app does both without a
+// word.
 
 import type { TFunction } from 'i18next';
 import { dataFileNames, type DataNotice } from '@shared/dataFiles';
 
-let asked: Promise<DataNotice[]> | null = null;
-
-/** The main process hands the notices over once; the page keeps the answer. */
-export function dataNotices(): Promise<DataNotice[]> {
-  asked ??= window.lurk.data.notices();
-  return asked;
+/**
+ * Asks the main process for the notices, now and whenever there is a new one. It hands each over only once,
+ * and the window shows them for 7 s: so one that comes while nobody can see the page is asked for when it
+ * can be seen again.
+ */
+export function watchDataNotices(show: (notices: DataNotice[]) => void): () => void {
+  const ask = () => void window.lurk.data.notices().then(show);
+  const askWhenSeen = () => {
+    if (!document.hidden) ask();
+  };
+  const stop = window.lurk.data.onNotice(askWhenSeen);
+  document.addEventListener('visibilitychange', askWhenSeen);
+  // Those of the start wait in the page until its window is on the screen (windowToasts.ts).
+  ask();
+  return () => {
+    stop();
+    document.removeEventListener('visibilitychange', askWhenSeen);
+  };
 }
 
 /**
@@ -30,9 +43,10 @@ export function dataNoticeText(notices: readonly DataNotice[], t: TFunction<'she
           }),
         ];
   const blocked = notices.filter(({ kind }) => kind === 'blocked');
+  const unsaved = notices.filter(({ kind }) => kind === 'unsaved');
   const setAside = notices.filter(({ kind }) => kind === 'setAside');
   // The settings' own sentence: the history is recorded again, whatever was chosen before.
-  const reset = notices.some(({ file }) => file === 'settings')
+  const reset = notices.some(({ file, kind }) => file === 'settings' && kind !== 'unsaved')
     ? [t('dataFile.settingsReset', { tab: t('settings:tabs.privacy') })]
     : [];
   // Among several files, that sentence also says that the settings were not used.
@@ -41,7 +55,7 @@ export function dataNoticeText(notices: readonly DataNotice[], t: TFunction<'she
   // "The old file" is the one the sentence before it is about.
   return (
     others.length > 0
-      ? [...reset, ...say('blocked', blocked), ...say('setAside', others), ...kept]
-      : [...reset, ...kept, ...say('blocked', blocked)]
+      ? [...reset, ...say('blocked', blocked), ...say('unsaved', unsaved), ...say('setAside', others), ...kept]
+      : [...reset, ...kept, ...say('blocked', blocked), ...say('unsaved', unsaved)]
   ).join(' ');
 }

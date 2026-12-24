@@ -71,6 +71,7 @@ export const Channel = {
   libraryResetWatchTime: 'library:reset-watch-time',
   libraryWatchTimeChanged: 'library:watch-time-changed',
   dataNotices: 'data:notices',
+  dataNoticesChanged: 'data:notices-changed',
   dataState: 'data:state',
   dataShowInFolder: 'data:show-in-folder',
   adSwitchCandidates: 'subscriptions:ad-switch-candidates',
@@ -148,7 +149,7 @@ export interface LurkApi {
   settings: {
     get(): Promise<Settings>;
     update(patch: SettingsPatch): Promise<Settings>;
-    /** Asks in a system dialog first; true when it was reset. */
+    /** Asks in a system dialog first; true when it was reset and saved. */
     resetAppearance(): Promise<boolean>;
     onChange(listener: (settings: Settings) => void): () => void;
   };
@@ -212,16 +213,18 @@ export interface LurkApi {
     addWatchTime(channelId: string, seconds: number): void;
     /** The settings window: watch time as it is counted (the rest of the library hears it every 30 s). */
     onWatchTime(listener: (watchTime: Record<string, number>) => void): () => void;
-    /** Asks in a system dialog first; true when it was reset. */
+    /** Asks in a system dialog first; true when it was reset and saved. */
     resetWatchTime(): Promise<boolean>;
   };
   /** The files in Lurk's data folder. */
   data: {
     /**
-     * Files that were set aside or blocked at this start, the most important first. Handed over once:
-     * the window that asks shows them.
+     * Files that were set aside or blocked at this start, and those that cannot be saved, the most
+     * important first. Handed over once: the window that asks shows them.
      */
     notices(): Promise<DataNotice[]>;
+    /** The main window: there is a new one to ask for. */
+    onNotice(listener: () => void): () => void;
     state(): Promise<DataState>;
     /** Shows a file in the system's file manager, or the data folder when there is no such file. */
     showInFolder(target: FolderTarget): void;
@@ -230,7 +233,7 @@ export interface LurkApi {
   subscriptions: {
     subscribe(channel: ChannelRef): void;
     unsubscribe(id: string): void;
-    /** Asks in a system dialog first; true when all were removed. */
+    /** Asks in a system dialog first; true when all were removed and that is saved. */
     removeAll(): Promise<boolean>;
     live(): Promise<LiveState>;
     onLive(listener: (state: LiveState) => void): () => void;
@@ -250,7 +253,7 @@ export interface LurkApi {
     onChange(listener: (state: BlockerState) => void): () => void;
     /** "Übernehmen": saves the own filters and uses them at once. */
     saveFilters(text: string): Promise<FilterReport>;
-    /** Asks in a system dialog first; true when it was reset. */
+    /** Asks in a system dialog first; true when it was reset and saved. */
     reset(): Promise<boolean>;
     /** The player: what it removed from a playlist or skipped. */
     record(event: BlockerEvent): void;

@@ -11,6 +11,7 @@ import { guardNetwork } from './network';
 import { handleAppScheme, registerAppScheme } from './protocol';
 import { secureWebContents } from './security';
 import { libraryStore } from './libraryStore';
+import { dataNotices } from './dataNotices';
 import { blocker } from './blocker';
 import type { FollowsPhase } from '@shared/follows';
 import { followsImport } from './followsImport';
@@ -18,6 +19,7 @@ import { liveMonitor } from './liveMonitor';
 import { settingsStore } from './settingsStore';
 import { windowFrames } from './windowFrame';
 import {
+  announceDataNotice,
   broadcastBlocker,
   broadcastLibrary,
   broadcastLive,
@@ -92,6 +94,7 @@ if (!app.requestSingleInstanceLock()) {
       previousPhase = phase.kind;
     });
     blocker.onChange(broadcastBlocker);
+    dataNotices.onReport(announceDataNotice);
     // "Wie das System": a system switch changes the window backgrounds too.
     nativeTheme.on('updated', refreshBackgrounds);
 

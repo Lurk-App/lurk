@@ -174,7 +174,15 @@ class Blocker {
     }
   }
 
-  /** Writes pending totals at once, and waits for filters on their way (the app is quitting). */
+  /** The last save of werbeblocker.json failed. (saveFilters() itself says when the own filters are not saved.) */
+  get failing(): boolean {
+    return this.totalsFile.failing;
+  }
+
+  /**
+   * Writes pending totals at once, and waits for filters on their way (the app is quitting, or somebody
+   * waits to hear whether the totals are saved).
+   */
   async flush(): Promise<void> {
     if (this.timer) {
       clearTimeout(this.timer);

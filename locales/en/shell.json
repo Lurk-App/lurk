@@ -44,6 +44,7 @@
   "dataFile": {
     "setAside": "Lurk could not read {{data, list}} and starts without them.",
     "blocked": "Lurk cannot read {{data, list}}, starts without them and saves nothing there until its next start.",
+    "unsaved": "Lurk cannot save {{data, list}} right now. If that also fails when it quits, the latest changes are gone.",
     "settingsReset": "The settings are back to their defaults – please check “{{tab}}”.",
     "kept_one": "The old file was kept under a new name.",
     "kept_other": "The old files were kept under new names.",

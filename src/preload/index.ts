@@ -81,6 +81,7 @@ const api: LurkApi = {
   },
   data: {
     notices: () => ipcRenderer.invoke(Channel.dataNotices),
+    onNotice: (listener) => subscribe<void>(Channel.dataNoticesChanged, listener),
     state: () => ipcRenderer.invoke(Channel.dataState),
     showInFolder: (target) => void ipcRenderer.invoke(Channel.dataShowInFolder, target),
   },

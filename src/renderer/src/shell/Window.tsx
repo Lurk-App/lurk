@@ -26,7 +26,7 @@ import { useSettings } from '../useSettings';
 import { liveStreams } from '@shared/subscriptions';
 import { showInFolderLabel } from '../showInFolderLabel';
 import { useLibrary, useLive } from '../useLibrary';
-import { dataNotices, dataNoticeText } from './dataNotices';
+import { dataNoticeText, watchDataNotices } from './dataNotices';
 import { LiveRow } from './LiveRow';
 import { PageFor } from './pages';
 import { initialNavigation, navigate, routeForLink, sections, type Route, type Section } from './router';
@@ -93,18 +93,20 @@ export function Window({ platform }: { platform: Platform }) {
   // The window's notices (windowToasts.ts). They wait until the window is on the screen.
   const windowToast = useWindowToast();
   useEffect(() => void window.lurk.whenVisible().then(allowWindowToasts), []);
-  // What happened to the data files at the start; asked once the live region is in the page.
-  useEffect(() => {
-    void dataNotices().then((notices) => {
-      const text = dataNoticeText(notices, t);
-      if (text === null) return;
-      showWindowToast('data', {
-        text,
-        error: true,
-        action: { label: showInFolderLabel(t), onClick: () => window.lurk.data.showInFolder({ kind: 'notice' }) },
-      });
-    });
-  }, [t]);
+  // What happened to the data files; asked once the live region is in the page.
+  useEffect(
+    () =>
+      watchDataNotices((notices) => {
+        const text = dataNoticeText(notices, t);
+        if (text === null) return;
+        showWindowToast('data', {
+          text,
+          error: true,
+          action: { label: showInFolderLabel(t), onClick: () => window.lurk.data.showInFolder({ kind: 'notice' }) },
+        });
+      }),
+    [t],
+  );
 
   // "Live aus deinen Abos" and the number on "Abos" (the macOS sidebar shows at most 20 rows).
   const liveNow = useMemo(

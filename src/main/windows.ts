@@ -279,6 +279,14 @@ export function broadcastLibrary(state: LibraryState): void {
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send(Channel.libraryChanged, state);
 }
 
+/**
+ * There is something new to say about the data files: the main window asks for it (dataNotices.ts). While
+ * there is none, or its page is still loading, the notice waits for the page's first question.
+ */
+export function announceDataNotice(): void {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(Channel.dataNoticesChanged);
+}
+
 /** Watch time as it is counted: only the settings window shows it (the ranking). */
 export function sendWatchTime(watchTime: Record<string, number>): void {
   settingsWindow?.webContents.send(Channel.libraryWatchTimeChanged, watchTime);
