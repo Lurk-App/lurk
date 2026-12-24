@@ -238,7 +238,7 @@ test('a live channel from the search opens the player and plays', async () => {
   // Low latency is on by default, as on macOS: the player's own session ("embed" while the blocker
   // is on) asks usher for fast_bread=true.
   const own = (await ushers()).filter((usher) => usher.login === login && usher.type === 'embed');
-  expect(own.length, `usher requests of ${login}'s own session`).toBeGreaterThan(0);
+  expect(own.length, "usher requests of the channel's own session").toBeGreaterThan(0);
   expect([...new Set(own.map((usher) => usher.fastBread))]).toEqual(['true']);
   // Raids, as the macOS app's self-test "Raid-Ereignisse": once the stream plays, Lurk subscribes to
   // the channel's raids, and Twitch confirms it.
@@ -397,7 +397,7 @@ test('a stream started now plays the preferred quality, its own session without 
     null,
   );
   const expected = (widest(variants.filter((entry) => entry.height <= 480)) ?? smallest)?.height;
-  expect(expected, `the variants of ${next}'s session`).toBeGreaterThan(0);
+  expect(expected, "the variants of the channel's session").toBeGreaterThan(0);
   expect(Number(/(\d{3,4})p/.exec((await quality.textContent()) ?? '')?.[1])).toBe(expected);
   await expect
     .poll(() => video().evaluate((element: HTMLVideoElement) => element.videoHeight), { timeout: 20_000 })
@@ -455,7 +455,7 @@ async function expectAudioOnly(who: string, from = 0): Promise<void> {
   await page.getByRole('region', { name: player.player }).hover();
   await expect(quality).toHaveText(player.audioOnly);
   const session = await ownSession(who, from);
-  expect(session?.audio, `the audio-only variant of ${who}'s session`).toBeTruthy();
+  expect(session?.audio, "the audio-only variant of the channel's session").toBeTruthy();
   const reads = session!.audioReads;
   await expect
     .poll(async () => (await ownSession(who, from))?.audioReads ?? 0, {
@@ -478,7 +478,7 @@ test('"Nur Audio" from the bar plays the audio-only playlist without a picture, 
   expect(listed[0]).toBe(player.auto);
   expect(listed.at(-1)).toBe(player.audioOnly);
   const levels = listed.slice(1, -1);
-  expect(levels.length, `the video levels of ${who}'s stream`).toBeGreaterThan(0);
+  expect(levels.length, "the stream's video levels").toBeGreaterThan(0);
   for (const level of levels) expect(level).toMatch(/^\d{3,4}p/);
   const heights = levels.map((level) => Number(/^(\d{3,4})p/.exec(level)?.[1]));
   expect(heights, 'the video levels, tallest first').toEqual([...heights].sort((a, b) => b - a));

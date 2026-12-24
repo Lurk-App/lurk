@@ -122,6 +122,13 @@ export async function playFromSearch(page: Page, twitch: TwitchNotes, login: str
   await playing(page, twitch, login, 2);
 }
 
+/** Clicks what is found by a channel's name. Playwright's own error would print it; the CI's log is public. */
+async function clickUnnamed(target: Locator, what: string): Promise<void> {
+  await target.click({ timeout: 30_000 }).catch(() => {
+    throw new Error(`${what} could not be clicked within 30 s`);
+  });
+}
+
 /**
  * Opens a live channel's player from the sidebar search, by its exact name. Twitch now and then fails
  * the search (CI, 2026-11-24), and Lurk then asks for the same term again only after a while; the tour
@@ -148,13 +155,14 @@ export async function openFromSearch(page: Page, login: string): Promise<void> {
     .then(() => true)
     .catch(() => false);
   if (listed) {
-    await live.click();
+    await clickUnnamed(live, "the channel's own suggestion");
   } else {
     // By now Lurk has an answer: a channel – offline, or in another script –, or the line that says why not.
     const said = page.locator('.suggestion-panel').locator('.avatar, .suggestion-note[role="status"]');
     await expect(said.first(), 'what the search says about the channel').toBeAttached();
     await search.fill(`twitch.tv/${login}`);
-    await page.getByRole('option', { name: shell.search.linkChannel.replace('{{login}}', login) }).click();
+    const link = page.getByRole('option', { name: shell.search.linkChannel.replace('{{login}}', login) });
+    await clickUnnamed(link, "the suggestion for the channel's link");
     await channelShown(page);
     await front(page).getByRole('button', { name: browse.channel.watchNow, exact: true }).click();
   }

@@ -1182,7 +1182,7 @@ test('a stream that ended since its channel was asked shows the offline panel', 
   await expect(page.locator('.offline-title')).toContainText(after.trim() || before.trim());
   await expect(page.getByText(player.failedTitle)).toHaveCount(0);
   // From the 404, not from a channel that really went offline: its session was asked for, and refused.
-  expect((await ads()).refused.slice(refused), `${login}'s session refused with 404`).toContain(login);
+  expect((await ads()).refused.slice(refused).includes(login), "the channel's session refused with 404").toBe(true);
   await page.screenshot({ path: path.join(screenshots, 'player-offline-404.png') });
   await setUsher(0);
 });
