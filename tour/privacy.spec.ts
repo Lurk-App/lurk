@@ -122,7 +122,7 @@ test('a start asks for the subscriptions once, and "Abos" asks again when the an
   await start();
   await expect(page.locator('.header-icon-button:disabled')).toBeVisible();
   const questions = () => server.asked.filter(({ body }) => body.includes('users(ids:')).length;
-  expect(questions()).toBe(1);
+  await expect.poll(questions).toBe(1);
   release();
   await page.waitForTimeout(2000);
   expect(questions()).toBe(1);
