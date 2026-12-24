@@ -127,7 +127,10 @@ export interface EngineCallbacks {
    * viewer is in a video (s), also when that place never came; null for a live stream.
    */
   onFatal(cause: string, place: number | null): void;
-  /** The live stream has ended, and what is left of it can no longer be loaded: everything has stopped. */
+  /**
+   * The live stream has ended, and what is left of it can no longer be loaded or is an ad break: everything
+   * has stopped.
+   */
   onOver?(): void;
   /**
    * The filter failed: what plays restarts unfiltered, and stays so for this player (the macOS app's
@@ -475,6 +478,11 @@ class PlaylistWatcher implements WatchedPlaylist {
    */
   isUnreadable(now: number): boolean {
     return this.failingSince !== null && now - this.failingSince > freshForMs;
+  }
+
+  /** Its playlist can be read and has no end tag. */
+  goesOn(now: number): boolean {
+    return this.playlist?.ended === false && !this.isUnreadable(now);
   }
 
   /** Its reads have seen no new segment for 30 s (the stall watchdog's rule, by the reads alone). */
@@ -996,14 +1004,19 @@ export class PlayerEngine {
     });
     switch (step.action) {
       case 'hide':
-        this.hiding = { since: Date.now(), until: step.until };
-        this.video.pause();
-        this.callbacks.onAdHide?.(step.until);
-        break;
       case 'update': {
         // A missing estimate keeps the end already known (the macOS app's `?? hiddenAdUntil`).
         const until = step.until ?? this.hiding?.until ?? null;
-        if (this.hiding && until !== this.hiding.until) {
+        // The stream ended in the break: nothing comes after it, unless the other source still goes on.
+        // Not before the announced end: until then Twitch may well call the channel live, and the page
+        // asks only once.
+        if (this.streamPlaylist()?.ended && !this.watcher?.goesOn(now) && (until === null || now >= until)) {
+          this.fail(true);
+        } else if (!this.hiding) {
+          this.hiding = { since: now, until };
+          this.video.pause();
+          this.callbacks.onAdHide?.(until);
+        } else if (until !== this.hiding.until) {
           this.hiding.until = until;
           this.callbacks.onAdUpdate?.(until);
         }
@@ -1458,7 +1471,7 @@ export class PlayerEngine {
       showing: showing !== null,
       primaryEdgeHasAd: primary !== null && edgeHasAd(primary),
       ended: this.raw?.ended === true,
-      primaryGoesOn: primary?.ended === false && reader?.isUnreadable(Date.now()) !== true,
+      primaryGoesOn: reader ? reader.goesOn(Date.now()) : primary?.ended === false,
       rebuildsLeft: this.rebuilds.available,
     });
     switch (step) {

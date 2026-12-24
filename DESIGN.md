@@ -520,9 +520,12 @@ Built (stage 1, part 2):
     longer has (404: the stream ended since the channel was asked), as on macOS. A stream that ended while
     it was on plays to its end, and the last picture stands. When its last segments can no longer be loaded,
     as after a window nobody could see for long, Lurk, unlike macOS, starts anew by itself: it asks Twitch
-    for the channel and plays the broadcast that is on now, or shows this panel. It does so once for each
-    broadcast; if that one is over again, the error screen leaves the next try to the viewer. Failures: the
-    shared empty state, „Der Stream ließ sich nicht laden“ with "Erneut versuchen"; under the title
+    for the channel and plays the broadcast that is on now, or shows this panel. So it does when the stream
+    ended in an ad break that is hidden, once the end Twitch announced for the break has passed (at once
+    without one) and unless its other source goes on; a channel the ad-break switch shows plays on until
+    "Zurück". It does so once for each broadcast; if that one is over again, the error screen leaves the
+    next try to the viewer. Failures: the shared empty state, „Der Stream ließ sich nicht laden“ with
+    "Erneut versuchen"; under the title
     what Twitch answered, in the macOS app's words: „Dieser Inhalt ist nur für Abonnenten oder in
     deiner Region nicht verfügbar.“ (403), „Twitch antwortete mit HTTP 500.“ (another status),
     „Twitch meldet: …“ (Twitch's own message), „Unerwartete Antwort von Twitch.“ (an answer Lurk

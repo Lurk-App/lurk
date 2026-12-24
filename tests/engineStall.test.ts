@@ -34,6 +34,8 @@ let opens: boolean;
 let ahead: (seconds: number) => number;
 /** Whether the segment that comes `at` seconds into the stream is an ad, which the filter removes, in that session. */
 let ad: (at: number, session: string) => boolean;
+/** From when to when Twitch announces an ad break, in seconds into the stream; null when it does not. */
+let announced: [number, number] | null;
 /** When the live stream ends, in that session. */
 let endsAt: (session: string) => number;
 let adSwitch: boolean;
@@ -67,6 +69,11 @@ function playlist(live: boolean, session: string): string {
   const end = endsAt(session);
   const first = live ? 1000 + Math.floor(Math.min(now(), end) / 2) : 0;
   const lines = ['#EXTM3U', '#EXT-X-TARGETDURATION:6', `#EXT-X-MEDIA-SEQUENCE:${first}`];
+  if (announced) {
+    const [from, to] = announced;
+    const start = new Date(startedAt + from * 1000).toISOString();
+    lines.push(`#EXT-X-DATERANGE:ID="stitched-ad-1",START-DATE="${start}",DURATION=${to - from}`);
+  }
   for (let n = first; n < first + 15; n++) {
     const at = (n - 1014) * 2;
     lines.push(`#EXT-X-PROGRAM-DATE-TIME:${new Date(startedAt + at * 1000).toISOString()}`);
@@ -260,6 +267,7 @@ beforeEach(() => {
   opens = true;
   ahead = () => 0;
   ad = () => false;
+  announced = null;
   endsAt = () => Infinity;
   adSwitch = false;
   video = new FakeVideo();
@@ -1113,6 +1121,53 @@ it('a segment that hls.js gave up says only that, and one that is over is not gi
   expect(cancelled).toEqual([]);
 });
 
+describe('a stream that ends in an ad break', () => {
+  beforeEach(() => {
+    ad = (seconds) => seconds >= 100;
+    endsAt = () => 130;
+    // The picture never moves here, and a paused one counts as having reached the break. That is some seconds
+    // after the live edge, so the second source was read in its own break.
+    setTimeout(() => video.pause(), 106_000);
+  });
+
+  it('is over', async () => {
+    const told = await play('live', 300);
+    expect(told.map((event) => event.cause)).toEqual(['hide', 'over']);
+    expect(told[1]!.at).toBeGreaterThanOrEqual(130);
+    expect(told[1]!.at).toBeLessThan(140);
+  });
+
+  it('is over only once the break was to end', async () => {
+    announced = [100, 160];
+    const told = await play('live', 300);
+    expect(told.map((event) => event.cause)).toEqual(['hide', 'over']);
+    expect(told[1]!.at).toBeCloseTo(160, 0);
+  });
+
+  it('is over, too, when hls.js has stopped after a failure in the break', async () => {
+    playlistAnswer = (session) => (session === 'channel-primary' && now() > 110 && now() < 115 ? 404 : 200);
+    const told = await play('live', 300);
+    expect(told.map((event) => event.cause)).toEqual(['hide', 'over']);
+    expect(told[1]!.at).toBeLessThan(140);
+  });
+
+  it('goes on from the second source when that one goes on, after the break there', async () => {
+    ad = (seconds, session) => seconds >= 100 && (session === 'channel-primary' || seconds < 200);
+    endsAt = (session) => (session === 'channel-primary' ? 130 : Infinity);
+    const told = await play('live', 300);
+    expect(told.map((event) => event.cause)).toEqual(['hide', 'resume', 'second source']);
+  });
+
+  it('is over when the second source can no longer be read', async () => {
+    endsAt = (session) => (session === 'channel-primary' ? 130 : Infinity);
+    playlistAnswer = (session) => (session === 'channel-backup' && now() > 150 ? 404 : 200);
+    const told = await play('live', 300);
+    expect(told.map((event) => event.cause)).toEqual(['hide', 'over']);
+    expect(told[1]!.at).toBeGreaterThan(160);
+    expect(told[1]!.at).toBeLessThan(170);
+  });
+});
+
 describe('a stream nobody can see', () => {
   /** A video whose picture moves and has all it needs, in a window as Chromium treats it (measured on macOS). */
   class SeenVideo extends FakeVideo {
@@ -1374,6 +1429,16 @@ describe('a stream nobody can see', () => {
     // Its last segment ends at 330 on the picture's clock, which began with 30 s of stream.
     expect(seenVideo.currentTime).toBeGreaterThan(320);
     expect(seenVideo.currentTime).toBeLessThan(332);
+  });
+
+  it('says that the stream is over when it ended meanwhile in an ad break, without hiding that', async () => {
+    ad = (seconds) => seconds >= 280;
+    endsAt = () => 300;
+    at(30, hide);
+    at(900, show);
+    const told = await play('live', 1100);
+    expect(causes(told)).toEqual(['over']);
+    expect(told[0]!.at).toBeCloseTo(900, 1);
   });
 
   for (const answer of [404, 503, null]) {
