@@ -1344,16 +1344,20 @@ describe('a stream nobody can see', () => {
     expect(seenVideo.currentTime).toBeLessThan(332);
   });
 
-  it('says that the stream is over when it ended meanwhile and its segments are gone', async () => {
-    endsAt = () => 300;
-    segment = (seconds) => {
-      seenVideo.loaded = { length: 1, start: () => 0, end: () => 200 };
-      return seconds > 300 ? 404 : 200;
-    };
-    at(30, hide);
-    at(900, show);
-    expect(causes(await play('live', 1100))).toEqual(['over']);
-  });
+  for (const answer of [404, 503, null]) {
+    it(`says that the stream is over when it ended meanwhile and its segments get ${answer ?? 'no answer'}`, async () => {
+      endsAt = () => 300;
+      segment = (seconds) => {
+        seenVideo.loaded = { length: 1, start: () => 0, end: () => 200 };
+        return seconds > 300 ? answer : 200;
+      };
+      at(30, hide);
+      at(900, show);
+      const told = await play('live', 1100);
+      expect(causes(told)).toEqual(['over']);
+      expect(told[0]!.at).toBeLessThan(960);
+    });
+  }
 
   describe('and whose second source, which played, ended meanwhile', () => {
     /** Whose segment was asked for last. */

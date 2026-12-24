@@ -168,8 +168,6 @@ describe('the stall watchdog', () => {
     stands(video, 1000);
     expect(video.stalled(3_600_000, 0)).toBeNull();
     const ended = live(60_000);
-    // Its last segments may be gone by now: an ended stream is no failure.
-    ended.segmentAsked(60_000);
     stands(ended, 61_000);
     ended.playlistRead(1030, true, 62_000);
     expect(ended.stalled(3_600_000, 0)).toBeNull();
@@ -178,12 +176,16 @@ describe('the stall watchdog', () => {
   it('fails a stream or a video whose segments have not come for 45 s, once what was loaded has played', () => {
     const video = new StallWatch(false, 0);
     video.playlistRead(0, true, 0);
-    for (const watch of [live(100_000), video]) {
+    const growing = live(100_000);
+    // Its last segments: nothing else would end the wait for them.
+    const over = live(60_000);
+    over.playlistRead(1030, true, 62_000);
+    for (const watch of [growing, over, video]) {
       watch.segmentAsked(100_000);
       stands(watch, 101_000);
       // Counted from the first one asked for, not from the last.
       watch.segmentAsked(130_000);
-      if (watch !== video) grow(watch, 102_000, 144_000);
+      if (watch === growing) grow(watch, 102_000, 144_000);
       expect(watch.stalled(144_999, 0)).toBeNull();
       expect(watch.stalled(145_000, 0)).toBe('segmentsStalled');
       // While the picture still runs, no error covers it.
@@ -432,8 +434,9 @@ describe('the failure ladder (the macOS app order)', () => {
     // The second source's session alone has ended.
     expect(fallbackStep({ ...base, ended: true, onBackup: true, primaryGoesOn: true })).toBe('primary');
     expect(fallbackStep({ ...base, ended: true, primaryEdgeHasAd: true, rebuildsLeft: false })).toBe('over');
-    // A hidden break first runs out; the end of another channel is not the stream's.
+    // A hidden break first runs out; the end of another channel is not the stream's, nor the filter's fault.
     expect(fallbackStep({ ...base, ended: true, hiding: true })).toBe('hideAfterFailure');
+    expect(fallbackStep({ ...base, ended: true, showing: true })).toBe('leaveDetour');
     expect(fallbackStep({ ...base, ended: true, showing: true, filtering: false })).toBe('leaveDetour');
   });
 

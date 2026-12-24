@@ -214,11 +214,8 @@ export class StallWatch {
     if (ahead >= playedOutSeconds) this.stoodAt = null;
     else this.stoodAt ??= now;
     if (this.end === null) return now - this.grewAt >= nothingArrivesMs ? 'playlistStalled' : null;
-    if (this.live) {
-      // A stream that is over has not failed, whatever becomes of its last segments.
-      if (this.ended) return null;
-      if (now - this.grewAt >= playlistStallMs) return 'playlistStalled';
-    }
+    // A stream that is over gets no new segment, and nothing is wrong. The last ones can still fail.
+    if (this.live && !this.ended && now - this.grewAt >= playlistStallMs) return 'playlistStalled';
     const slowMs = this.live ? 0 : loadingMs;
     // With more than 25 s still to be played the 20 s end last in any case, so nothing is late yet. When a
     // choice by hand finds that much loaded, hls.js even drops the segment on its way and asks for none until
@@ -325,7 +322,8 @@ export function fallbackStep(input: {
   if (input.blockerOn && !input.showing && input.primaryEdgeHasAd) return 'hide';
   // While another channel shows, the second source is not what failed.
   if (input.onBackup && !input.showing) return 'primary';
-  if (input.filtering) return 'unfiltered';
+  // Nor is the filter, when that channel is over.
+  if (input.filtering && !input.ended) return 'unfiltered';
   if (input.showing) return 'leaveDetour';
   return 'fatal';
 }
