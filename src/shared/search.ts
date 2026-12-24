@@ -41,8 +41,7 @@ export const emptySearchContext: SearchContext = {
 export function searchContext(library: LibraryState | null, live: LiveState | null): SearchContext {
   if (!library) return emptySearchContext;
   const subscribed = new Set(library.subscriptions.map((entry) => entry.id));
-  // After a failed refresh the statuses are the ones before it, and nobody noted when they came.
-  const refreshed = live?.lastRefresh && !live.failed ? Date.parse(live.lastRefresh) : null;
+  const answeredAt = live?.answeredAt ? Date.parse(live.answeredAt) : null;
   return {
     subscriptions: library.subscriptions.map(({ id, login, displayName, profileImageURL }) => {
       const status = live?.statuses[id];
@@ -52,7 +51,7 @@ export function searchContext(library: LibraryState | null, live: LiveState | nu
     }),
     isSubscribed: (id) => subscribed.has(id),
     watchSeconds: (id) => library.watchTime[id] ?? 0,
-    statusAt: (id) => (live?.statuses[id] ? refreshed : null),
+    statusAt: (id) => (live?.statuses[id] ? answeredAt : null),
   };
 }
 

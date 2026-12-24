@@ -148,10 +148,11 @@ Built (stage 1, part 2):
   - Subscriptions whose name holds the text are there at once (part 9b), as on macOS: with the last
     live status – "Live · viewers · category", else the followers, "Offline" while Lurk has no status
     yet. Twitch is asked after a 220 ms pause in typing; its answer joins them. A channel that is both
-    stands there once, with the newer of the two. An answer is kept for its term while Lurk runs; one in
-    which Twitch left the channels or the categories unanswered only for 30 s. After that Lurk asks again
-    once the term stands in the field anew or the field gets the focus – not at every key stroke, and
-    never by itself. (The macOS app keeps such an answer like any other.)
+    stands there once, with the newer of the two, also after a refresh of the live status that failed.
+    An answer is kept for its term while Lurk runs; one in which Twitch left the channels or the
+    categories unanswered only for 30 s. After that Lurk asks again once the term stands in the field
+    anew or the field gets the focus – not at every key stroke, and never by itself. (The macOS app keeps
+    such an answer like any other.)
   - A line below the list, in the place of "Suche …", says what came of the lookup (part 9b). It is no
     suggestion: the arrow keys do not reach it; it is a live region (`role="status"`). It stays while
     Lurk waits for an answer, also for the next term – most beginnings of a name are no channel's, and it

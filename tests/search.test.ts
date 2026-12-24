@@ -222,10 +222,11 @@ describe('suggestions that know the subscriptions', () => {
 
   it('takes the newer word on a subscription that Twitch also found: its answer or the live status', () => {
     const at = Date.parse('2026-12-24T12:00:00Z');
-    const live = (lastRefresh: string, failed = false): LiveState => ({
+    const live = (answeredAt: string, failedAt?: string): LiveState => ({
       ...liveOf(status('1', 'gronkh', 12, 900)),
-      lastRefresh,
-      failed,
+      lastRefresh: failedAt ?? answeredAt,
+      answeredAt,
+      failed: failedAt !== undefined,
     });
     const viewers = (state: LiveState | null) => {
       const answer = answered([channel('gronkh', { id: '1', viewers: 7, followers: 11 })], [], at);
@@ -236,10 +237,12 @@ describe('suggestions that know the subscriptions', () => {
     expect(viewers(live('2026-12-24T11:59:00Z'))).toBe(7);
     // The answer is kept for its term; two minutes later the live status knows more.
     expect(viewers(live('2026-12-24T12:02:00Z'))).toBe(900);
-    // The time of a refresh that failed says nothing about the statuses from before.
-    expect(viewers(live('2026-12-24T12:02:00Z', true))).toBe(7);
+    // A refresh that fails later leaves the statuses as old as they are: newer than the answer, or older.
+    expect(viewers(live('2026-12-24T12:02:00Z', '2026-12-24T12:04:00Z'))).toBe(900);
+    expect(viewers(live('2026-12-24T11:59:00Z', '2026-12-24T12:01:00Z'))).toBe(7);
     // Twitch has not told the live status of this channel, or of none.
-    expect(viewers({ ...emptyLiveState, lastRefresh: '2026-12-24T12:02:00Z' })).toBe(7);
+    const later = '2026-12-24T12:02:00Z';
+    expect(viewers({ ...emptyLiveState, lastRefresh: later, answeredAt: later })).toBe(7);
     expect(viewers(null)).toBe(7);
   });
 

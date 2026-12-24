@@ -30,11 +30,19 @@ export interface LiveState {
   refreshing: boolean;
   /** ISO time of the last answer (or failure); null before the first. */
   lastRefresh: string | null;
+  /** ISO time of the answer the statuses come from, also after a later failure; null before the first. */
+  answeredAt: string | null;
   /** The last refresh failed; the statuses are the ones before it. */
   failed: boolean;
 }
 
-export const emptyLiveState: LiveState = { statuses: {}, refreshing: false, lastRefresh: null, failed: false };
+export const emptyLiveState: LiveState = {
+  statuses: {},
+  refreshing: false,
+  lastRefresh: null,
+  answeredAt: null,
+  failed: false,
+};
 
 /** The most subscriptions Lurk keeps (Twitch is asked in blocks of 50). */
 export const subscriptionLimit = 5000;

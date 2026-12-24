@@ -174,9 +174,13 @@ describe('"Alle Ergebnisse"', () => {
       ...emptyLiveState,
       statuses: { '1': { ref, followers: 100, stream, lastLiveAt: null } },
       lastRefresh: '2026-12-24T12:02:00Z',
+      answeredAt: '2026-12-24T12:02:00Z',
     };
     const later = page('gronkh', answer);
     expect(later.rows).toEqual(['gronkh']);
     expect(later.text).toContain('900 Zuschauer');
+    // The next refresh fails: the page does not go back to the answer from before.
+    known.live = { ...known.live, lastRefresh: '2026-12-24T12:04:00Z', failed: true };
+    expect(page('gronkh', answer).text).toContain('900 Zuschauer');
   });
 });
