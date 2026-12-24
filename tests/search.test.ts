@@ -12,6 +12,7 @@ import {
   highlightedRow,
   moveHighlight,
   nextNotice,
+  resultChannels,
   searchContext,
   searchNotice,
   searchRetryMs,
@@ -339,6 +340,47 @@ describe('suggestions that know the subscriptions', () => {
     const gone = buildSuggestions('gron', undefined, searchContext(libraryOf([['1', 'gronkh']]), null));
     expect(highlightedRow(gone, marked)).toBeNull();
     expect(highlightedRow(gone, null)).toBeNull();
+  });
+});
+
+describe('the channels of "Alle Ergebnisse"', () => {
+  const names = (list: ChannelInfo[]) => list.map(({ ref }) => ref.login);
+
+  it('are the found one first, then the subscriptions that hold the term: live, then by followers', () => {
+    const library = libraryOf([
+      ['1', 'gronkhtv'],
+      ['2', 'gronky'],
+      ['3', 'ichbingronkh'],
+      ['4', 'other'],
+    ]);
+    const live = liveOf(
+      status('1', 'gronkhtv', 500_000),
+      status('2', 'gronky', 5),
+      status('3', 'ichbingronkh', 9, 40),
+      status('4', 'other', 9, 40),
+    );
+    const context = searchContext(library, live);
+    const found = answered([channel('gronk', { id: '7', followers: 1 })]);
+    for (const term of ['gronk', ' @Gronk '])
+      expect(names(resultChannels(term, found, context))).toEqual(['gronk', 'ichbingronkh', 'gronkhtv', 'gronky']);
+    // Before Twitch answers, and when it does not.
+    const subscribed = ['ichbingronkh', 'gronkhtv', 'gronky'];
+    expect(names(resultChannels('gronk', undefined, context))).toEqual(subscribed);
+    const refusal = { results: failedSearch({ kind: 'http', code: 503 }), at: 0 };
+    expect(names(resultChannels('gronk', refusal, context))).toEqual(subscribed);
+    // A subscription that is the found channel stands there once, and first.
+    const both = answered([channel('gronky', { id: '2', followers: 5 })]);
+    expect(names(resultChannels('gronky', both, context))).toEqual(['gronky']);
+  });
+
+  it('are never fewer than the suggestions show', () => {
+    const many = libraryOf(Array.from({ length: 30 }, (_, i): [string, string] => [`${i + 1}`, `lurk${i}`]));
+    const context = searchContext(many, null);
+    for (const answer of [undefined, answered([]), answered([channel('lurk', { id: '99' })])]) {
+      const page = names(resultChannels('lurk', answer, context));
+      expect(page).toHaveLength(30 + (answer?.results.channels.length ?? 0));
+      expect(page).toEqual(expect.arrayContaining(logins(buildSuggestions('lurk', answer, context))));
+    }
   });
 });
 

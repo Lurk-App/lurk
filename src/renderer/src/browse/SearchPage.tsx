@@ -1,35 +1,48 @@
-// "Alle Ergebnisse": categories (one row that scrolls sideways) and channels for a search term.
+// "Alle Ergebnisse": categories (one row that scrolls sideways) and channels for a search term: the one
+// called exactly so, and the subscriptions whose name holds it.
 // Port of SearchView of the macOS app (lurk-macos, Sources/Lurk/Views/BrowseViews.swift).
 
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatCompact, formatViewers } from '@shared/format';
-import type { ChannelInfo, SearchResults } from '@shared/models';
+import type { ChannelInfo } from '@shared/models';
+import { resultChannels, searchContext, type KeptAnswer } from '@shared/search';
 import { LoadState, Page, PageHeader, SectionTitle } from '../components';
 import './browse.css';
 import { CategoryTile, ChannelRow } from '../components/tiles';
 import { useLoader } from '../components/useLoader';
+import { useLibrary, useLive } from '../useLibrary';
 
 export function SearchPage({ query }: { query: string }) {
   const { t, i18n } = useTranslation('browse');
+  const library = useLibrary();
+  const live = useLive();
   // One answer holds both lists; the loader keeps it as a list of one.
-  const loader = useLoader<SearchResults>(query, async () => [await window.lurk.twitch.search(query)]);
-  const results = loader.items[0] ?? null;
-  // Live channels first, then by followers (as the macOS app sorts them).
+  const loader = useLoader<KeptAnswer>(query, async () => [
+    { results: await window.lurk.twitch.search(query), at: Date.now() },
+  ]);
+  const answer = loader.items[0];
+  const results = answer?.results ?? null;
+  // The subscriptions among them are there before Twitch answers, and also when it does not.
   const channels = useMemo(
-    () =>
-      [...(results?.channels ?? [])].sort(
-        (a, b) => Number(b.stream !== null) - Number(a.stream !== null) || (b.followers ?? 0) - (a.followers ?? 0),
-      ),
-    [results],
+    () => resultChannels(query, answer, searchContext(library, live)),
+    [query, answer, library, live],
   );
   const games = results?.categories ?? [];
+  // Counted is what the page shows, and "0" only what Twitch answered (the macOS app says "0 Kanäle · 0
+  // Kategorien" while it searches).
+  const countsChannels = channels.length > 0 || (results !== null && !results.failed.channels);
+  const counts = [
+    ...(countsChannels ? [t('search.channels', { count: channels.length })] : []),
+    ...(results && !results.failed.categories ? [t('search.categories', { count: games.length })] : []),
+  ].join(' · ');
 
   /**
-   * Lurk's spinner and failure view: for the whole page until Twitch answered a half, then in the place
-   * of the half it left out, as for the videos of the channel page. `text` says what Twitch does not
-   * answer. When nothing came at all – no connection, a timeout –, the loader's own text stands there,
-   * as in the suggestions (searchNotice). "Erneut versuchen" asks for both halves.
+   * Lurk's spinner and failure view: on top of the page until Twitch answered a half, then in the place
+   * of the half it left out, as for the videos of the channel page. The subscriptions stay below it, and
+   * as it keeps its height, they stand still when "Erneut versuchen" brings the spinner. `text` says what
+   * Twitch does not answer. When nothing came at all – no connection, a timeout –, the loader's own text
+   * stands there, as in the suggestions (searchNotice). "Erneut versuchen" asks for both halves.
    */
   const loadState = (text: string) => (
     <LoadState
@@ -54,45 +67,29 @@ export function SearchPage({ query }: { query: string }) {
 
   return (
     <Page>
-      <PageHeader
-        title={t('search.title', { term: query })}
-        // Only what Twitch answered is counted (the macOS app says "0 Kanäle · 0 Kategorien" while it
-        // searches).
-        subtitle={
-          results &&
-          ([
-            ...(results.failed.channels ? [] : [t('search.channels', { count: channels.length })]),
-            ...(results.failed.categories ? [] : [t('search.categories', { count: games.length })]),
-          ].join(' · ') ||
-            null)
-        }
-      />
+      <PageHeader title={t('search.title', { term: query })} subtitle={counts || null} />
       {results === null ? (
         loadState(t('search.channelsFailed'))
-      ) : (
+      ) : results.failed.categories ? (
         <>
-          {results.failed.categories ? (
-            <>
-              <SectionTitle title={t('search.categoriesSection')} />
-              {loadState(t('search.categoriesFailed'))}
-            </>
-          ) : games.length ? (
-            <>
-              <SectionTitle title={t('search.categoriesSection')} count={games.length} />
-              <div className="category-strip">
-                {games.map((game) => (
-                  <CategoryTile key={game.id} game={game} />
-                ))}
-              </div>
-            </>
-          ) : null}
-          <SectionTitle
-            title={t('search.channelsSection')}
-            count={results.failed.channels ? undefined : channels.length}
-          />
-          {results.failed.channels ? (
-            loadState(t('search.channelsFailed'))
-          ) : channels.length ? (
+          <SectionTitle title={t('search.categoriesSection')} />
+          {loadState(t('search.categoriesFailed'))}
+        </>
+      ) : games.length ? (
+        <>
+          <SectionTitle title={t('search.categoriesSection')} count={games.length} />
+          <div className="category-strip">
+            {games.map((game) => (
+              <CategoryTile key={game.id} game={game} />
+            ))}
+          </div>
+        </>
+      ) : null}
+      {results !== null || channels.length ? (
+        <>
+          <SectionTitle title={t('search.channelsSection')} count={countsChannels ? channels.length : undefined} />
+          {results?.failed.channels ? loadState(t('search.channelsFailed')) : null}
+          {channels.length ? (
             <div className="channel-grid">
               {channels.map((info) => (
                 <ChannelRow
@@ -104,11 +101,11 @@ export function SearchPage({ query }: { query: string }) {
                 />
               ))}
             </div>
-          ) : (
+          ) : results?.failed.channels ? null : (
             <p className="search-empty">{t('search.noChannels', { term: query })}</p>
           )}
         </>
-      )}
+      ) : null}
     </Page>
   );
 }

@@ -202,6 +202,20 @@ export function buildSuggestions(
   return list;
 }
 
+/**
+ * The channels of "Alle Ergebnisse": all that the suggestions choose from, so never fewer than they show.
+ * The one called exactly so first, then the live ones, then by followers.
+ */
+export function resultChannels(query: string, answer: KeptAnswer | undefined, context: SearchContext): ChannelInfo[] {
+  const name = channelName(query);
+  return foundChannels(name, answer, context).sort(
+    (a, b) =>
+      Number(isCalled(b, name)) - Number(isCalled(a, name)) ||
+      Number(b.stream !== null) - Number(a.stream !== null) ||
+      (b.followers ?? 0) - (a.followers ?? 0),
+  );
+}
+
 /** Arrow keys: moves the highlight with wrap-around; from nothing, down starts at the top. */
 export function moveHighlight(current: number | null, delta: number, count: number): number | null {
   if (count === 0) return null;
