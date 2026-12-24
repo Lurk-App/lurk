@@ -41,6 +41,8 @@
   --channel-column: 300px;
   --channel-column-gap: 10px;
   --channel-row-gap: 4px;
+  /* A page header keeps its title at least this wide: "Just Chatting" and "Kategorien" stand in it whole. */
+  --header-text-min: 180px;
   /* A category's page: the box art beside the header. */
   --category-head-gap: 18px;
   /* The search's categories scroll sideways at this width. */

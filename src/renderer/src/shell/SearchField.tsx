@@ -33,7 +33,7 @@ export const SearchField = forwardRef<
   // panel is open or not, so that the panel fades out as it stands; faded out, it is no live region.
   let note = null;
   if (search.notice) {
-    // Also while the term is asked for again: until Twitch answers, the answer before stands.
+    // Also while Twitch is asked, for the same term again or the next one (nextNotice).
     note = (
       <div className="suggestion-note" role="status">
         <Icon icon={TriangleAlert} size={14} />

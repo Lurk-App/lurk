@@ -18,7 +18,7 @@ import {
 } from '@shared/library';
 import type { ChannelRef } from '@shared/models';
 import { addSubscriptions, updateFromStatuses, type ChannelStatus } from '@shared/subscriptions';
-import { DataFile, type CopiesDeleted } from './dataFile';
+import { DataFile, type Copies, type CopiesDeleted } from './dataFile';
 import { settingsStore } from './settingsStore';
 
 type Listener = (state: LibraryState) => void;
@@ -110,7 +110,7 @@ class LibraryStore {
   }
 
   /** The copies of library.json an old history can still stand in (dataFile.ts). */
-  copies(): { names: string[]; count: number } {
+  copies(): Copies {
     this.get();
     return this.file.copies();
   }

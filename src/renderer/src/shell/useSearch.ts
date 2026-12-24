@@ -9,10 +9,11 @@ import {
   failedSearch,
   highlightedRow,
   moveHighlight,
+  nextNotice,
   searchDebounceMs,
-  searchNotice,
   type KeptAnswer,
   type SearchContext,
+  type SearchNotice,
   type Suggestion,
 } from '@shared/search';
 
@@ -21,8 +22,8 @@ export interface SearchModel {
   setText(text: string): void;
   suggestions: Suggestion[];
   loading: boolean;
-  /** Twitch did not answer the channel search for this term (searchNotice): the channels are Lurk's own. */
-  notice: ReturnType<typeof searchNotice>;
+  /** Twitch did not answer the channel search (nextNotice): the channels are Lurk's own. */
+  notice: SearchNotice;
   /** The field has the focus again: a term whose answer lacks a half may be asked for once more. */
   revisit(): void;
   highlighted: number | null;
@@ -36,6 +37,7 @@ export function useSearch(context: SearchContext): SearchModel {
   // The suggestion's id, not its row: the list re-orders while it is open.
   const [marked, setMarked] = useState<string | null>(null);
   const [cache, setCache] = useState<ReadonlyMap<string, KeptAnswer>>(new Map());
+  const [standing, setStanding] = useState<SearchNotice>(null);
   const [visits, setVisits] = useState(0);
   const [pending, setPending] = useState<string | null>(null);
   // Terms whose answer is on its way.
@@ -47,6 +49,10 @@ export function useSearch(context: SearchContext): SearchModel {
   const answer = cache.get(key)?.results;
   const suggestions = useMemo(() => buildSuggestions(term, answer, context), [term, answer, context]);
   const highlighted = highlightedRow(suggestions, marked);
+  // Twitch is not asked for a pasted link: it opens by itself.
+  const isLink = suggestions.some((suggestion) => suggestion.kind === 'link');
+  const notice = nextNotice(standing, key, answer);
+  if (notice !== standing) setStanding(notice);
 
   const setText = useCallback((value: string) => {
     setTextState(value);
@@ -63,11 +69,7 @@ export function useSearch(context: SearchContext): SearchModel {
       setPending(key);
       return;
     }
-    if (
-      !key ||
-      !asksTwitch(cache.get(key), Date.now()) ||
-      buildSuggestions(term, undefined).some((s) => s.kind === 'link')
-    ) {
+    if (!key || isLink || !asksTwitch(cache.get(key), Date.now())) {
       setPending(null);
       return;
     }
@@ -84,7 +86,7 @@ export function useSearch(context: SearchContext): SearchModel {
         });
     }, searchDebounceMs);
     return () => window.clearTimeout(timer.current);
-  }, [key, term, cache, visits]);
+  }, [key, term, isLink, cache, visits]);
 
   // Gone from the list: not marked again should it come back.
   useEffect(() => {
@@ -96,7 +98,7 @@ export function useSearch(context: SearchContext): SearchModel {
     setText,
     suggestions,
     loading: pending !== null && pending === key,
-    notice: searchNotice(answer),
+    notice: isLink ? null : notice,
     revisit,
     highlighted,
     setHighlighted: (index) => setMarked(index === null ? null : (suggestions[index]?.id ?? null)),

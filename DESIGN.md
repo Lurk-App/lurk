@@ -99,6 +99,11 @@ decorative (hidden from screen readers) unless they are the only label of a cont
   "Einstellungen" at the bottom above a hairline.
 - **Page header:** title, one line of context and controls on the right (`PageHeader`). No
   toolbar items per page, so nothing collides with the search.
+  - Where the controls would leave the title less than 180 px (`--header-text-min`), they stand on the
+    right in a line of their own below it (part 9b): on Entdecken and a category's page in a small window.
+    In the window's first size everything stands in one line on every page. Lurk's own rule: the macOS
+    app keeps the line, and here the smallest window with the widest sidebar left the title of a
+    category 1 px.
 - **Spacing:** page edge 24 px (8 px above the header), 22 px between sections, grids of 14 px.
   The macOS app has no single spacing base; these are its named measures (`tokens.css`).
 - **Radii:** 8 px rows and fields, 10 px cards and stages, 12 px floating panels, 16 px sheets,
@@ -132,10 +137,12 @@ Built (stage 1, part 2):
     stands in the field anew or the field gets the focus – not at every key stroke, and never by itself.
     (The macOS app keeps such an answer like any other.)
   - When Twitch does not answer the channel search (part 9b), the subscriptions and the categories stay,
-    and a line below the list, where "Suche …" stands meanwhile, says so and names the way that works:
+    and a line below the list, in the place of "Suche …", says so and names the way that works:
     "Twitch beantwortet die Kanalsuche gerade nicht. Ein Link wie twitch.tv/name öffnet den Kanal." It is
     no suggestion: the arrow keys do not reach it; it is a live region (`role="status"`). It stays while
-    Lurk asks for the term again and while the panel fades out. When nothing came for the categories
+    Lurk waits for an answer, also for the next term – else it would go and come back with every letter –,
+    and while the panel fades out; it goes when Twitch answers the channel search, for an empty field and
+    for a pasted link. When nothing came for the categories
     either – no connection, a timeout –, the link would not open, and the line says what every list page
     says: "Twitch hat nicht geantwortet. Prüfe die Internetverbindung und versuche es noch einmal." The
     line has the warning symbol, but the colour of "Suche …", not `--warning`: since December 2026 Twitch
@@ -558,7 +565,9 @@ Built (stage 1, part 2):
   menus. The Abos page: live subscriptions as stream tiles, then "Offline" as channel rows (last
   live first), "Import/Export" as a system menu and the refresh button in the header; empty, two
   ways on ("Streams entdecken" and "Von Twitch übernehmen …" – decided 2026-11-24, the Mac has it
-  only in the menu; without Lurk's Twitch client "Abos importieren …"). Import and export use the
+  only in the menu; without Lurk's Twitch client "Abos importieren …"); its text names a channel's
+  twitch.tv link for the field at the top left, where the macOS app sends people to the search that
+  Twitch refuses (part 9b). Import and export use the
   system's file dialogs and tell the result in a system message.
 - **Sidebar live section:** "Live aus deinen Abos" (caption semibold, tertiary) with at most 20
   rows: avatar 26, name, category, a red dot and the viewers; the row that plays in
@@ -596,7 +605,8 @@ Built (stage 1, part 2):
     write would still make counts too –, and that subscriptions that are only there are gone as well.
     - library.json is written first, and only when that succeeded the copies go. A system message says
       when it could not be written (then nothing is deleted), or which copy could not be deleted and that
-      old history can still stand in it.
+      old history can still stand in it. Where Lurk may write into its folder but not list it, it says
+      that old copies may still be there.
     - Only names Lurk itself gives count, and only files directly in the data folder; copies of the other
       data files stay.
     - Removing single entries, "Gemerkte Videopositionen löschen", "Sehzeit zurücksetzen" and "Alle Abos

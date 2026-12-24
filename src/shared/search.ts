@@ -72,10 +72,22 @@ export function failedSearch(failure: LoadFailure): SearchResults {
  * answer. 'channels' names the twitch.tv link as the way that works. 'connection' is for no answer to
  * either half (no connection, a timeout): the link would not open then either.
  */
-export function searchNotice(results: SearchResults | undefined): 'channels' | 'connection' | null {
-  if (!results?.failed.channels) return null;
+export type SearchNotice = 'channels' | 'connection' | null;
+
+export function searchNotice(results: SearchResults): SearchNotice {
+  if (!results.failed.channels) return null;
   const { channels, categories } = results.failed;
   return channels.kind === 'unanswered' && categories?.kind === 'unanswered' ? 'connection' : 'channels';
+}
+
+/**
+ * The notice for the term in the field, after the one that stands there. An answer brings its own, or
+ * none. While the answer is awaited, the one before it stays: Twitch refuses every term at present, and
+ * the line would go and come back with each letter. An emptied field begins without it.
+ */
+export function nextNotice(standing: SearchNotice, term: string, answer: SearchResults | undefined): SearchNotice {
+  if (answer) return searchNotice(answer);
+  return term ? standing : null;
 }
 
 /**

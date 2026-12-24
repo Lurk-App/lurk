@@ -262,6 +262,22 @@ test('Kategorien opens a category with its streams', async () => {
   await shown(page, tiles().first());
   await expect(subtitle()).toContainText(browse.sort.VIEWER_COUNT);
   await page.screenshot({ path: path.join(screenshots, '14-kategorie.png') });
+
+  // The smallest window with the widest sidebar: the controls go below the title, which keeps its room.
+  const window = await app.browserWindow(page);
+  const usual = await window.evaluate((own) => own.getContentSize());
+  await window.evaluate((own) => own.setContentSize(980, 620));
+  const divider = page.getByRole('separator', { name: shell.resizeSidebar, exact: true });
+  const [width, widest] = await divider.evaluate((own) => [own.ariaValueNow!, own.ariaValueMax!]);
+  await divider.focus();
+  while ((await divider.getAttribute('aria-valuenow')) !== widest) await divider.press('ArrowRight');
+  const title = front().getByRole('heading', { level: 1, name });
+  await expect.poll(() => title.evaluate((own) => own.clientWidth)).toBeGreaterThanOrEqual(180);
+  const [text, controls] = [await title.boundingBox(), await front().locator('.page-header-controls').boundingBox()];
+  expect(controls!.y).toBeGreaterThanOrEqual(text!.y + text!.height);
+  await page.screenshot({ path: path.join(screenshots, '14-kategorie-schmal.png') });
+  while ((await divider.getAttribute('aria-valuenow')) !== width) await divider.press('ArrowLeft');
+  await window.evaluate((own, size) => own.setContentSize(size[0]!, size[1]!), usual);
 });
 
 test('a tag filters the category page and stays with it', async () => {

@@ -32,6 +32,15 @@ import {
   writeFlushedSync,
 } from './files';
 
+/** The copies of a file, as DataFile.copies() finds them. */
+export interface Copies {
+  names: string[];
+  /** How many there are once the next write has made its own. */
+  count: number;
+  /** False: the data folder could not be listed, so there can be copies nobody knows of. */
+  listed: boolean;
+}
+
 /** What became of a file's copies. */
 export interface CopiesDeleted {
   /** False: the file itself could not be written, so no copy was touched. */
@@ -116,12 +125,13 @@ export class DataFile {
   }
 
   /**
-   * The copies of this file that Lurk put aside, now or in an earlier session: their names, and how many
-   * there are once the next write has made its own (copyFirst). Only names Lurk gives, and only regular
-   * files directly in the data folder: no folder, no link.
+   * The copies of this file that Lurk put aside, now or in an earlier session, and the one the next write
+   * makes first (copyFirst). Only names Lurk gives, and only regular files directly in the data folder: no
+   * folder, no link.
    */
-  copies(): { names: string[]; count: number } {
+  copies(): Copies {
     let names: string[] = [];
+    let listed = true;
     try {
       names = readdirSync(path.dirname(this.path), { withFileTypes: true })
         .filter((entry) => entry.isFile() && isCopyName(this.id, entry.name))
@@ -129,9 +139,10 @@ export class DataFile {
         .sort();
     } catch (error) {
       console.error('Could not list the data folder', error);
+      listed = false;
     }
     const due = this.copyFirst && existsSync(this.path);
-    return { names, count: names.length + (due ? 1 : 0) };
+    return { names, count: names.length + (due ? 1 : 0), listed };
   }
 
   /**

@@ -212,7 +212,7 @@ export function registerIpc(): void {
   });
   handleAsking(Channel.libraryClearHistory, async (owner) => {
     if (!(await libraryLasts(owner))) return false;
-    const { names, count } = libraryStore.copies();
+    const { names, count, listed } = libraryStore.copies();
     const undone = menuText('clearHistoryDetail');
     const question = {
       message: menuText('clearHistoryTitle'),
@@ -221,14 +221,18 @@ export function registerIpc(): void {
     };
     if (!(await confirmed(owner, question))) return false;
     const { written, left } = await libraryStore.clearHistory(names);
-    if (written && !left.length) return true;
-    await tell(owner, {
-      type: 'warning',
-      message: menuText(written ? 'clearHistoryCopiesLeftTitle' : 'clearHistoryUnsavedTitle'),
-      detail: written
-        ? menuFormat('clearHistoryCopiesLeft', { files: new Intl.ListFormat(currentLanguage()).format(left) })
-        : [menuText('clearHistoryUnsaved'), ...(count ? [menuText('clearHistoryCopiesStay')] : [])].join(' '),
-    });
+    if (written && listed && !left.length) return true;
+    const warn = (message: string, detail: string) => tell(owner, { type: 'warning', message, detail });
+    if (!written) {
+      const copiesStay = count || !listed ? [menuText('clearHistoryCopiesStay')] : [];
+      await warn(menuText('clearHistoryUnsavedTitle'), [menuText('clearHistoryUnsaved'), ...copiesStay].join(' '));
+    } else if (!listed) {
+      // Lurk may write in its folder, but not look into it: a copy that lies there is still there.
+      await warn(menuText('clearHistoryCopiesUnknownTitle'), menuText('clearHistoryCopiesUnknown'));
+    } else {
+      const files = new Intl.ListFormat(currentLanguage()).format(left);
+      await warn(menuText('clearHistoryCopiesLeftTitle'), menuFormat('clearHistoryCopiesLeft', { files }));
+    }
     return false;
   });
   handle(Channel.libraryClearProgress, async (event) => {

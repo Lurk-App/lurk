@@ -55,7 +55,8 @@ describe('an import from a window that is closed meanwhile', () => {
     return logins;
   }
 
-  it('tells the result over the window while that is open', async () => {
+  it('tells the result over the window while that is open, not over the main window', async () => {
+    windows.main = { isDestroyed: () => false } as BrowserWindow;
     twitch.channelsByLogin.mockResolvedValueOnce([anna]);
     expect(await importList()).toEqual(['anna']);
     expect(electron.messages).toHaveLength(1);

@@ -182,6 +182,28 @@ describe.each([
     });
   });
 
+  it('claims nothing when the data folder cannot be listed: old copies may still lie there', async () => {
+    const { call, libraryStore } = await start();
+    const unlisted = { names: [], count: 0, listed: false };
+    vi.spyOn(libraryStore, 'copies').mockReturnValue(unlisted);
+    expect(await call(Channel.libraryClearHistory)).toBe(false);
+    expect(historyOnDisk()).toEqual([]);
+    // Nothing is known before the question, so it says nothing of copies.
+    expect(electron.shown.map(({ message, detail }) => [message, detail])).toEqual([
+      [text.clearHistoryTitle, text.clearHistoryDetail],
+      [text.clearHistoryCopiesUnknownTitle, text.clearHistoryCopiesUnknown],
+    ]);
+    expect(electron.shown.at(-1)).toMatchObject({ type: 'warning', buttons: ['OK'] });
+
+    // Nor could it be written: that is the message, and a copy may lie there all the same.
+    vi.spyOn(libraryStore, 'clearHistory').mockResolvedValueOnce({ written: false, left: [] });
+    expect(await call(Channel.libraryClearHistory)).toBe(false);
+    expect(electron.shown.at(-1)).toMatchObject({
+      message: text.clearHistoryUnsavedTitle,
+      detail: `${text.clearHistoryUnsaved} ${text.clearHistoryCopiesStay}`,
+    });
+  });
+
   it('is refused while library.json cannot be read', async () => {
     rmSync(inFolder('library.json'));
     mkdirSync(inFolder('library.json'));

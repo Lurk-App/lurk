@@ -1043,14 +1043,14 @@ describe('"Verlauf löschen"', () => {
     for (const name of others) expect(text(name)).toBe(name);
     expect(stored()).toEqual(cleared);
     expect(libraryStore.get()).toEqual(cleared);
-    expect(libraryStore.copies()).toEqual({ names: [], count: 0 });
+    expect(libraryStore.copies()).toEqual({ names: [], count: 0, listed: true });
   });
 
   it('without copies: written at once, and only once', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     put('library.json', fileText(library));
     const { libraryStore } = await start();
-    expect(libraryStore.copies()).toEqual({ names: [], count: 0 });
+    expect(libraryStore.copies()).toEqual({ names: [], count: 0, listed: true });
     expect(await libraryStore.clearHistory()).toEqual({ written: true, left: [] });
     expect(stored()).toEqual(cleared);
     vi.advanceTimersByTime(5000);
@@ -1124,7 +1124,7 @@ describe('"Verlauf löschen"', () => {
     expect(await libraryStore.clearHistory(libraryStore.copies().names)).toEqual({ written: true, left: [second] });
     expect(files()).toEqual(['library.json', second].sort());
     expect(stored()).toEqual(cleared);
-    expect(libraryStore.copies()).toEqual({ names: [second], count: 1 });
+    expect(libraryStore.copies()).toEqual({ names: [second], count: 1, listed: true });
     // Another program lets go of it: the next try works, and a short hold is waited for.
     vi.mocked(lurk.unlinkSync).mockReset();
     vi.mocked(lurk.unlinkSync).mockImplementationOnce(() => {
@@ -1174,7 +1174,7 @@ describe('"Verlauf löschen"', () => {
     expect(await libraryStore.clearHistory(libraryStore.copies().names)).toEqual({ written: false, left: [] });
     expect(text('library.json')).toBe(damaged);
     expect(text(kept('sicherung')[0]!)).toBe(damaged);
-    expect(libraryStore.copies()).toEqual({ names: kept('sicherung'), count: 1 });
+    expect(libraryStore.copies()).toEqual({ names: kept('sicherung'), count: 1, listed: true });
   });
 
   it('counts it as one when another write makes it while the question is open', async () => {
@@ -1313,7 +1313,7 @@ describe('"Verlauf löschen"', () => {
     expect(files()).toEqual(['library.json', old].sort());
   });
 
-  it('asks and works without copies when the data folder cannot be listed', async () => {
+  it('works, and says that nobody knows of the copies, when the data folder cannot be listed', async () => {
     put('library.json', fileText(library));
     put(old, 'a copy');
     const { libraryStore } = await start();
@@ -1321,8 +1321,8 @@ describe('"Verlauf löschen"', () => {
     vi.mocked(lurk.readdirSync).mockImplementationOnce(() => {
       throw failure('EACCES');
     });
-    const { names, count } = libraryStore.copies();
-    expect([names, count]).toEqual([[], 0]);
+    const { names, ...rest } = libraryStore.copies();
+    expect([names, rest]).toEqual([[], { count: 0, listed: false }]);
     expect(await libraryStore.clearHistory(names)).toEqual({ written: true, left: [] });
     // Not announced, so not deleted.
     expect(text(old)).toBe('a copy');

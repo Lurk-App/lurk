@@ -147,7 +147,7 @@
     "offline": "Offline",
     "lastLive": "Last live {{when}}",
     "emptyTitle": "No subscriptions yet",
-    "emptyText": "Subscribe to channels with “Subscribe” – no account needed. Or search for your favourite channels at the top left.",
+    "emptyText": "Subscribe to channels with “Subscribe” – no account needed. Or paste a channel's twitch.tv link into the field at the top left.",
     "discover": "Discover streams"
   }
 }

@@ -10,6 +10,7 @@ import {
   failedSearch,
   highlightedRow,
   moveHighlight,
+  nextNotice,
   searchContext,
   searchNotice,
   searchRetryMs,
@@ -280,7 +281,23 @@ describe('a search that Twitch did not answer in full', () => {
     expect(searchNotice(failedSearch(unanswered))).toBe('connection');
     expect(searchNotice(answer({}))).toBeNull();
     expect(searchNotice(answer({ categories: unanswered }))).toBeNull();
-    expect(searchNotice(undefined)).toBeNull();
+  });
+
+  it('keeps the line while the next term is asked for, until an answer has the channels or the field is empty', () => {
+    const [refusal, silence] = [answer({ channels: refused }), failedSearch({ kind: 'unanswered' })];
+    // The first term: nothing is claimed before Twitch has answered.
+    expect(nextNotice(null, 'l', undefined)).toBeNull();
+    expect(nextNotice(null, 'l', refusal)).toBe('channels');
+    expect(nextNotice('channels', 'lu', undefined)).toBe('channels');
+    expect(nextNotice('channels', 'lu', silence)).toBe('connection');
+    expect(nextNotice('connection', 'lur', undefined)).toBe('connection');
+    expect(nextNotice('connection', 'lur', refusal)).toBe('channels');
+    // The channels were answered, also when there are none; only the categories are missing.
+    expect(nextNotice('channels', 'lurk', answer({}))).toBeNull();
+    expect(nextNotice('channels', 'lurk', answer({ categories: refused }))).toBeNull();
+    expect(nextNotice(null, 'lurka', undefined)).toBeNull();
+    // Emptied: the next search begins without it.
+    expect(nextNotice('channels', '', undefined)).toBeNull();
   });
 
   it('keeps the subscriptions and the categories, and adds no row the arrow keys could reach', () => {

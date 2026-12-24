@@ -45,6 +45,8 @@
   "clearHistoryCopiesStay": "Aufbewahrte Kopien löscht es dabei nicht – dafür musst du den Verlauf noch einmal löschen.",
   "clearHistoryCopiesLeftTitle": "Nicht alle Kopien sind gelöscht",
   "clearHistoryCopiesLeft": "In {{files}} kann noch alter Verlauf stehen. Lurks Ordner findest du in den Einstellungen unter „Daten“.",
+  "clearHistoryCopiesUnknownTitle": "Alte Kopien sind vielleicht noch da",
+  "clearHistoryCopiesUnknown": "Der Verlauf ist gelöscht, aber Lurk konnte seinen Ordner nicht durchsehen. Dort können noch Kopien von library.json mit altem Verlauf liegen. Den Ordner findest du in den Einstellungen unter „Daten“.",
   "blockerResetTitle": "Statistik und Protokoll zurücksetzen?",
   "blockerResetDetail": "Die Zähler beginnen wieder bei null. Deine eigenen Filter bleiben erhalten.",
   "blockerResetConfirm": "Zurücksetzen",

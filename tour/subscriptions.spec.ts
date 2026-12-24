@@ -285,9 +285,24 @@ test('when Twitch refuses the channel search, the suggestions and "Alle Ergebnis
 
   // A key stroke that leads back to the term does not ask again, and a refusal does not lead to the
   // next request: longer than the pause after which Lurk asks, nothing new.
+  // Meanwhile the line stays, at every frame until the next term's categories are there.
+  const waiting = page.evaluate(async () => {
+    const panel = document.querySelector('.suggestion-panel')!;
+    const rows = () => panel.querySelectorAll('[role="option"]').length;
+    const seen = { frames: 0, without: 0 };
+    while (rows() !== 1) await new Promise(requestAnimationFrame);
+    for (; rows() === 1; await new Promise(requestAnimationFrame)) {
+      seen.frames += 1;
+      if (!panel.querySelector('[role="status"]')) seen.without += 1;
+    }
+    return seen;
+  });
   await search.press('End');
   await search.press('x');
   await expect(options).toHaveCount(3);
+  const { frames, without } = await waiting;
+  expect(frames).toBeGreaterThan(0);
+  expect(without).toBe(0);
   await expect(note).toHaveText(shell.search.channelsFailed);
   await search.press('Backspace');
   await expect(options).toHaveCount(4);

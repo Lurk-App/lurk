@@ -147,7 +147,7 @@
     "offline": "Offline",
     "lastLive": "Zuletzt live {{when}}",
     "emptyTitle": "Noch keine Abos",
-    "emptyText": "Abonniere Kanäle mit „Abonnieren“ – ganz ohne Konto. Oder suche oben links nach deinen Lieblingskanälen.",
+    "emptyText": "Abonniere Kanäle mit „Abonnieren“ – ganz ohne Konto. Oder füge oben links den twitch.tv-Link eines Kanals ein.",
     "discover": "Streams entdecken"
   }
 }

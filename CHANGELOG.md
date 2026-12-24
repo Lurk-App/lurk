@@ -60,8 +60,8 @@ All notable changes to Lurk are listed here. The format follows
 
 - "Verlauf löschen" also deletes the copies of library.json that Lurk put aside, because an old history
   can still stand in them. The question says so before, with their number, and that subscriptions that
-  are only there are gone too; a system message says when something could not be deleted. The macOS app
-  leaves the copies.
+  are only there are gone too; a system message says when something could not be deleted, or when old
+  copies may still be there because Lurk cannot list its folder. The macOS app leaves the copies.
 - Lurk for macOS is built for Macs with an Apple chip only; Intel Macs are not supported.
 - Categories are named as Twitch names them in Lurk's language, as in the macOS app: in German "Kunst"
   instead of "Art", for some of them.
@@ -113,8 +113,11 @@ All notable changes to Lurk are listed here. The format follows
   the channel's twitch.tv link in the search field. Subscribed channels and categories are still found.
   "Alle Ergebnisse" offers "Erneut versuchen", also when only the categories are missing, and the
   suggestions ask again later instead of keeping the refusal until Lurk quits. Without a connection both
-  ask to check it, and the page counts nothing before Twitch has answered. The macOS app's suggestions say
-  nothing, and its page shows Twitch's English message.
+  ask to check it, and the page counts nothing before Twitch has answered. The empty Abos page names the
+  link too, instead of the search. The macOS app's suggestions say nothing, and its page shows Twitch's
+  English message.
+- In a small window, sort and language left little or nothing of the title of Entdecken and of a
+  category's page; they now go below it.
 - A data file that could not be used was taken for missing and written over, and the subscriptions and
   the history were gone. Now a broken library.json, settings.json, eigene-filter.txt or
   werbeblocker.json is set aside under a new name in the data folder, as the macOS app does with its
