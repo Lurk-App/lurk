@@ -14,8 +14,8 @@ const web = { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] };
 
 /** Must run before the app is ready: from then on no session exists without the rules. */
 export function guardNetwork(): void {
-  // Chromium reports failed requests to an address the service names (Network Error Logging), past the
-  // network filter. The refused permissions stop that too, each alone.
+  // Chromium reports requests to an address the service names (Network Error Logging), past the network
+  // filter. Refusing the permission for it (restrictPermissions) would do alone, and so would this.
   const { commandLine } = app;
   commandLine.appendSwitch(
     'disable-features',
