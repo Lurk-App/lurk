@@ -226,6 +226,28 @@ describe('the stall watchdog', () => {
     stands(watch, 602_000);
     grow(watch, 602_000, 700_000);
     expect(watch.stalled(700_000, 0)).toBeNull();
+    watch.playlistRead(1351, false, 702_000, true);
+    grow(watch, 704_000, 800_000);
+    expect(watch.stalled(800_000, 0)).toBeNull();
+  });
+
+  // hls.js may have given up the last segment before the break; only now is there a next one.
+  it('gives the segments the whole time again after a break that the filter removes', () => {
+    const watch = live(100_000);
+    watch.segmentAsked(100_000);
+    stands(watch, 101_000);
+    for (let at = 102_000; at <= 140_000; at += 2000) watch.playlistRead(1000 + at / 2000, false, at, at < 140_000);
+    grow(watch, 142_000, 184_000);
+    expect(watch.stalled(184_999, 0)).toBeNull();
+    expect(watch.stalled(185_000, 0)).toBe('segmentsStalled');
+  });
+
+  it('counts on during a break that the filter removes: the stream is hidden then', () => {
+    const watch = live(100_000);
+    watch.segmentAsked(100_000);
+    stands(watch, 101_000);
+    for (let at = 102_000; at <= 144_000; at += 2000) watch.playlistRead(1000 + at / 2000, false, at, true);
+    expect(watch.stalled(145_000, 0)).toBe('segmentsStalled');
   });
 
   it('starts every clock again after a pause, a hidden break or a time it could not watch', () => {

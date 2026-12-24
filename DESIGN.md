@@ -417,11 +417,12 @@ Built (stage 1, part 2):
     time without one: after a pause a full buffer plays for more than a minute before the next is asked
     for, and none is asked for in a break the filter removes, in a window that was never shown or once
     the stream is over – nothing is wrong there, and an error screen would be worse than a spinner. The
-    time counts anew after a pause, a hidden break, sleep and a seek in a video. 45 s, because near the
-    live edge hls.js gets over one bad segment or one quality's missing playlist by itself after 32 to
-    34 s. The 20 s, because after a pause the picture runs far behind the live edge with up to 100 s
-    loaded: hls.js then gives up an answer that never ends only when all of that has played, and plays
-    on up to 6 s later (both measured 2026-12-24 with hls.js 1.7.4).
+    time counts anew after a pause, a hidden break, a break the filter removes (the last segment before
+    it may never have come), sleep and a seek in a video. 45 s, because near the live edge hls.js gets
+    over one bad segment or one quality's missing playlist by itself after 32 to 34 s. The 20 s, because
+    after a pause the picture runs far behind the live edge with up to 100 s loaded: hls.js then gives
+    up an answer that never ends only when all of that has played, and plays on up to 6 s later (both
+    measured 2026-12-24 with hls.js 1.7.4).
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
     seit" (VODs: length, date, views); the avatar's ring follows the stream. While a stream plays,
     title, category, viewers and uptime are asked again every 60 s, as on macOS, without restarting

@@ -145,6 +145,7 @@ export class StallWatch {
   /** The number after the playlist's last segment; null before its first answer. */
   private end: number | null = null;
   private ended = false;
+  private inBreak = false;
   /** When the playlist last brought something new, or the stream was attached. */
   private grewAt: number;
   /** Since when segments are awaited (the first asked for since the last one came); null while none is. */
@@ -160,8 +161,14 @@ export class StallWatch {
     this.grewAt = now;
   }
 
-  /** The playlist was read: the number after its last segment (media sequence plus count), its end tag. */
-  playlistRead(end: number, ended: boolean, now: number): void {
+  /**
+   * The playlist was read: the number after its last segment (media sequence plus count), its end tag,
+   * and whether the filter removes a break at its live edge.
+   */
+  playlistRead(end: number, ended: boolean, now: number, inBreak = false): void {
+    // Only now is there a next segment to ask for; hls.js may have given up the last one before the break.
+    if (this.inBreak && !inBreak && this.askedAt !== null) this.askedAt = now;
+    this.inBreak = inBreak;
     if (end !== this.end) {
       this.end = end;
       this.grewAt = now;

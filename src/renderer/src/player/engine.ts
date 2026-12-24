@@ -1110,7 +1110,8 @@ export class PlayerEngine {
       // What plays, as Twitch sent it: the breaks and the stall watchdog judge from this.
       this.raw = parseMedia(text, url);
       const { mediaSequence, segments, ended } = this.raw;
-      this.stallWatch?.playlistRead(mediaSequence + segments.length, ended, Date.now());
+      const inBreak = this.filtering && edgeHasAd(this.raw);
+      this.stallWatch?.playlistRead(mediaSequence + segments.length, ended, Date.now(), inBreak);
     }
     const filters = this.filters;
     if (!filters || !this.filtering) return { text, isEmpty: false };

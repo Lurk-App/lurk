@@ -15,6 +15,8 @@ type Answer = number | null;
 type SegmentAnswer = Answer | 'silence' | 'unfinished' | 'rubbish';
 let segment: (seconds: number) => SegmentAnswer;
 let audioPlaylist: Answer;
+/** The newest segments that Twitch lists from `from` to `to` (s) are ads, which the filter removes. */
+let adBreak: { from: number; to: number };
 let quality: 'auto' | 'audio';
 /** The browser hands the media source over; it does not for a window that was never shown. */
 let opens: boolean;
@@ -37,8 +39,13 @@ https://video.ttvnw.net/audio.m3u8`;
 /** 30 s of a live stream that goes on, or a whole video. */
 function playlist(live: boolean): string {
   const first = live ? 1000 + Math.floor(now() / 2) : 0;
-  const lines = ['#EXTM3U', '#EXT-X-TARGETDURATION:2', `#EXT-X-MEDIA-SEQUENCE:${first}`];
-  for (let n = first; n < first + 15; n++) lines.push('#EXTINF:2.000,live', `https://video.ttvnw.net/${n}.ts`);
+  const lines = ['#EXTM3U', '#EXT-X-TARGETDURATION:6', `#EXT-X-MEDIA-SEQUENCE:${first}`];
+  for (let n = first; n < first + 15; n++) {
+    const listedAt = (n - 1014) * 2;
+    lines.push(`#EXT-X-PROGRAM-DATE-TIME:${new Date(startedAt + listedAt * 1000).toISOString()}`);
+    lines.push(`#EXTINF:2.000,${listedAt >= adBreak.from && listedAt < adBreak.to ? 'Amazon' : 'live'}`);
+    lines.push(`https://video.ttvnw.net/${n}.ts`);
+  }
   return [...lines, ...(live ? [] : ['#EXT-X-ENDLIST'])].join('\n');
 }
 
@@ -174,6 +181,7 @@ beforeEach(() => {
   startedAt = Date.now();
   segment = () => 200;
   audioPlaylist = 200;
+  adBreak = { from: 0, to: 0 };
   quality = 'auto';
   opens = true;
   ahead = () => 0;
@@ -289,8 +297,23 @@ it('a stream whose answers never end again shows the error 20 s after a long buf
   ahead = (seconds) => (Number.isNaN(since()) ? 70 : Math.max(0, 70 - (seconds - since())));
   const told = await play('live', 300);
   expect(told.map((event) => event.cause)).toEqual(['filter', 'segmentsStalled']);
-  expect(told[0]!.at - since()).toBeGreaterThanOrEqual(90);
-  expect(told[0]!.at - since()).toBeLessThan(94);
+  // The picture counts as standing with less than 1 s left.
+  expect(told[0]!.at - since()).toBeGreaterThanOrEqual(89);
+  expect(told[0]!.at - since()).toBeLessThan(93);
+});
+
+// In a break the filter removes hls.js has nothing new to ask for, so it gets over the last segment before
+// it only some time after the break.
+it('the last segment before a break that the filter removes may hang: no failure', async () => {
+  adBreak = { from: 42, to: 76 };
+  const asked: SegmentAnswer[] = [];
+  segment = (seconds) => {
+    asked.push(seconds >= 40 && seconds < adBreak.to ? 'unfinished' : 200);
+    return asked.at(-1)!;
+  };
+  expect(await play('live', 200)).toEqual([]);
+  expect(asked.filter((answer) => answer === 'unfinished')).toHaveLength(1);
+  expect(asked.at(-1)).toBe(200);
 });
 
 it('a stream that plays on after sleep is no failure', async () => {
