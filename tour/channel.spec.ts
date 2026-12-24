@@ -154,12 +154,27 @@ test('the kinds switch the videos', async () => {
   );
   // Tiles, "no highlights", or the failure view when Twitch answers "service error" (it does now
   // and then): the step is about switching, not about Twitch's lists or their speed.
-  await expect(front().locator('.video-tile, .empty-state').first()).toBeVisible({ timeout: 35_000 });
-  await front().getByRole('radio', { name: browse.channel.kind.ARCHIVE }).click();
-  await expect(front().getByRole('radio', { name: browse.channel.kind.ARCHIVE })).toHaveAttribute(
-    'aria-checked',
-    'true',
-  );
+  const answer = front().locator('.video-tile, .empty-state');
+  await expect(answer.first()).toBeVisible({ timeout: 35_000 });
+  const archive = front().getByRole('radio', { name: browse.channel.kind.ARCHIVE });
+  // What the highlights brought is gone the moment the other kind is chosen: under it, it would be the
+  // wrong list, if only for a moment (CI on Windows, 2026-12-24).
+  await answer.evaluateAll((elements) => elements.forEach((element) => element.setAttribute('data-tour-old', '')));
+  await archive.evaluate((radio) => {
+    const seen = window as unknown as { tourOldList: boolean | null };
+    seen.tourOldList = null;
+    new MutationObserver((_changes, observer) => {
+      if (radio.getAttribute('aria-checked') !== 'true') return;
+      seen.tourOldList = document.querySelector('[data-tour-old]') !== null;
+      observer.disconnect();
+    }).observe(radio, { attributes: true });
+  });
+  await archive.click();
+  await expect(archive).toHaveAttribute('aria-checked', 'true');
+  expect(
+    await page.evaluate(() => (window as unknown as { tourOldList: boolean | null }).tourOldList),
+    'the highlights still stand there with the other kind chosen',
+  ).toBe(false);
   await archiveTiles();
 });
 

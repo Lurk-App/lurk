@@ -17,16 +17,18 @@ export interface Loader<T> {
   reload(): void;
 }
 
+type List<T> = Omit<Loader<T>, 'reload'>;
+
+/** Nothing has arrived for the key yet. */
+const blank: List<never> = { items: [], loading: true, loaded: false, error: null, failure: null };
+
 /** `key` names what is asked; a new key loads again from scratch. Null waits (settings not read yet). */
 export function useLoader<T>(key: string | null, load: () => Promise<T[]>): Loader<T> {
   const { t } = useTranslation('common');
-  const [state, setState] = useState<Omit<Loader<T>, 'reload'>>({
-    items: [],
-    loading: true,
-    loaded: false,
-    error: null,
-    failure: null,
-  });
+  // With the key it was asked for: a page is drawn with its new key before what the effect below sets is
+  // drawn too (after a click, a frame later), and until then the list of the key before must not stand
+  // under the new one.
+  const [kept, setKept] = useState<{ key: string | null; list: List<T> }>({ key: null, list: blank });
   const latest = useRef(0);
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -34,32 +36,35 @@ export function useLoader<T>(key: string | null, load: () => Promise<T[]>): Load
   const run = useCallback(
     (fresh: boolean) => {
       const request = ++latest.current;
-      setState((previous) =>
+      setKept((previous) => ({
+        key,
         // A retry keeps the failure on screen until a load succeeds (as the macOS app's loader).
-        fresh
-          ? { items: [], loading: true, loaded: false, error: null, failure: null }
-          : { ...previous, loading: true },
-      );
+        list: fresh || previous.key !== key ? blank : { ...previous.list, loading: true },
+      }));
       loadRef.current().then(
         (items) => {
-          if (request === latest.current) setState({ items, loading: false, loaded: true, error: null, failure: null });
+          if (request === latest.current)
+            setKept({ key, list: { items, loading: false, loaded: true, error: null, failure: null } });
         },
         (error: unknown) => {
           if (request !== latest.current) return;
           // A refresh that fails keeps what was there, with the failure above it (as the macOS
           // app's LoaderStatus). Twitch's own messages are technical English, so the page says
           // what to do instead.
-          setState((previous) => ({
-            items: previous.items,
-            loading: false,
-            loaded: true,
-            error: t('connectionFailed'),
-            failure: readFailure(error),
+          setKept((previous) => ({
+            key,
+            list: {
+              items: previous.list.items,
+              loading: false,
+              loaded: true,
+              error: t('connectionFailed'),
+              failure: readFailure(error),
+            },
           }));
         },
       );
     },
-    [t],
+    [key, t],
   );
 
   useEffect(() => {
@@ -67,5 +72,5 @@ export function useLoader<T>(key: string | null, load: () => Promise<T[]>): Load
   }, [key, run]);
 
   const reload = useCallback(() => run(false), [run]);
-  return { ...state, reload };
+  return { ...(kept.key === key ? kept.list : blank), reload };
 }
