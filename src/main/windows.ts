@@ -153,8 +153,10 @@ export function sendCommand(command: AppCommand): void {
     target.webContents.send(Channel.command, command);
 }
 
-/** One settings window: a second open brings it to the front. */
-/** Without a tab: the window opens on the tab used last, as on macOS; only "Lurk anpassen …" names one. */
+/**
+ * One settings window: a second open brings it to the front. Without a tab it opens on the tab used
+ * last, as on macOS; only "Lurk anpassen …" names one.
+ */
 export function openSettingsWindow(tab?: SettingsTab): void {
   if (settingsWindow) {
     if (settingsWindow.isMinimized()) settingsWindow.restore();
@@ -289,7 +291,8 @@ export function announceDataNotice(): void {
 
 /** Watch time as it is counted: only the settings window shows it (the ranking). */
 export function sendWatchTime(watchTime: Record<string, number>): void {
-  settingsWindow?.webContents.send(Channel.libraryWatchTimeChanged, watchTime);
+  if (settingsWindow && !settingsWindow.isDestroyed())
+    settingsWindow.webContents.send(Channel.libraryWatchTimeChanged, watchTime);
 }
 
 /** After a settings change: the native frame follows, and every window gets the new settings. */
