@@ -13,14 +13,18 @@ import enFollows from '../locales/en/follows.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
 import lurk from '../package.json' with { type: 'json' };
 import { startLurk } from './launch';
-import { json, startServer, type Answer, type Asked, type TourServer } from './server';
+import { json, startProxy, startServer, type Answer, type Asked, type TourProxy, type TourServer } from './server';
 
 let server: TourServer;
+let proxy: TourProxy;
 let app: ElectronApplication;
 let page: Page;
 let dataDir: string;
 
 const channel = { id: '99999999999999', login: 'lurktour', displayName: 'Lurktour', profileImageURL: null };
+const system = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }[process.platform as string];
+/** The name Lurk gives itself. */
+const own = `Lurk/${lurk.version} (${system})`;
 const inFolder = (name: string) => path.join(dataDir, name);
 const subscribed = () =>
   writeFileSync(
@@ -146,9 +150,10 @@ function cookiesOnDisk(): number[] {
 
 test.beforeAll(async () => {
   server = await startServer(answer);
+  proxy = await startProxy(server);
 });
 
-test.afterAll(() => server.close());
+test.afterAll(() => Promise.all([server.close(), proxy.close()]));
 
 test.beforeEach(() => {
   dataDir = mkdtempSync(path.join(os.tmpdir(), 'lurk-tour-'));
@@ -281,14 +286,35 @@ test('every request carries the name of Lurk and none of a browser, whoever asks
   await askFromMain();
   await askFromPage();
   await allArrived(1);
-  const system = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }[process.platform as string];
-  const own = `Lurk/${lurk.version} (${system})`;
   const names = server.asked.map(({ host, path, headers }) => {
     const hints = Object.keys(headers).filter((name) => name.startsWith('sec-ch-ua'));
     return [`${host}${path}`, headers['user-agent'], ...hints];
   });
   expect(names).toContainEqual(['gql.twitch.tv/gql', own]);
   expect(names).toEqual(names.map(([address]) => [address, own]));
+});
+
+test('a proxy in between reads the name of Lurk too, whoever asks and in whichever session', async () => {
+  ({ app, page } = await startLurk(dataDir, ...server.flags(dataDir), proxy.flag));
+  await askFromMain();
+  await askFromPage();
+  await allArrived(1);
+  const names = proxy.asked.map(({ host, headers }) => [host, headers['user-agent']]);
+  expect(new Set(names.map(([host]) => host))).toEqual(new Set(server.asked.map(({ host }) => host)));
+  // No session uses another one's connections: one each for the default session, the sign-in's and two later ones.
+  expect(names.filter(([host]) => host === 'main.lurk.invalid').length).toBeGreaterThanOrEqual(4);
+  expect(names).toEqual(names.map(([host]) => [host, own]));
+});
+
+test('pages and their workers still read the name of Chromium: the player goes by its version', async () => {
+  await start();
+  const names = await page.evaluate(async () => {
+    const worker = new Worker(URL.createObjectURL(new Blob(['postMessage(navigator.userAgent)'])));
+    const inWorker = await new Promise((resolve) => (worker.onmessage = ({ data }) => resolve(data)));
+    return [navigator.userAgent, inWorker];
+  });
+  const chromium = expect.stringContaining(`Chrome/${await app.evaluate(() => process.versions.chrome)} `);
+  expect(names).toEqual([chromium, chromium]);
 });
 
 test('no cookie is sent back or kept, whoever asks and in whichever session', async () => {

@@ -1,4 +1,5 @@
-// The name a request carries (User-Agent); src/main/network.ts asks for it before every request.
+// The name a request carries (User-Agent); src/main/network.ts asks for it before every request. What
+// passes no listener there, such as the question to a proxy, carries Lurk's own name.
 //
 // Lurk gives its own name, its version and the system, not the exact builds of Electron and Chromium. It
 // never passes for a browser or for a service's own page: a service that refuses the name gets no other
@@ -26,9 +27,14 @@ export interface NameRow {
 
 const systems: Record<Platform, string> = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' };
 
+/** Lurk's own name. */
+export function lurkName(version: string, platform: Platform): string {
+  return `Lurk/${version} (${systems[platform]})`;
+}
+
 /** The first row that fits a request counts, and the last one fits all. */
-export function nameTable(version: string, platform: Platform): NameRow[] {
-  return [{ asking: {}, userAgent: `Lurk/${version} (${systems[platform]})` }];
+export function nameTable(own: string): NameRow[] {
+  return [{ asking: {}, userAgent: own }];
 }
 
 export function userAgentFor(asking: Asking, table: readonly NameRow[]): string {

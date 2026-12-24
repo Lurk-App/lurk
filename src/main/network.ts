@@ -8,7 +8,7 @@
 import { app, session, type Session } from 'electron';
 import type { Platform } from '@shared/ipc';
 import { disabledFeatures, hasHeader, withoutHeader } from '@shared/network';
-import { nameTable, userAgentFor, withUserAgent } from '@shared/userAgent';
+import { lurkName, nameTable, userAgentFor, withUserAgent } from '@shared/userAgent';
 import { blocker } from './blocker';
 import { devPolicyFor, restrictPermissions } from './security';
 
@@ -26,6 +26,9 @@ export function guardNetwork(): void {
     disabledFeatures(commandLine.getSwitchValue('disable-features'), ['Reporting', 'NetworkErrorLogging']),
   );
   app.on('session-created', guard);
+  // A page's scripts would read the session's name. hls.js goes by Chromium's version there; what the page
+  // sends gets its name in the listener all the same.
+  app.on('web-contents-created', (_event, contents) => contents.setUserAgent(app.userAgentFallback));
 }
 
 /**
@@ -47,7 +50,8 @@ export function clearCache(): Promise<void> {
 }
 
 function guard(target: Session): void {
-  const userAgents = nameTable(app.getVersion(), process.platform as Platform);
+  const own = lurkName(app.getVersion(), process.platform as Platform);
+  const userAgents = nameTable(own);
   restrictPermissions(target);
   // Lurk's fields do not use it, and on Windows and Linux Chromium may download its dictionaries.
   target.setSpellCheckerEnabled(false);
@@ -55,6 +59,9 @@ function guard(target: Session): void {
   target.webRequest.onBeforeRequest(web, (details, callback) => {
     callback(blocker.blocks(details) ? { cancel: true } : {});
   });
+  // For what passes no listener: a proxy is asked for each connection in plain text, and its script (PAC)
+  // is fetched before the first one.
+  target.setUserAgent(own);
   // No cookies: none is sent and none is kept, whoever asks.
   target.webRequest.onBeforeSendHeaders(web, ({ url, initiatorOrigin, requestHeaders }, callback) => {
     const userAgent = userAgentFor(

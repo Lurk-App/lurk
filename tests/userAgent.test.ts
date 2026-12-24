@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nameTable, userAgentFor, withUserAgent, type Asking, type NameRow } from '@shared/userAgent';
+import { lurkName, nameTable, userAgentFor, withUserAgent, type Asking, type NameRow } from '@shared/userAgent';
 
 describe("the name Lurk's requests carry", () => {
   const page = 'lurk://app';
@@ -18,9 +18,9 @@ describe("the name Lurk's requests carry", () => {
   ];
 
   it.each(askings)('is its own to everyone: %s', (_what, asking) => {
-    expect(userAgentFor(asking, nameTable('0.9.0', 'darwin'))).toBe('Lurk/0.9.0 (macOS)');
-    expect(userAgentFor(asking, nameTable('1.2.3', 'win32'))).toBe('Lurk/1.2.3 (Windows)');
-    expect(userAgentFor(asking, nameTable('1.2.3-beta.1', 'linux'))).toBe('Lurk/1.2.3-beta.1 (Linux)');
+    expect(userAgentFor(asking, nameTable(lurkName('0.9.0', 'darwin')))).toBe('Lurk/0.9.0 (macOS)');
+    expect(userAgentFor(asking, nameTable(lurkName('1.2.3', 'win32')))).toBe('Lurk/1.2.3 (Windows)');
+    expect(userAgentFor(asking, nameTable(lurkName('1.2.3-beta.1', 'linux')))).toBe('Lurk/1.2.3-beta.1 (Linux)');
   });
 
   it('can differ by session, host and the page that asks, and the first row that fits counts', () => {

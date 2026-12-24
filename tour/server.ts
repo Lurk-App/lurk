@@ -4,8 +4,14 @@
 
 import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import { createServer } from 'node:https';
-import type { IncomingHttpHeaders, IncomingMessage, OutgoingHttpHeaders } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import {
+  createServer as createProxy,
+  type IncomingHttpHeaders,
+  type IncomingMessage,
+  type OutgoingHttpHeaders,
+} from 'node:http';
+import { connect, type AddressInfo } from 'node:net';
+import { pipeline } from 'node:stream';
 
 export interface Asked {
   host: string;
@@ -22,11 +28,19 @@ export interface Answer {
   body?: string | Buffer;
 }
 export interface TourServer {
+  port: number;
   asked: Asked[];
   /** The requests that brought a cookie back, with the cookies' names. */
   cookiesSent(): string[];
-  /** Electron's flags that lead `hosts` ("*": every one) here; `dataDir` as in startLurk. */
+  /** Electron's flags that lead `hosts` ("*": every one, none: a proxy does it) here; `dataDir` as in startLurk. */
   flags(dataDir: string, ...hosts: string[]): string[];
+  close(): Promise<void>;
+}
+export interface TourProxy {
+  /** The connections it was asked for: each request for one travels in plain text. */
+  asked: Pick<Asked, 'host' | 'headers'>[];
+  /** Electron's flag that sends every session through it. */
+  flag: string;
   close(): Promise<void>;
 }
 
@@ -94,6 +108,7 @@ export async function startServer(answer: (asked: Asked) => Answer | Promise<Ans
   const { port } = server.address() as AddressInfo;
 
   return {
+    port,
     asked,
     cookiesSent: () =>
       asked.flatMap(({ host, path, headers }) =>
@@ -110,6 +125,23 @@ export async function startServer(answer: (asked: Asked) => Answer | Promise<Ans
         server.close(() => resolve());
         server.closeAllConnections();
       }),
+  };
+}
+
+/** A proxy, as companies and schools have one: it leads every connection to the server, whatever its host. */
+export async function startProxy({ port }: TourServer): Promise<TourProxy> {
+  const asked: TourProxy['asked'] = [];
+  const proxy = createProxy().on('connect', ({ url = '', headers }, socket) => {
+    asked.push({ host: url.replace(/:\d+$/, ''), headers });
+    socket.write('HTTP/1.1 200 Connection established\r\n\r\n');
+    // Either end may close as it likes.
+    pipeline(socket, connect(port, '127.0.0.1'), socket, () => undefined);
+  });
+  await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+  return {
+    asked,
+    flag: `--proxy-server=127.0.0.1:${(proxy.address() as AddressInfo).port}`,
+    close: () => new Promise((resolve) => proxy.close(() => resolve())),
   };
 }
 
