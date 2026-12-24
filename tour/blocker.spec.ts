@@ -14,7 +14,7 @@ import deSettings from '../locales/de/settings.json' with { type: 'json' };
 import enChat from '../locales/en/chat.json' with { type: 'json' };
 import enPlayer from '../locales/en/player.json' with { type: 'json' };
 import enSettings from '../locales/en/settings.json' with { type: 'json' };
-import { passToTwitch, playFromSearch, searchableLiveStreams } from './live';
+import { filterFailedOnly, passToTwitch, playFromSearch, searchableLiveStreams } from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 const blockedHost = 'lurk-tour-blocked.example';
@@ -50,6 +50,8 @@ test.beforeAll(async () => {
   });
   mkdirSync(screenshots, { recursive: true });
 });
+
+test.afterEach(() => filterFailedOnly(page, 0));
 
 test.afterAll(async () => {
   await app?.close();

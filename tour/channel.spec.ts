@@ -15,7 +15,7 @@ import enCommon from '../locales/en/common.json' with { type: 'json' };
 import enSettings from '../locales/en/settings.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
 import type { LiveStream } from '../src/shared/models';
-import { askAgain, channelShown, passToTwitch, playing, type TwitchNotes } from './live';
+import { askAgain, channelShown, filterFailedOnly, passToTwitch, playing, type TwitchNotes } from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 let app: ElectronApplication;
@@ -83,6 +83,8 @@ test.beforeAll(async () => {
   twitch = await passToTwitch(app);
   mkdirSync(screenshots, { recursive: true });
 });
+
+test.afterEach(() => filterFailedOnly(page, 0));
 
 test.afterAll(async () => {
   await app?.close();

@@ -349,6 +349,38 @@ function failureWords(line: string, { player, common }: Texts): string {
   return own.includes(line) ? `"${line}"` : "with another message of Twitch's";
 }
 
+type PageNotes = { tourFilterFailures?: number };
+
+/**
+ * Counts in the page from now on how often Lurk says that its filter failed for what plays. The notice
+ * goes after 7 s and the stream plays on unfiltered, so nothing a step looks at later would show it.
+ */
+const noteFilterFailures = (page: Page): Promise<void> =>
+  page.evaluate(
+    (notices) => {
+      const notes = window as unknown as PageNotes;
+      if (notes.tourFilterFailures !== undefined) return;
+      notes.tourFilterFailures = 0;
+      let shows = false;
+      new MutationObserver(() => {
+        const showed = shows;
+        shows = notices.includes(document.querySelector('.stage-toast [role="status"]')?.textContent ?? '');
+        if (shows && !showed) notes.tourFilterFailures! += 1;
+      }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    },
+    [dePlayer.blockerFailed, enPlayer.blockerFailed],
+  );
+
+/**
+ * After every step of a tour that plays streams: since the first of them Lurk has said that its filter
+ * failed only as often as the tour made it fail. Once more is a false alarm of Lurk's, and nothing else
+ * would tell.
+ */
+export async function filterFailedOnly(page: Page, times: number): Promise<void> {
+  const failures = await page.evaluate(() => (window as unknown as PageNotes).tourFilterFailures ?? 0);
+  expect(failures, 'how often Lurk said that its filter failed for the stream').toBe(times);
+}
+
 /** One look at the player. Only `failure` may hold words that are not Lurk's (see failureWords). */
 interface Look {
   /** The page's clock (ms) and the stream's time (s). */
@@ -360,12 +392,14 @@ interface Look {
   hiding: boolean;
   /** The line under the error screen's title, '' without one; null without an error screen. */
   failure: string | null;
+  /** How often Lurk has said that its filter failed (noteFilterFailures). */
+  filterFailures: number;
   video: string;
 }
 
 const look = (page: Page, player: typeof enPlayer): Promise<Look> =>
   page.evaluate(
-    (hidingTitles) => {
+    ({ hidingTitles, filterFailed }) => {
       const stage = document.querySelector('.player-page .stage');
       const video = document.querySelector<HTMLVideoElement>('video.stage-video:not(.stage-clip)');
       const parts = Object.entries({
@@ -380,6 +414,8 @@ const look = (page: Page, player: typeof enPlayer): Promise<Look> =>
       const titles = [...(stage?.querySelectorAll('.banner-title') ?? [])].map((title) => title.textContent ?? '');
       // The other banners name channels.
       for (const title of titles) parts.push(hidingTitles.includes(title) ? `"${title}"` : 'another banner');
+      const notice = stage?.querySelector('.stage-toast [role="status"]')?.textContent ?? '';
+      if (notice !== '') parts.push(notice === filterFailed ? `"${notice}"` : 'another notice');
       const failed = stage?.querySelector('.empty-state');
       const buffered = video?.buffered.length ? video.buffered.end(video.buffered.length - 1) : 0;
       return {
@@ -388,6 +424,7 @@ const look = (page: Page, player: typeof enPlayer): Promise<Look> =>
         parts: stage ? parts.join(' + ') || 'nothing' : 'no player',
         hiding: titles.some((title) => hidingTitles.includes(title)),
         failure: failed ? (failed.querySelector('.empty-state-text')?.textContent ?? '') : null,
+        filterFailures: (window as unknown as PageNotes).tourFilterFailures ?? 0,
         video: video
           ? `at ${video.currentTime.toFixed(1)} s, ${video.paused ? 'paused' : 'not paused'}, ` +
             `buffered to ${buffered.toFixed(1)} s, readyState ${video.readyState}, ` +
@@ -395,7 +432,7 @@ const look = (page: Page, player: typeof enPlayer): Promise<Look> =>
           : 'none',
       };
     },
-    [player.prerollTitle, player.midrollTitle],
+    { hidingTitles: [player.prerollTitle, player.midrollTitle], filterFailed: player.blockerFailed },
   );
 
 /** The answer, or null after 5 s: a page that hangs must not keep a step from failing with its facts. */
@@ -412,13 +449,14 @@ const adAllowance = 200_000;
  * the notes have the ad) the clock stands still; as soon as one of the two is gone it goes on. At an
  * error screen that names Twitch's own answer ("service error" and "service timeout", CI 2026-11-24)
  * "Erneut versuchen" is pressed as a person would, up to three times and at least 10 s apart. At any other
- * the wait fails at once: a press would hide a failure of Lurk's.
+ * the wait fails at once: a press would hide a failure of Lurk's. With `filterHolds` it also fails at once
+ * when Lurk says that its filter failed: the picture that comes then is unfiltered.
  */
 async function pictureRuns(
   page: Page,
   twitch: TwitchNotes,
   channel: string | null,
-  wait: { past: number; limit: number; pressedAt?: number },
+  wait: { past: number; limit: number; pressedAt?: number; filterHolds?: boolean },
 ): Promise<void> {
   const words = await texts(page);
   const retry = page
@@ -452,6 +490,7 @@ async function pictureRuns(
       const moved = last && last.time > wait.past ? seen.time - last.time : 0;
       if (last && moved > 0 && moved < (seen.clock - last.clock) / 1000 + 0.5) played += moved;
       last = seen;
+      if (wait.filterHolds && seen.filterFailures > 0) break;
       if (seen.time > wait.past && played >= 1) return;
       if (seen.time > wait.past && !reached) {
         reached = true;
@@ -478,17 +517,23 @@ async function pictureRuns(
     `The stage: ${course.slice(-12).join('; ')}`,
     `The error screen: ${last && last.failure !== null ? failureWords(last.failure, words) : 'none'}; ` +
       `presses of "${words.player.retry}": ${presses}`,
+    `Lurk said that its filter failed: ${last?.filterFailures ?? 0} times`,
     `The stream's video: ${last?.video ?? 'not seen'}`,
     `Twitch: ${sessions ? sessionsNow(sessions).map(sessionFacts).join('. ') || 'no session' : 'no answer from the main process'}`,
     `Waited ${((lookedAt - started) / 1000).toFixed(1)} s, ${(stood / 1000).toFixed(1)} s of them for Twitch's own ad`,
   ].join('\n');
+  if (wait.filterHolds) expect(last?.filterFailures ?? 0, facts).toBe(0);
   expect(last?.time ?? 0, facts).toBeGreaterThan(wait.past);
   expect(played, facts).toBeGreaterThanOrEqual(1);
 }
 
-/** Waits until the player's picture is past `seconds` and runs. `channel` is whose stream plays, null for a video. */
+/**
+ * Waits until the player's picture is past `seconds` and runs, with the filter if there is one. `channel` is
+ * whose stream plays, null for a video.
+ */
 export async function playing(page: Page, twitch: TwitchNotes, channel: string | null, seconds: number): Promise<void> {
-  await pictureRuns(page, twitch, channel, { past: seconds, limit: 60_000 });
+  await noteFilterFailures(page);
+  await pictureRuns(page, twitch, channel, { past: seconds, limit: 60_000, filterHolds: true });
 }
 
 /** "Erneut versuchen" at the error screen a step brought about: the error goes, and the stream plays. */

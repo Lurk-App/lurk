@@ -30,6 +30,7 @@ import {
   channelShown,
   chooseQuality,
   enterPictureInPicture,
+  filterFailedOnly,
   front,
   leavePictureInPicture,
   noteTwitch,
@@ -175,6 +176,8 @@ test.beforeAll(async () => {
   });
   mkdirSync(screenshots, { recursive: true });
 });
+
+test.afterEach(() => filterFailedOnly(page, 0));
 
 test.afterAll(async () => {
   if (app) {

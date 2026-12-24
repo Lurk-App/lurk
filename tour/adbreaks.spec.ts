@@ -24,6 +24,7 @@ import enShell from '../locales/en/shell.json' with { type: 'json' };
 import {
   chooseQuality,
   enterPictureInPicture,
+  filterFailedOnly,
   leavePictureInPicture,
   noteTwitch,
   openFromSearch,
@@ -44,6 +45,8 @@ let player: typeof enPlayer;
 let shell: typeof enShell;
 let common: typeof enCommon;
 let login: string;
+/** How often the tour has made Lurk's filter fail. */
+let madeFail = 0;
 
 interface TourAds {
   /** Which sessions get the ad: every one, or only one ("embed" the first, "popout" the second source). */
@@ -338,6 +341,8 @@ test.beforeAll(async () => {
   });
   mkdirSync(screenshots, { recursive: true });
 });
+
+test.afterEach(() => filterFailedOnly(page, madeFail));
 
 test.afterAll(async () => {
   // A picture-in-picture window a failed step left open.
@@ -894,6 +899,7 @@ test('a failure while the filter prunes plays the stream on unfiltered', async (
   await setFault('frozen', 'embed');
   // As on macOS, a warning says so (7 s, with the warning symbol).
   await expect(page.getByRole('status').filter({ hasText: player.blockerFailed })).toBeVisible({ timeout: 90_000 });
+  madeFail += 1;
   await expect(page.locator('.toast.is-visible .toast-icon.is-error')).toBeVisible();
   await page.screenshot({ path: path.join(screenshots, 'player-ungefiltert.png') });
   await expect.poll(videoSource, { timeout: 30_000 }).not.toBe(before);

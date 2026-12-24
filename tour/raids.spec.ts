@@ -20,7 +20,14 @@ import path from 'node:path';
 import deChat from '../locales/de/chat.json' with { type: 'json' };
 import enChat from '../locales/en/chat.json' with { type: 'json' };
 import type { ChannelRef } from '../src/shared/models';
-import { passToTwitch, playFromSearch, playing, searchableLiveStreams, type TwitchNotes } from './live';
+import {
+  filterFailedOnly,
+  passToTwitch,
+  playFromSearch,
+  playing,
+  searchableLiveStreams,
+  type TwitchNotes,
+} from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 let app: ElectronApplication;
@@ -61,6 +68,8 @@ test.beforeAll(async () => {
   });
   mkdirSync(screenshots, { recursive: true });
 });
+
+test.afterEach(() => filterFailedOnly(page, 0));
 
 test.afterAll(async () => {
   await app?.close();

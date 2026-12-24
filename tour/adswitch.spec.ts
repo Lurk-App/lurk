@@ -22,6 +22,7 @@ import {
   askAgain,
   chooseQuality,
   enterPictureInPicture,
+  filterFailedOnly,
   leavePictureInPicture,
   liveStreams,
   noteTwitch,
@@ -367,6 +368,8 @@ test.beforeAll(async () => {
   });
   mkdirSync(screenshots, { recursive: true });
 });
+
+test.afterEach(() => filterFailedOnly(page, 0));
 
 test.afterAll(async () => {
   // A picture-in-picture window a failed step left open.
