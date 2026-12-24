@@ -7,7 +7,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import deFollows from '../locales/de/follows.json' with { type: 'json' };
+import deShell from '../locales/de/shell.json' with { type: 'json' };
 import enFollows from '../locales/en/follows.json' with { type: 'json' };
+import enShell from '../locales/en/shell.json' with { type: 'json' };
 import { startLurk } from './launch';
 import { json, startServer, type Answer, type Asked, type TourServer } from './server';
 
@@ -34,8 +36,14 @@ const reportAll = {
   NEL: JSON.stringify({ report_to: 'tour', max_age: 3600, success_fraction: 1, failure_fraction: 1 }),
 };
 
-function answer({ host }: Asked): Answer {
-  if (host === 'gql.twitch.tv') return json({ data: { users: [{ ...channel, stream: null, lastBroadcast: null }] } });
+/** Twitch's answers wait for this. */
+let twitchAnswers: Promise<void>;
+
+async function answer({ host }: Asked): Promise<Answer> {
+  if (host === 'gql.twitch.tv') {
+    await twitchAnswers;
+    return json({ data: { users: [{ ...channel, stream: null, lastBroadcast: null }] } });
+  }
   if (host.endsWith('reporting.lurk.invalid')) return { headers: reportAll };
   return json({});
 }
@@ -53,6 +61,7 @@ test.afterAll(() => server.close());
 test.beforeEach(() => {
   dataDir = mkdtempSync(path.join(os.tmpdir(), 'lurk-tour-'));
   server.asked.length = 0;
+  twitchAnswers = Promise.resolve();
 });
 
 test.afterEach(async () => {
@@ -82,6 +91,36 @@ test('an own filter stops the first request of a start, and the sign-in of "Von 
   // What is not blocked arrives; of the rest the server heard nothing.
   await app.evaluate(({ net }) => net.fetch('https://free.lurk.invalid/').then(({ status }) => status));
   expect(server.asked.map(({ host }) => host)).toEqual(['free.lurk.invalid']);
+});
+
+test('a start asks for the subscriptions once, and "Abos" asks again when the answer is old', async () => {
+  subscribed();
+  // Twitch answers once the page shows and knows of the question, as in real use.
+  let release = () => {};
+  twitchAnswers = new Promise((resolve) => (release = resolve));
+  await start();
+  await expect(page.locator('.header-icon-button:disabled')).toBeVisible();
+  const questions = () => server.asked.filter(({ body }) => body.includes('users(ids:')).length;
+  expect(questions()).toBe(1);
+  release();
+  await page.waitForTimeout(2000);
+  expect(questions()).toBe(1);
+
+  const { nav } = (await page.evaluate(() => document.documentElement.lang)) === 'de' ? deShell : enShell;
+  const leaveAndReturn = async () => {
+    for (const name of [nav.history, nav.subscriptions])
+      await page.getByRole('navigation').getByRole('button', { name, exact: true }).click();
+  };
+  await leaveAndReturn();
+  await page.waitForTimeout(1000);
+  expect(questions()).toBe(1);
+  // A minute and a bit later, for the page.
+  await page.evaluate(() => {
+    const now = Date.now.bind(Date);
+    Date.now = () => now() + 61_000;
+  });
+  await leaveAndReturn();
+  await expect.poll(questions).toBe(2);
 });
 
 test('every session has the network filter and no spell checker, a later one too', async () => {

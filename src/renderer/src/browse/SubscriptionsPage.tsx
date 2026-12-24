@@ -42,11 +42,13 @@ export function SubscriptionsPage({
   const refresh = useCallback(() => window.lurk.subscriptions.refresh(), []);
   useRefreshCommand(active, refresh);
 
-  // The status loads when the page shows, unless the last answer is under a minute old.
+  // The status loads when the page shows, unless the last answer is under a minute old or the next one
+  // is on its way: at Lurk's start the main process has asked already.
   const lastRefresh = live?.lastRefresh ?? null;
+  const refreshing = live?.refreshing ?? false;
   const haveLive = live !== null;
   useEffect(() => {
-    if (!active || !haveLive) return;
+    if (!active || !haveLive || refreshing) return;
     if (!lastRefresh || Date.now() - Date.parse(lastRefresh) > freshForMs) refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the page comes to the front
   }, [active, haveLive]);
