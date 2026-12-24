@@ -1,8 +1,8 @@
 // Tour, part "follows": "Von Twitch übernehmen" with the device code. The tour answers Twitch's
 // sign-in and follows itself – a server on this computer (server.ts) stands for their two hosts –
-// so no real code, token or account is involved. It checks the window, the code, reading, the revokes before subscribing, the question, the
-// failures, a late token and that nothing of the sign-in stays in the data folder. Needs network
-// only for the channels' live status. Screenshots in tour/out/<platform>/.
+// so no real code, token or account is involved. It checks the window, the code, reading, the revokes
+// before subscribing, the question, the failures, a late token and that nothing of the sign-in stays in
+// the data folder. Needs network only for the channels' live status. Screenshots in tour/out/<platform>/.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
