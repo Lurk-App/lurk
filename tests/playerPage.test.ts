@@ -94,6 +94,7 @@ const channel = (startedAt: string | null): ChannelDetails => ({
 });
 const morning = '2026-12-24T08:00:00Z';
 const noon = '2026-12-24T12:00:00Z';
+const evening = '2026-12-24T18:00:00Z';
 
 /** What Twitch answers next when the page asks for the channel; an error is no answer. */
 let answers: (ChannelDetails | Error)[];
@@ -179,6 +180,17 @@ describe('a live stream that is over', () => {
     expect(engines).toHaveLength(2);
     expect(page.textContent).toContain(text.failedTitle);
     expect(page.textContent).toContain(text.retry);
+  });
+
+  it('is started anew once for each broadcast, however many come', async () => {
+    for (const next of [noon, evening]) {
+      answers = [channel(next)];
+      await over();
+      await plays();
+    }
+    expect(engines.map((engine) => engine.started)).toEqual([true, true, true]);
+    expect(page.textContent).toContain(viewers);
+    expect(page.textContent).not.toContain(text.failedTitle);
   });
 
   it('says so when Twitch does not answer', async () => {
