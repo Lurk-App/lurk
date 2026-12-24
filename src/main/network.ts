@@ -6,11 +6,15 @@
 // replaces the first without a word.
 
 import { app, session, type Session } from 'electron';
+import type { Platform } from '@shared/ipc';
 import { disabledFeatures, hasHeader, withoutHeader } from '@shared/network';
+import { nameTable, userAgentFor, withUserAgent } from '@shared/userAgent';
 import { blocker } from './blocker';
 import { devPolicyFor, restrictPermissions } from './security';
 
 const web = { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] };
+/** What openSession called its sessions; every other one is the default session. */
+const sessionNames = new WeakMap<Session, string>();
 
 /** Must run before the app is ready: from then on no session exists without the rules. */
 export function guardNetwork(): void {
@@ -29,10 +33,13 @@ export function guardNetwork(): void {
  * proxy has to be set before the session's first request once Lurk has that setting.
  */
 export async function openSession(name: 'follows'): Promise<Session> {
-  return session.fromPartition(name, { cache: false });
+  const target = session.fromPartition(name, { cache: false });
+  sessionNames.set(target, name);
+  return target;
 }
 
 function guard(target: Session): void {
+  const userAgents = nameTable(app.getVersion(), process.platform as Platform);
   restrictPermissions(target);
   // Lurk's fields do not use it, and on Windows and Linux Chromium may download its dictionaries.
   target.setSpellCheckerEnabled(false);
@@ -41,8 +48,17 @@ function guard(target: Session): void {
     callback(blocker.blocks(details) ? { cancel: true } : {});
   });
   // No cookies: none is sent and none is kept, whoever asks.
-  target.webRequest.onBeforeSendHeaders(web, (details, callback) => {
-    callback({ requestHeaders: withoutHeader(details.requestHeaders, 'cookie') });
+  target.webRequest.onBeforeSendHeaders(web, ({ url, initiatorOrigin, requestHeaders }, callback) => {
+    const userAgent = userAgentFor(
+      {
+        session: sessionNames.get(target) ?? 'default',
+        host: new URL(url).hostname,
+        // Unlike the asking frame, still known when the page has closed meanwhile.
+        origin: initiatorOrigin ?? null,
+      },
+      userAgents,
+    );
+    callback({ requestHeaders: withUserAgent(withoutHeader(requestHeaders, 'cookie'), userAgent) });
   });
   target.webRequest.onHeadersReceived(web, (details, callback) => {
     const received = details.responseHeaders ?? {};

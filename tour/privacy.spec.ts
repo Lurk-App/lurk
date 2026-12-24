@@ -11,6 +11,7 @@ import deFollows from '../locales/de/follows.json' with { type: 'json' };
 import deShell from '../locales/de/shell.json' with { type: 'json' };
 import enFollows from '../locales/en/follows.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
+import lurk from '../package.json' with { type: 'json' };
 import { startLurk } from './launch';
 import { json, startServer, type Answer, type Asked, type TourServer } from './server';
 
@@ -261,6 +262,22 @@ test('Chromium reports no request to an address a service names', async () => {
     'default.reporting.lurk.invalid',
     'bare.reporting.lurk.invalid',
   ]);
+});
+
+test('every request carries the name of Lurk and none of a browser, whoever asks and in whichever session', async () => {
+  subscribed();
+  await start();
+  await askFromMain();
+  await askFromPage();
+  await allArrived(1);
+  const system = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }[process.platform as string];
+  const own = `Lurk/${lurk.version} (${system})`;
+  const names = server.asked.map(({ host, path, headers }) => {
+    const hints = Object.keys(headers).filter((name) => name.startsWith('sec-ch-ua'));
+    return [`${host}${path}`, headers['user-agent'], ...hints];
+  });
+  expect(names).toContainEqual(['gql.twitch.tv/gql', own]);
+  expect(names).toEqual(names.map(([address]) => [address, own]));
 });
 
 test('no cookie is sent back or kept, whoever asks and in whichever session', async () => {
