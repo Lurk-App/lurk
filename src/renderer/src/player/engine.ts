@@ -1442,7 +1442,8 @@ export class PlayerEngine {
     this.hls?.stopLoad();
     const showing = this.showing;
     // The first source's playlist: what plays, or its reader while the second source plays.
-    const primary = this.source === 'primary' ? this.raw : (this.watcher?.playlist ?? null);
+    const reader = this.source === 'backup' ? this.watcher : null;
+    const primary = this.source === 'primary' ? this.raw : (reader?.playlist ?? null);
     const step = fallbackStep({
       livePlayer: this.isLivePlayer,
       hiding: this.hiding !== null,
@@ -1452,6 +1453,7 @@ export class PlayerEngine {
       showing: showing !== null,
       primaryEdgeHasAd: primary !== null && edgeHasAd(primary),
       ended: this.raw?.ended === true,
+      primaryGoesOn: primary?.ended === false && reader?.isUnreadable(Date.now()) !== true,
       rebuildsLeft: this.rebuilds.available,
     });
     switch (step) {

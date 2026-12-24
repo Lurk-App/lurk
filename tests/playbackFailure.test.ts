@@ -378,6 +378,7 @@ describe('the failure ladder (the macOS app order)', () => {
     showing: false,
     primaryEdgeHasAd: false,
     ended: false,
+    primaryGoesOn: false,
     rebuildsLeft: true,
   };
 
@@ -428,6 +429,8 @@ describe('the failure ladder (the macOS app order)', () => {
   it('ends without blaming anyone once the stream is over', () => {
     expect(fallbackStep({ ...base, ended: true })).toBe('over');
     expect(fallbackStep({ ...base, ended: true, onBackup: true })).toBe('over');
+    // The second source's session alone has ended.
+    expect(fallbackStep({ ...base, ended: true, onBackup: true, primaryGoesOn: true })).toBe('primary');
     expect(fallbackStep({ ...base, ended: true, primaryEdgeHasAd: true, rebuildsLeft: false })).toBe('over');
     // A hidden break first runs out; the end of another channel is not the stream's.
     expect(fallbackStep({ ...base, ended: true, hiding: true })).toBe('hideAfterFailure');

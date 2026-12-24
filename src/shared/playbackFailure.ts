@@ -311,13 +311,16 @@ export function fallbackStep(input: {
   primaryEdgeHasAd: boolean;
   /** The playlist of what plays has its end tag. */
   ended: boolean;
+  /** The stream's first source goes on: its playlist can be read and has no end tag. */
+  primaryGoesOn: boolean;
   /** Another rebuild after a failure is allowed (failureRebuilds). */
   rebuildsLeft: boolean;
 }): FallbackStep {
   if (!input.livePlayer) return 'fatal';
   if (input.hiding) return 'hideAfterFailure';
-  // Its last segments go soon after it ends: nothing failed, and nobody is to blame.
-  if (input.ended && !input.showing) return 'over';
+  // Its last segments go soon after it ends: nothing failed, and nobody is to blame. The end of the second
+  // source's session alone is not the stream's.
+  if (input.ended && !input.showing && !input.primaryGoesOn) return 'over';
   if (!input.rebuildsLeft) return 'fatal';
   if (input.blockerOn && !input.showing && input.primaryEdgeHasAd) return 'hide';
   // While another channel shows, the second source is not what failed.

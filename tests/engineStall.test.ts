@@ -18,9 +18,10 @@ vi.setConfig({ testTimeout: 30_000 });
  */
 type Answer = number | null;
 type SegmentAnswer = Answer | 'silence' | 'unfinished' | 'rubbish';
-/** What a segment asked for then gets, by its number in the playlist. */
-let segment: (seconds: number, n: number) => SegmentAnswer;
-let audioPlaylist: Answer;
+/** What a segment asked for at that moment gets, in that session, by its number in the playlist. */
+let segment: (seconds: number, session: string, n: number) => SegmentAnswer;
+/** What a request for a media playlist gets, in that session. */
+let playlistAnswer: (session: string, audio: boolean) => Answer;
 /** How long Twitch takes to answer a playlist's request (ms). */
 let playlistMs: number;
 let quality: 'auto' | 'audio' | '1080' | '360' | '160';
@@ -32,8 +33,8 @@ let opens: boolean;
 let ahead: (seconds: number) => number;
 /** Whether the segment that comes `at` seconds into the stream is an ad, which the filter removes, in that session. */
 let ad: (at: number, session: string) => boolean;
-/** When the live stream ends. */
-let endsAt: number;
+/** When the live stream ends, in that session. */
+let endsAt: (session: string) => number;
 let adSwitch: boolean;
 let video: FakeVideo;
 /** When the viewer chooses another quality (s), by its height; null is "Automatisch". */
@@ -44,6 +45,9 @@ let shieldAt: number;
 let refusedFrom: number;
 let startedAt: number;
 const now = () => (Date.now() - startedAt) / 1000;
+
+/** The channel and the source whose session an address belongs to. */
+const sessionOf = (url: string) => url.split('?')[1]!;
 
 const rubbish = new Uint8Array(400);
 /** Two seconds of silence, as AAC frames (ADTS) that hls.js can take apart. */
@@ -59,14 +63,16 @@ const numberIn = (url: string) => parseInt(url.split('/').at(-1)!);
 
 /** 30 s of a live stream that goes on until it ends, or a whole video. */
 function playlist(live: boolean, session: string): string {
-  const first = live ? 1000 + Math.floor(Math.min(now(), endsAt) / 2) : 0;
+  const end = endsAt(session);
+  const first = live ? 1000 + Math.floor(Math.min(now(), end) / 2) : 0;
   const lines = ['#EXTM3U', '#EXT-X-TARGETDURATION:6', `#EXT-X-MEDIA-SEQUENCE:${first}`];
   for (let n = first; n < first + 15; n++) {
     const at = (n - 1014) * 2;
     lines.push(`#EXT-X-PROGRAM-DATE-TIME:${new Date(startedAt + at * 1000).toISOString()}`);
-    lines.push(`#EXTINF:2.000,${live && ad(at, session) ? 'Amazon|1' : 'live'}`, `https://video.ttvnw.net/${n}.ts`);
+    lines.push(`#EXTINF:2.000,${live && ad(at, session) ? 'Amazon|1' : 'live'}`);
+    lines.push(`https://video.ttvnw.net/${n}.ts?${session}`);
   }
-  return [...lines, ...(live && now() < endsAt ? [] : ['#EXT-X-ENDLIST'])].join('\n');
+  return [...lines, ...(live && now() < end ? [] : ['#EXT-X-ENDLIST'])].join('\n');
 }
 
 type Buffered = Pick<TimeRanges, 'length' | 'start' | 'end'>;
@@ -144,15 +150,17 @@ class FakeRequest {
   status = 0;
   response: ArrayBuffer | null = null;
   onreadystatechange: (() => void) | null = null;
+  private session = '';
   private n = NaN;
   open = (_method: string, url: string) => {
+    this.session = sessionOf(url);
     this.n = numberIn(url);
     this.readyState = 1;
   };
   abort = () => void (this.onreadystatechange = null);
   getAllResponseHeaders = () => '';
   send = () => {
-    const answer = segment(now(), this.n);
+    const answer = segment(now(), this.session, this.n);
     if (answer === 'silence') return;
     setTimeout(() => {
       this.status = typeof answer === 'number' ? answer : answer === null ? 0 : 200;
@@ -168,15 +176,15 @@ const twitch = (live: boolean) => ({
   playback: async (target: PlayTarget, source = 'primary') =>
     `https://usher.ttvnw.net/master.m3u8?${target.kind === 'live' ? target.login : 'video'}-${source}`,
   playlist: async (url: string) => {
-    const session = url.split('?')[1]!;
+    const session = sessionOf(url);
     if (url.includes('usher')) return { status: 200, text: master.replaceAll('.m3u8', `.m3u8?${session}`) };
     if (playlistMs) await new Promise((resolve) => setTimeout(resolve, playlistMs));
-    if (!url.includes('audio')) return { status: 200, text: playlist(live, session) };
-    if (audioPlaylist === null) throw new Error('no answer');
-    return { status: audioPlaylist, text: audioPlaylist === 200 ? playlist(live, session) : '' };
+    const status = playlistAnswer(session, url.includes('audio'));
+    if (status === null) throw new Error('no answer');
+    return { status, text: status === 200 ? playlist(live, session) : '' };
   },
   segment: async (url: string) => {
-    const answer = segment(now(), numberIn(url));
+    const answer = segment(now(), sessionOf(url), numberIn(url));
     // The main process gives a request up after 30 s.
     const wait = answer === 'silence' || answer === 'unfinished' ? 30_000 : 500;
     await new Promise((resolve) => setTimeout(resolve, wait));
@@ -242,14 +250,14 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
   startedAt = Date.now();
   segment = () => 200;
-  audioPlaylist = 200;
+  playlistAnswer = () => 200;
   playlistMs = 0;
   quality = 'auto';
   appendMs = 1;
   opens = true;
   ahead = () => 0;
   ad = () => false;
-  endsAt = Infinity;
+  endsAt = () => Infinity;
   adSwitch = false;
   video = new FakeVideo();
   choices = [];
@@ -296,7 +304,7 @@ for (const answer of [null, 503]) {
   // hls.js reports this once and then nothing more; the video is still paused, as nothing started it.
   it(`"Nur Audio" whose playlist gets ${what} shows the error`, async () => {
     quality = 'audio';
-    audioPlaylist = answer;
+    playlistAnswer = (_session, audio) => (audio ? answer : 200);
     const told = await play('live', 300);
     expect(told.map((event) => event.cause)).toEqual(['filter', 'playlistStalled']);
     expect(told[1]!.at).toBeLessThan(100);
@@ -423,7 +431,7 @@ it('segments that fail for a while and come again are no failure', async () => {
 // edge moves on, and the stream with it.
 it.each([404, 403])('a live stream stays at its edge while Twitch refuses its segments (%i)', async (status) => {
   let newest = 0;
-  segment = (seconds, n) => {
+  segment = (seconds, _session, n) => {
     if (seconds < 45) newest = Math.max(newest, n);
     return seconds > 20 && seconds < 60 ? status : 200;
   };
@@ -1327,7 +1335,7 @@ describe('a stream nobody can see', () => {
   });
 
   it('plays the last seconds of a stream that ended meanwhile, as in a window that can be seen', async () => {
-    endsAt = 300;
+    endsAt = () => 300;
     at(30, hide);
     at(900, show);
     expect(await play('live', 902)).toEqual([]);
@@ -1337,7 +1345,7 @@ describe('a stream nobody can see', () => {
   });
 
   it('says that the stream is over when it ended meanwhile and its segments are gone', async () => {
-    endsAt = 300;
+    endsAt = () => 300;
     segment = (seconds) => {
       seenVideo.loaded = { length: 1, start: () => 0, end: () => 200 };
       return seconds > 300 ? 404 : 200;
@@ -1345,5 +1353,39 @@ describe('a stream nobody can see', () => {
     at(30, hide);
     at(900, show);
     expect(causes(await play('live', 1100))).toEqual(['over']);
+  });
+
+  describe('and whose second source, which played, ended meanwhile', () => {
+    /** Whose segment was asked for last. */
+    let loads: string;
+
+    beforeEach(() => {
+      ad = (seconds, session) => session === 'channel-primary' && seconds >= 40 && seconds < 80;
+      endsAt = (session) => (session === 'channel-backup' ? 400 : Infinity);
+      segment = (seconds, session) => {
+        loads = session;
+        seenVideo.loaded = { length: 1, start: () => 0, end: () => 200 };
+        return seconds > endsAt(session) ? 404 : 200;
+      };
+      at(100, hide);
+      at(600, show);
+    });
+
+    it('goes back to the first source, which goes on', async () => {
+      expect(causes(await play('live', 800))).toEqual(['second source']);
+      expect(seenVideo.paused).toBe(false);
+      expect(loads).toBe('channel-primary');
+    });
+
+    it('says that the stream is over when the first source ended too', async () => {
+      endsAt = () => 400;
+      expect(causes(await play('live', 800))).toEqual(['second source', 'over']);
+      expect(seenVideo.paused).toBe(true);
+    });
+
+    it('says so too when the first source can no longer be read', async () => {
+      playlistAnswer = (session) => (session === 'channel-primary' && now() > 400 ? 404 : 200);
+      expect(causes(await play('live', 800))).toEqual(['second source', 'over']);
+    });
   });
 });

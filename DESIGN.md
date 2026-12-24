@@ -397,7 +397,8 @@ Built (stage 1, part 2):
     centre like the second source's, the warning symbol in `--warning`, 7 s, once per player and
     channel, not in the blocker's log – as on macOS; on the stage, not among the window's notices); on another channel of the ad-break switch, back to the
     stream; otherwise the error screen (for a stream that is over, the offline panel instead of all this,
-    see below). At most four new starts after failures in 60 s, then the
+    see below – not when only the second source's session has ended and the first can still be read and
+    goes on: then back to the first). At most four new starts after failures in 60 s, then the
     error screen. A filtered playlist with nothing but ads (a fresh filter at a break) is asked
     again every 1.5 s for up to 12 s before hls.js gets it, as the macOS app's gateway waits. A live
     playlist whose last segment does not change for 30 s while the picture should move counts as a
