@@ -61,21 +61,6 @@ async function start(...flags: string[]): Promise<void> {
   ({ app, page } = await startLurk(dataDir, ...server.flags(dataDir, '*'), ...flags));
 }
 
-/** Every kind of cookie a service can set. */
-const lasting = 'Path=/; Max-Age=31536000';
-const cookies = [
-  `plain=1; ${lasting}`,
-  `cross=1; ${lasting}; Secure; SameSite=None`,
-  `partitioned=1; ${lasting}; Secure; SameSite=None; Partitioned`,
-  'session=1; Path=/; Secure; HttpOnly; SameSite=None',
-];
-
-/** The requests that brought a cookie back, with the cookies' names. */
-const cookiesSent = () =>
-  server.asked.flatMap(({ host, path, headers }) =>
-    headers.cookie ? [`${host}${path}: ${headers.cookie.replace(/=[^;]*/g, '')}`] : [],
-  );
-
 /** How many cookies each of the data folder's jars holds (every kept session has its own file). */
 function cookiesOnDisk(): number[] {
   return readdirSync(dataDir, { recursive: true, encoding: 'utf8' })
@@ -89,10 +74,7 @@ function cookiesOnDisk(): number[] {
 }
 
 test.beforeAll(async () => {
-  server = await startServer(async (asked) => {
-    const { headers, ...rest } = await answer(asked);
-    return { ...rest, headers: { 'Set-Cookie': cookies, ...headers } };
-  });
+  server = await startServer(answer);
 });
 
 test.afterAll(() => server.close());
@@ -249,7 +231,7 @@ test('no cookie is sent back or kept, whoever asks and in whichever session', as
     ...['frame', 'after-script'].map((name) => `www.youtube-nocookie.com/${name}`),
   ])
     await expect.poll(() => times(address), address).toBeGreaterThanOrEqual(2);
-  expect(cookiesSent()).toEqual([]);
+  expect(server.cookiesSent()).toEqual([]);
 
   // No answer got a cookie into a jar; what the frame's script kept itself is gone again.
   const entered = await app.evaluate(() => (globalThis as Record<string, unknown>)['tourEntered'] as string[]);
@@ -290,14 +272,14 @@ test('cookies of an earlier version are never sent and go at the next start, and
   });
   const asked = server.asked.map(({ host, path }) => `${host}${path}`);
   for (const held of ['gql.twitch.tv/held', 'static-cdn.jtvnw.net/held']) expect(asked).toContain(held);
-  expect(cookiesSent()).toEqual([]);
+  expect(server.cookiesSent()).toEqual([]);
   await app.close();
   expect(cookiesOnDisk()[0]).toBeGreaterThan(0);
 
   server.asked.length = 0;
   await start();
   await expect.poll(() => server.asked.map(({ host }) => host)).toContain('gql.twitch.tv');
-  expect(cookiesSent()).toEqual([]);
+  expect(server.cookiesSent()).toEqual([]);
   await expect
     .poll(() => app.evaluate(async ({ session }) => (await session.defaultSession.cookies.get({})).length))
     .toBe(0);

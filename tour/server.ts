@@ -1,6 +1,6 @@
 // A server on this computer that answers in place of the services: Lurk asks it over real TLS and
 // through Chromium's own network, so its requests pass everything they pass in real use, and none
-// leaves the computer. It notes what it was asked.
+// leaves the computer. It notes what it was asked, and sets cookies on every answer.
 
 import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import { createServer } from 'node:https';
@@ -10,6 +10,7 @@ import type { AddressInfo } from 'node:net';
 export interface Asked {
   host: string;
   path: string;
+  query: URLSearchParams;
   /** WebSocket handshakes are GET requests with an `upgrade` header. */
   method: string;
   headers: IncomingHttpHeaders;
@@ -22,6 +23,8 @@ export interface Answer {
 }
 export interface TourServer {
   asked: Asked[];
+  /** The requests that brought a cookie back, with the cookies' names. */
+  cookiesSent(): string[];
   /** Electron's flags that lead `hosts` ("*": every one) here; `dataDir` as in startLurk. */
   flags(dataDir: string, ...hosts: string[]): string[];
   close(): Promise<void>;
@@ -33,14 +36,24 @@ export const json = (body: unknown, status = 200): Answer => ({
   body: JSON.stringify(body),
 });
 
+/** Every kind of cookie a service can set. */
+const lasting = 'Path=/; Max-Age=31536000';
+const cookies = [
+  `plain=1; ${lasting}`,
+  `cross=1; ${lasting}; Secure; SameSite=None`,
+  `partitioned=1; ${lasting}; Secure; SameSite=None; Partitioned`,
+  'session=1; Path=/; Secure; HttpOnly; SameSite=None',
+];
+
 export async function startServer(answer: (asked: Asked) => Answer | Promise<Answer>): Promise<TourServer> {
   const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const spki = publicKey.export({ type: 'spki', format: 'der' });
   const asked: Asked[] = [];
   const note = (request: IncomingMessage, body: string): Asked => {
-    const { pathname } = new URL(request.url ?? '/', 'https://lurk.invalid');
-    const host = (request.headers.host ?? '').replace(/:\d+$/, '');
-    const entry = { host, path: pathname, method: request.method ?? '', headers: request.headers, body };
+    const { pathname, searchParams } = new URL(request.url ?? '/', 'https://lurk.invalid');
+    const { method = '', headers } = request;
+    const host = (headers.host ?? '').replace(/:\d+$/, '');
+    const entry = { host, path: pathname, query: searchParams, method, headers, body };
     asked.push(entry);
     return entry;
   };
@@ -54,25 +67,25 @@ export async function startServer(answer: (asked: Asked) => Answer | Promise<Ans
         const { status = 200, headers = {}, body = '' } = await answer(note(request, Buffer.concat(parts).toString()));
         // Lurk's page asks from lurk://app: the services allow any origin, and so does this.
         const allowed = { 'Access-Control-Allow-Origin': request.headers.origin ?? '*' };
-        response.writeHead(status, { ...allowed, 'Cache-Control': 'no-store', ...headers }).end(body);
+        const common = { ...allowed, 'Cache-Control': 'no-store', 'Set-Cookie': cookies };
+        response.writeHead(status, { ...common, ...headers }).end(body);
       });
     },
   );
-  // A WebSocket is accepted, with the answer's headers, and closed again.
-  server.on('upgrade', async (request, socket) => {
+  // A WebSocket is accepted and closed again.
+  server.on('upgrade', (request, socket) => {
     socket.on('error', () => undefined);
-    const { headers = {} } = await answer(note(request, ''));
+    note(request, '');
     const accept = createHash('sha1')
       .update(`${request.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
       .digest('base64');
-    const lines = Object.entries(headers).flatMap(([name, value]) => [value].flat().map((one) => `${name}: ${one}`));
     socket.end(
       [
         'HTTP/1.1 101 Switching Protocols',
         'Upgrade: websocket',
         'Connection: Upgrade',
         `Sec-WebSocket-Accept: ${accept}`,
-        ...lines,
+        ...cookies.map((cookie) => `Set-Cookie: ${cookie}`),
         '\r\n',
       ].join('\r\n'),
     );
@@ -82,6 +95,10 @@ export async function startServer(answer: (asked: Asked) => Answer | Promise<Ans
 
   return {
     asked,
+    cookiesSent: () =>
+      asked.flatMap(({ host, path, headers }) =>
+        headers.cookie ? [`${host}${path}: ${headers.cookie.replace(/=[^;]*/g, '')}`] : [],
+      ),
     flags: (dataDir, ...hosts) => [
       `--host-resolver-rules=${hosts.map((host) => `MAP ${host} 127.0.0.1:${port}`).join(',')}`,
       // Only this one key is trusted beyond the system's; Chromium wants to see a data folder with it.

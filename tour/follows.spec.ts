@@ -1,7 +1,6 @@
-// Tour, part "follows": "Von Twitch übernehmen" with the device code. The tour answers Twitch
-// itself – fixed replies on the import's private session, installed from outside through
-// Playwright (the app has no hook for it) – so no real code, token or account is involved. It
-// checks the window, the code, reading, the revokes before subscribing, the question, the
+// Tour, part "follows": "Von Twitch übernehmen" with the device code. The tour answers Twitch's
+// sign-in and follows itself – a server on this computer (server.ts) stands for their two hosts –
+// so no real code, token or account is involved. It checks the window, the code, reading, the revokes before subscribing, the question, the
 // failures, a late token and that nothing of the sign-in stays in the data folder. Needs network
 // only for the channels' live status. Screenshots in tour/out/<platform>/.
 
@@ -15,7 +14,9 @@ import deShell from '../locales/de/shell.json' with { type: 'json' };
 import enBrowse from '../locales/en/browse.json' with { type: 'json' };
 import enFollows from '../locales/en/follows.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
+import type { ChannelRef } from '../src/shared/models';
 import { askAgain, publicText } from './live';
+import { json, startServer, type Answer, type Asked, type TourServer } from './server';
 
 const screenshots = path.join('tour', 'out', process.platform);
 const clientId = 'lurktourclient0001';
@@ -30,35 +31,87 @@ let savedClipboard = '';
 let quit = false;
 
 type Scenario = 'success' | 'expired' | 'denied' | 'empty' | 'late';
-interface Seen {
-  host: string;
-  path: string;
-  method: string;
-  auth: string | null;
-  clientId: string | null;
-  cookie: string | null;
-}
-interface TourTwitch {
-  scenario: Scenario;
-  requests: Seen[];
-  revoked: string[];
-  opened: string[];
-}
+/** What Twitch does and saw, answered by the tour. */
+const twitch = { scenario: 'success' as Scenario, revoked: [] as string[], codes: 0, polls: 0, tokens: 0 };
+let server: TourServer;
+const channels: ChannelRef[] = [];
 
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
 
-const twitch = () =>
-  app.evaluate(() => (globalThis as unknown as { tourTwitch: TourTwitch }).tourTwitch) as Promise<TourTwitch>;
-const setScenario = (scenario: Scenario) =>
-  app.evaluate((_electron, value) => {
-    (globalThis as unknown as { tourTwitch: TourTwitch }).tourTwitch.scenario = value;
-  }, scenario);
+const asked = (path: string) => server.asked.filter((request) => request.path === path);
+/** The addresses Lurk gave the system browser. */
+const opened = () => app.evaluate(() => (globalThis as unknown as { tourOpened: string[] }).tourOpened);
 const subscriptionCount = () => page.evaluate(async () => (await window.lurk.library.get()).subscriptions.length);
 
+function token(): Answer {
+  twitch.tokens += 1;
+  const n = String(twitch.tokens).padStart(4, '0');
+  return json({
+    access_token: `tourAccess${n}abcdefghijklmnop`,
+    refresh_token: `tourRefresh${n}abcdefghijklmnopqrstuvwxyz`,
+    expires_in: 14_000,
+    scope: ['user:read:follows'],
+    token_type: 'bearer',
+  });
+}
+
+async function answer({ host, path, query, body }: Asked): Promise<Answer> {
+  const { scenario } = twitch;
+  const refused = (message: string) => json({ status: 400, message }, 400);
+  switch (`${host}${path}`) {
+    case 'id.twitch.tv/oauth2/device':
+      twitch.codes += 1;
+      twitch.polls = 0;
+      return json({
+        device_code: `TourDeviceCode000${twitch.codes}`,
+        user_code: `TOURCOD${twitch.codes}`,
+        verification_uri: `https://www.twitch.tv/activate?public=true&device-code=TOURCOD${twitch.codes}`,
+        expires_in: 1800,
+        interval: 1,
+      });
+    case 'id.twitch.tv/oauth2/token':
+      twitch.polls += 1;
+      if (scenario === 'expired') return refused('invalid device code');
+      if (scenario === 'denied') return refused('authorization denied');
+      if (scenario === 'late') await new Promise((resolve) => setTimeout(resolve, 4000));
+      if (scenario === 'success' && twitch.polls === 1) return refused('authorization_pending');
+      if (scenario === 'success' && twitch.polls === 2) return json({ error: 'slow_down' }, 400);
+      return token();
+    case 'id.twitch.tv/oauth2/validate':
+      return json({
+        client_id: clientId,
+        login: 'tourviewer',
+        scopes: ['user:read:follows'],
+        user_id: '424242',
+        expires_in: 14_000,
+      });
+    case 'id.twitch.tv/oauth2/revoke':
+      twitch.revoked.push(new URLSearchParams(body).get('token') ?? '');
+      return {};
+    case 'api.twitch.tv/helix/channels/followed': {
+      if (scenario === 'empty') return json({ total: 0, data: [], pagination: {} });
+      const second = query.get('after') === 'page2';
+      return json({
+        total: channels.length,
+        data: (second ? channels.slice(2) : channels.slice(0, 2)).map((channel) => ({
+          broadcaster_id: channel.id,
+          broadcaster_login: channel.login,
+          broadcaster_name: channel.displayName,
+          followed_at: '2026-01-01T00:00:00Z',
+        })),
+        pagination: second ? {} : { cursor: 'page2' },
+      });
+    }
+    default:
+      return { status: 404 };
+  }
+}
+
 test.beforeAll(async () => {
+  server = await startServer(answer);
   dataDir = mkdtempSync(path.join(os.tmpdir(), 'lurk-tour-'));
   app = await electron.launch({
-    args: ['.'],
+    args: [...server.flags(dataDir, 'id.twitch.tv', 'api.twitch.tv'), '.'],
     env: { ...process.env, LURK_DATA_DIR: dataDir, LURK_TWITCH_CLIENT_ID: clientId },
   });
   page = await app.firstWindow();
@@ -74,7 +127,6 @@ test.beforeAll(async () => {
   // channel Twitch does not answer gives way to the next.
   test.setTimeout(240_000);
   const top = await askAgain(() => page.evaluate(() => window.lurk.twitch.top(10)));
-  const channels = [];
   for (const stream of top) {
     if (channels.length === 3) break;
     const details = await askAgain(() =>
@@ -85,96 +137,12 @@ test.beforeAll(async () => {
   expect(channels).toHaveLength(3);
   savedClipboard = await app.evaluate(({ clipboard }) => clipboard.readText());
 
-  // Twitch, answered by the tour on the import's own session; the system browser, recorded.
-  await app.evaluate(
-    ({ session, shell: system }, { channels: known, client }) => {
-      const state = { scenario: 'success', requests: [], revoked: [], opened: [], codes: 0, polls: 0, tokens: 0 };
-      (globalThis as Record<string, unknown>)['tourTwitch'] = state;
-      system.openExternal = (async (url: string) => {
-        state.opened.push(url as never);
-      }) as typeof system.openExternal;
-      const json = (status: number, body: unknown) =>
-        new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-      const token = () => {
-        state.tokens += 1;
-        const n = String(state.tokens).padStart(4, '0');
-        return json(200, {
-          access_token: `tourAccess${n}abcdefghijklmnop`,
-          refresh_token: `tourRefresh${n}abcdefghijklmnopqrstuvwxyz`,
-          expires_in: 14_000,
-          scope: ['user:read:follows'],
-          token_type: 'bearer',
-        });
-      };
-      session.fromPartition('follows', { cache: false }).protocol.handle('https', async (request) => {
-        const url = new URL(request.url);
-        const form = new URLSearchParams(request.method === 'POST' ? await request.text() : '');
-        state.requests.push({
-          host: url.host,
-          path: url.pathname,
-          method: request.method,
-          auth: request.headers.get('authorization'),
-          clientId: request.headers.get('client-id') ?? form.get('client_id'),
-          cookie: request.headers.get('cookie'),
-        } as never);
-        const scenario = state.scenario;
-        if (url.host === 'id.twitch.tv' && url.pathname === '/oauth2/device') {
-          state.codes += 1;
-          state.polls = 0;
-          return json(200, {
-            device_code: `TourDeviceCode000${state.codes}`,
-            user_code: `TOURCOD${state.codes}`,
-            verification_uri: `https://www.twitch.tv/activate?public=true&device-code=TOURCOD${state.codes}`,
-            expires_in: 1800,
-            interval: 1,
-          });
-        }
-        if (url.host === 'id.twitch.tv' && url.pathname === '/oauth2/token') {
-          state.polls += 1;
-          if (scenario === 'expired') return json(400, { status: 400, message: 'invalid device code' });
-          if (scenario === 'denied') return json(400, { status: 400, message: 'authorization denied' });
-          if (scenario === 'late') {
-            await new Promise((resolve) => setTimeout(resolve, 4000));
-            return token();
-          }
-          if (scenario === 'success' && state.polls === 1)
-            return json(400, { status: 400, message: 'authorization_pending' });
-          if (scenario === 'success' && state.polls === 2) return json(400, { error: 'slow_down' });
-          return token();
-        }
-        if (url.host === 'id.twitch.tv' && url.pathname === '/oauth2/validate') {
-          return json(200, {
-            client_id: client,
-            login: 'tourviewer',
-            scopes: ['user:read:follows'],
-            user_id: '424242',
-            expires_in: 14_000,
-          });
-        }
-        if (url.host === 'id.twitch.tv' && url.pathname === '/oauth2/revoke') {
-          state.revoked.push(form.get('token') as never);
-          return new Response(null, { status: 200 });
-        }
-        if (url.host === 'api.twitch.tv' && url.pathname === '/helix/channels/followed') {
-          if (scenario === 'empty') return json(200, { total: 0, data: [], pagination: {} });
-          const second = url.searchParams.get('after') === 'page2';
-          const list = second ? known.slice(2) : known.slice(0, 2);
-          return json(200, {
-            total: known.length,
-            data: list.map((channel) => ({
-              broadcaster_id: channel.id,
-              broadcaster_login: channel.login,
-              broadcaster_name: channel.displayName,
-              followed_at: '2026-01-01T00:00:00Z',
-            })),
-            pagination: second ? {} : { cursor: 'page2' },
-          });
-        }
-        return new Response('not found', { status: 404 });
-      });
-    },
-    { channels, client: clientId },
-  );
+  // Never the real system browser: the tour notes the address.
+  await app.evaluate(({ shell: system }) => {
+    const addresses: string[] = [];
+    (globalThis as unknown as { tourOpened: string[] }).tourOpened = addresses;
+    system.openExternal = async (url) => void addresses.push(url);
+  });
   mkdirSync(screenshots, { recursive: true });
 });
 
@@ -187,6 +155,7 @@ async function quitApp(): Promise<void> {
 
 test.afterAll(async () => {
   await quitApp();
+  await server.close();
   rmSync(dataDir, { recursive: true, force: true });
 });
 
@@ -231,9 +200,7 @@ test('"Von Twitch übernehmen …" opens one window with a code', async () => {
 
 test('the code opens in the browser and is copied, nothing else leaves the main process', async () => {
   await importWindow.getByRole('button', { name: follows.code.open }).click();
-  await expect
-    .poll(async () => (await twitch()).opened)
-    .toEqual(['https://www.twitch.tv/activate?public=true&device-code=TOURCOD1']);
+  await expect.poll(opened).toEqual(['https://www.twitch.tv/activate?public=true&device-code=TOURCOD1']);
   await importWindow.getByRole('button', { name: follows.code.copy }).click();
   await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe('TOURCOD1');
   expect(await importWindow.content()).not.toContain('TourDeviceCode');
@@ -244,20 +211,19 @@ test('the code opens in the browser and is copied, nothing else leaves the main 
 test('after the confirmation Lurk reads, ends the sign-in, then asks', async () => {
   const question = follows.confirm.title.replace('{{login}}', 'tourviewer');
   await expect(importWindow.getByRole('heading', { name: question })).toBeVisible({ timeout: 45_000 });
-  const seen = await twitch();
   // Revoked before anything was subscribed: the refresh token first, then the access token.
-  expect(seen.revoked).toEqual(['tourRefresh0001abcdefghijklmnopqrstuvwxyz', 'tourAccess0001abcdefghijklmnop']);
+  expect(twitch.revoked).toEqual(['tourRefresh0001abcdefghijklmnopqrstuvwxyz', 'tourAccess0001abcdefghijklmnop']);
   expect(await subscriptionCount()).toBe(0);
-  const validate = seen.requests.find((request) => request.path === '/oauth2/validate');
-  expect(validate?.auth).toBe('OAuth tourAccess0001abcdefghijklmnop');
-  const pages = seen.requests.filter((request) => request.path === '/helix/channels/followed');
-  expect(pages).toHaveLength(2);
-  expect(pages.every((request) => request.auth === 'Bearer tourAccess0001abcdefghijklmnop')).toBe(true);
+  const authorization = (path: string) => asked(path).map(({ headers }) => headers.authorization);
+  expect(authorization('/oauth2/validate')).toEqual(['OAuth tourAccess0001abcdefghijklmnop']);
+  const bearer = 'Bearer tourAccess0001abcdefghijklmnop';
+  expect(authorization('/helix/channels/followed')).toEqual([bearer, bearer]);
   // Every request names Lurk's client (validate needs only the token, as Twitch documents it).
-  expect(
-    seen.requests.filter((request) => request.path !== '/oauth2/validate').every((r) => r.clientId === clientId),
-  ).toBe(true);
-  expect(seen.requests.every((request) => request.cookie === null)).toBe(true);
+  for (const { path, headers, body } of server.asked)
+    if (path !== '/oauth2/validate')
+      expect(headers['client-id'] ?? new URLSearchParams(body).get('client_id'), path).toBe(clientId);
+  // Every answer set cookies, and none came back.
+  expect(server.cookiesSent()).toEqual([]);
   await importWindow.screenshot({ path: path.join(screenshots, '21-follows-frage.png') });
 
   await importWindow.getByRole('button', { name: follows.confirm.accept }).click();
@@ -284,7 +250,7 @@ test('after the confirmation Lurk reads, ends the sign-in, then asks', async () 
 });
 
 test('expired, refused and empty end with "Erneut versuchen", which starts over', async () => {
-  await setScenario('expired');
+  twitch.scenario = 'expired';
   [importWindow] = await Promise.all([
     app.waitForEvent('window'),
     page.evaluate(() => window.lurk.subscriptions.importFromTwitch()),
@@ -293,37 +259,30 @@ test('expired, refused and empty end with "Erneut versuchen", which starts over'
   await expect(importWindow.getByRole('heading', { name: follows.failed.title })).toBeVisible();
   await importWindow.screenshot({ path: path.join(screenshots, '23-follows-fehler.png') });
 
-  await setScenario('denied');
+  twitch.scenario = 'denied';
   await importWindow.getByRole('button', { name: follows.failed.retry }).click();
   await expect(importWindow.locator('.device-code')).toContainText('TOURCOD3');
   await expect(importWindow.getByText(follows.failed.denied)).toBeVisible({ timeout: 20_000 });
 
-  await setScenario('empty');
+  twitch.scenario = 'empty';
   await importWindow.getByRole('button', { name: follows.failed.retry }).click();
   await expect(importWindow.getByText(follows.failed.empty)).toBeVisible({ timeout: 20_000 });
-  const seen = await twitch();
-  expect(seen.revoked).toContain('tourAccess0002abcdefghijklmnop');
+  expect(twitch.revoked).toContain('tourAccess0002abcdefghijklmnop');
 });
 
 test('closing while a token is on its way revokes it, and nothing is subscribed', async () => {
-  await setScenario('late');
+  twitch.scenario = 'late';
   await importWindow.getByRole('button', { name: follows.failed.retry }).click();
   await expect(importWindow.locator('.device-code')).toBeVisible();
-  const before = (await twitch()).requests.filter((request) => request.path === '/oauth2/token').length;
-  await expect
-    .poll(async () => (await twitch()).requests.filter((request) => request.path === '/oauth2/token').length, {
-      timeout: 15_000,
-    })
-    .toBeGreaterThan(before);
+  const before = asked('/oauth2/token').length;
+  await expect.poll(() => asked('/oauth2/token').length, { timeout: 15_000 }).toBeGreaterThan(before);
   await importWindow.close();
-  await expect
-    .poll(async () => (await twitch()).revoked, { timeout: 15_000 })
-    .toContain('tourAccess0003abcdefghijklmnop');
+  await expect.poll(() => twitch.revoked, { timeout: 15_000 }).toContain('tourAccess0003abcdefghijklmnop');
   expect(await subscriptionCount()).toBe(3);
 });
 
 test('"Fenster schließen" is in the menu, and the sign-in leaves no trace on disk', async () => {
-  await setScenario('expired');
+  twitch.scenario = 'expired';
   [importWindow] = await Promise.all([
     app.waitForEvent('window'),
     page.evaluate(() => window.lurk.subscriptions.importFromTwitch()),
