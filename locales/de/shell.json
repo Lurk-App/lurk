@@ -14,7 +14,7 @@
   "back": "Zurück",
   "resizeSidebar": "Breite der Seitenleiste",
   "search": {
-    "placeholder": "Kanal oder Kategorie suchen",
+    "placeholder": "Kanalname oder Kategorie",
     "label": "Suche",
     "clear": "Suche leeren",
     "searching": "Suche …",

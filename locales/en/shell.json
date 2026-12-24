@@ -14,7 +14,7 @@
   "back": "Back",
   "resizeSidebar": "Sidebar width",
   "search": {
-    "placeholder": "Search channels or categories",
+    "placeholder": "Channel name or category",
     "label": "Search",
     "clear": "Clear search",
     "searching": "Searching …",
