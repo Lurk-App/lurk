@@ -1,16 +1,21 @@
 // Tour, part "data folder": what Lurk finds there at its start. A broken library.json is set aside and
 // the window says so; Lurk works on, and the next start finds what was saved, and opens its windows where
-// they were left. "Verlauf löschen" names the files set aside and deletes them with the history. A
-// library.json nobody can read stays untouched, and nothing claims to be done to it. Needs no network.
-// Screenshots in tour/out/<platform>/.
+// they were left. "Verlauf löschen" names the files set aside and deletes them with the history. While
+// library.json cannot be written, the window says so once, no import claims anything, and all of it is saved
+// once it can be written again. A library.json nobody can read stays untouched, and nothing claims to be
+// done to it. Needs no network. Screenshots in tour/out/<platform>/.
 
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import {
+  chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -330,6 +335,107 @@ test('a maximised window opens maximised, and goes back to the size it had', asy
   await own.evaluate((win) => win.unmaximize());
   await expect.poll(() => own.evaluate((win) => win.isMaximized())).toBe(false);
   expectNear(await frameOf(page), before);
+});
+
+/**
+ * Refuses every new library.json in the way each system knows, and gives it back: on macOS the file is
+ * "Geschützt" in the Finder, on Windows it is read-only; on Linux, where neither stops a program from
+ * putting another file in its place, the folder takes no new files.
+ */
+function setLocked(locked: boolean): void {
+  if (process.platform === 'darwin') execFileSync('chflags', [locked ? 'uchg' : 'nouchg', inFolder('library.json')]);
+  else if (process.platform === 'win32') chmodSync(inFolder('library.json'), locked ? 0o444 : 0o666);
+  else chmodSync(dataDir, locked ? 0o555 : 0o755);
+}
+
+test('a library.json that cannot be written: the window says so once, nothing claims to be saved', async () => {
+  test.skip(process.platform === 'linux' && process.getuid?.() === 0, 'root may write into every folder');
+  test.setTimeout(120_000);
+  ({ app, page } = await restartLurk(app, dataDir));
+  await noteFolders();
+  // Would agree to everything.
+  await answerDialogs(0);
+  // Under another window the page would wait with the notice until it can be seen.
+  await (await app.browserWindow(page)).evaluate((win) => win.moveTop());
+  let log = '';
+  app.process().stderr?.on('data', (data: Buffer) => (log += data.toString()));
+  const failures = () => log.split('Could not save library.json').length - 1;
+  const german = (await page.evaluate(() => document.documentElement.lang)) === 'de';
+  const [common, menu, shell] = german ? [deCommon, deMenu, deShell] : [enCommon, enMenu, enShell];
+  const host = page.locator('.window-toast');
+  const onDisk = () => readFileSync(inFolder('library.json'), 'utf8');
+  const loginsOnDisk = () =>
+    (JSON.parse(onDisk()) as { subscriptions: { login: string }[] }).subscriptions.map(({ login }) => login);
+  const subscribe = (id: string, login: string) =>
+    page.evaluate(
+      (channel) => window.lurk.subscriptions.subscribe({ ...channel, profileImageURL: null }),
+      // Channels Twitch does not know: the live status renames nobody.
+      { id, login, displayName: login },
+    );
+  const before = onDisk();
+  expect(loginsOnDisk()).toEqual(['lurktour']);
+
+  const probe = `${dataDir}-probe.json`;
+  copyFileSync(inFolder('library.json'), probe);
+  setLocked(true);
+  try {
+    expect(() => renameSync(probe, inFolder('library.json')), 'the system refuses it, not the tour').toThrow();
+
+    await subscribe('99999999999998', 'lurktour2');
+    // 1.5 s until the first try, 8 s until the second.
+    await expect.poll(failures, { timeout: 15_000 }).toBe(1);
+    await expect(host.getByRole('status')).toHaveText('');
+    const text = shell.dataFile.unsaved.replace('{{data, list}}', `${shell.dataFile.data.library} (library.json)`);
+    await expect(host.getByRole('status')).toHaveText(text, { timeout: 20_000 });
+    await expect(host.locator('.toast.is-visible .toast-text')).toHaveText(text);
+    await expect(host.locator('.toast-icon.is-error')).toBeVisible();
+    await page.screenshot({ path: path.join(screenshots, '31-datei-gesperrt.png') });
+    const system = process.platform as 'darwin' | 'win32' | 'linux';
+    await host.getByRole('button', { name: common.showInFolder[system], exact: true }).click();
+    await expect.poll(foldersShown).toEqual({ file: [inFolder('library.json')], folder: [] });
+    await expect(host.locator('.toast')).toBeHidden();
+
+    // The next change fails too, and nobody has to read it again.
+    const soFar = failures();
+    await subscribe('99999999999997', 'lurktour3');
+    await expect.poll(failures, { timeout: 15_000 }).toBeGreaterThan(soFar);
+    await expect(host.getByRole('status')).toHaveText('');
+
+    // What would claim more than Lurk can keep says why not, before a file is chosen or a window opens.
+    await page.evaluate(async () => {
+      const { library, subscriptions } = window.lurk;
+      await subscriptions.importFile();
+      await subscriptions.importFromTwitch();
+      await subscriptions.removeAll();
+      await library.clearProgress();
+      await library.resetWatchTime();
+    });
+    await expect.poll(dialogs).toMatchObject({
+      told: Array.from({ length: 5 }, () => ({
+        message: menu.libraryUnsavedTitle,
+        detail: menu.libraryUnsavedDetail,
+        buttons: ['OK'],
+      })),
+      opened: 0,
+    });
+    expect(app.windows()).toHaveLength(1);
+    expect(onDisk()).toBe(before);
+  } finally {
+    setLocked(false);
+    rmSync(probe, { force: true });
+  }
+
+  // It can be written again: the next import finds that out and goes on to its file dialog.
+  await page.evaluate(() => window.lurk.subscriptions.importFile());
+  expect(await dialogs()).toMatchObject({ opened: 1 });
+  expect(loginsOnDisk().sort()).toEqual(['lurktour', 'lurktour2', 'lurktour3']);
+  await expect(host.getByRole('status')).toHaveText('');
+
+  // The next start finds all of it and has nothing to say.
+  ({ app, page } = await restartLurk(app, dataDir));
+  expect(await page.evaluate(async () => (await window.lurk.library.get()).subscriptions.length)).toBe(3);
+  await page.evaluate(() => window.lurk.whenVisible());
+  await expect(page.locator('.window-toast').getByRole('status')).toHaveText('');
 });
 
 test('a library.json that cannot be read: no import, deletion or reset claims to be done', async () => {
