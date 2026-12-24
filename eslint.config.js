@@ -25,6 +25,11 @@ const noHtmlInjection = [
   },
 ];
 
+// Every request passes a session with Lurk's rules (src/main/network.ts). Node's own ways into the
+// network pass none, and a second active webRequest listener silently replaces Lurk's.
+const nodeNetwork = ['http', 'https', 'http2', 'net', 'tls'];
+const aroundSessions = 'This would pass by the sessions. Use net.fetch or a session (see src/main/network.ts).';
+
 export default defineConfig(
   { ignores: ['out/', 'release/', 'node_modules/', 'test-results/', 'playwright-report/', 'tour/out/'] },
   js.configs.recommended,
@@ -48,5 +53,47 @@ export default defineConfig(
   {
     files: ['src/main/**', 'src/preload/**', 'tests/**', 'tour/**', '*.config.{js,ts}'],
     languageOptions: { globals: globals.node },
+  },
+  {
+    files: ['src/main/**'],
+    ignores: ['src/main/network.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...noHtmlInjection,
+        {
+          selector: 'Identifier[name=/^(webRequest|fromPartition|fromPath|setUserAgent|userAgentFallback)$/]',
+          message: 'Sessions, their listeners and the user agent are set in src/main/network.ts only.',
+        },
+      ],
+      'no-restricted-globals': [
+        'error',
+        {
+          globals: ['fetch', 'WebSocket', 'EventSource'].map((name) => ({ name, message: aroundSessions })),
+          checkGlobalObject: true,
+        },
+      ],
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: nodeNetwork
+            .flatMap((name) => [name, `node:${name}`])
+            .map((name) => ({ name, message: aroundSessions })),
+        },
+      ],
+    },
+  },
+  {
+    files: ['tour/**'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...noHtmlInjection,
+        {
+          selector: 'Identifier[name=/^(onBeforeRequest|onBeforeSendHeaders|onHeadersReceived)$/]',
+          message: "This would replace Lurk's own listener. Watch with onSendHeaders, onCompleted or onErrorOccurred.",
+        },
+      ],
+    },
   },
 );
