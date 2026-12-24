@@ -134,26 +134,38 @@ Built (stage 1, part 2):
     viewers, viewing time, followers), up to three categories, then "Alle Ergebnisse für „…“". Each of
     these counts for a channel, as on macOS, so a live one that many watch can stand before a
     subscription that is offline.
+  - Twitch is asked for one channel, the one called exactly like the text (part 9b, decided 2026-12-24):
+    since December 2026 it refuses the channel search without an integrity token, and Lurk does not get
+    around that. A space around the name, a leading "@" and capitals do not matter; a text that can be no
+    channel's name is asked for the categories alone. Nothing guesses similar names.
+  - The exact match counts 450, not 1000 as on macOS – a deliberate deviation: there Twitch's search
+    ranked the names, here every beginning that is typed is looked up, and most short ones are some
+    unknown channel's. At "gro" the subscribed Gronkh stands above a channel "gro" with some hundred
+    followers, also before his live status is known; a name typed out in full still brings its channel to
+    the top, unless a subscription that begins alike is clearly nearer. The channel found is never cut
+    off by the limit of six: if need be, it takes the last place.
   - Subscriptions whose name holds the text are there at once (part 9b), as on macOS: with the last
     live status – "Live · viewers · category", else the followers, "Offline" while Lurk has no status
-    yet. Twitch is asked after a 220 ms pause in typing; its answer joins them and replaces what Lurk
-    knew about the same channel. An answer is kept for its term while Lurk runs; one in which Twitch left
-    the channels or the categories unanswered only for 30 s. After that Lurk asks again once the term
-    stands in the field anew or the field gets the focus – not at every key stroke, and never by itself.
-    (The macOS app keeps such an answer like any other.)
-  - When Twitch does not answer the channel search (part 9b), the subscriptions and the categories stay,
-    and a line below the list, in the place of "Suche …", says so and names the way that works: "Twitch
-    beantwortet die Kanalsuche gerade nicht. Ein Link wie twitch.tv/name öffnet den Kanal." It is no
+    yet. Twitch is asked after a 220 ms pause in typing; its answer joins them. A channel that is both
+    stands there once, with the newer of the two. An answer is kept for its term while Lurk runs; one in
+    which Twitch left the channels or the categories unanswered only for 30 s. After that Lurk asks again
+    once the term stands in the field anew or the field gets the focus – not at every key stroke, and
+    never by itself. (The macOS app keeps such an answer like any other.)
+  - A line below the list, in the place of "Suche …", says what came of the lookup (part 9b). It is no
     suggestion: the arrow keys do not reach it; it is a live region (`role="status"`). It stays while
-    Lurk waits for an answer, also for the next term – else it would go and come back with every letter
-    –, and while the panel fades out; it goes when Twitch answers the channel search, for an empty field
-    and for a pasted link. When nothing came for the categories either – no connection, a timeout –, the
-    link would not open, and the line says what every list page says: "Twitch hat nicht geantwortet.
-    Prüfe die Internetverbindung und versuche es noch einmal." The line has the warning symbol, but the
-    colour of "Suche …", not `--warning`: since December 2026 Twitch refuses every channel search without
-    an integrity token, so for now the line stands below every list. Lurk does not get around that. The
-    macOS app's suggestions say nothing. That only the categories are missing is told on "Alle
-    Ergebnisse", not here.
+    Lurk waits for an answer, also for the next term – most beginnings of a name are no channel's, and it
+    would go and come back with every letter –, and while the panel fades out; it goes when the answer
+    leaves nothing to say, for an empty field and for a pasted link. The macOS app's suggestions say
+    nothing.
+    - "Kein Kanal heißt genau so." when Twitch answered and no listed channel has the name – not beside a
+      subscription called so that Twitch no longer knows (a banned channel). It is no failure and has no
+      symbol. "Alle Ergebnisse" has the room to say which name is meant.
+    - "Twitch beantwortet die Kanalsuche gerade nicht." when it did not answer for the channel; the
+      subscriptions and the categories stay. With nothing for the categories either – no connection, a
+      timeout –, the line says what every list page says: "Twitch hat nicht geantwortet. Prüfe die
+      Internetverbindung und versuche es noch einmal." Both have the warning symbol, but the colour of
+      "Suche …", not `--warning`. That only the categories are missing is told on "Alle Ergebnisse", not
+      here.
   - A subscribed channel carries a small filled heart in the accent after its name, also when only
     Twitch listed it, as on macOS; here it has a name for screen readers ("abonniert").
   - ↑/↓ move the highlight with wrap-around, Return opens it (or "Alle Ergebnisse"), Esc clears,
@@ -542,17 +554,23 @@ Built (stage 1, part 2):
     channel and opens an offline one's page.
   - Loading: a spinner in a 240 px area; failure: the empty state "Laden fehlgeschlagen" with
     "Erneut versuchen"; empty: "Niemand live" / "Keine Kategorie passt zu dieser Auswahl.".
-  - "Alle Ergebnisse" when Twitch answers only the channels or only the categories (part 9b): what is
+  - "Alle Ergebnisse" (part 9b): its channels are the one called exactly like the term, first, and all
+    own subscriptions whose name holds it, live ones first, then by followers – so the page never shows
+    fewer than the suggestions it came from. The subscriptions are there before Twitch answers and when it
+    does not, below the spinner or the failure, and follow the live status while the page is open. The
+    numbers count what the page shows. (The macOS app lists Twitch's answer alone.) When no channel shown
+    has the name, "Kein Kanal heißt genau „…“. Gib den Namen so ein, wie er in der Adresse
+    twitch.tv/name steht." stands above them, secondary, and not when Twitch owes the answer.
+  - "Alle Ergebnisse" when Twitch answers only for the channel or only the categories (part 9b): what is
     missing says so in its place, under its section's title, in the failure view, as the channel page's
-    videos do – for the channels with the twitch.tv link as the way that works –, and the rest stays. It
-    has no number, neither there nor in the header, and "Keine Kanäle zu „…“ gefunden." is only for an
-    answer without channels, not for one that lacks the list. "Erneut versuchen" asks for both again. When
-    Twitch answered neither, one failure view stands for the page and the header has no numbers: with the
-    twitch.tv link when Twitch refused, with "Prüfe die Internetverbindung …" when nothing came. Nor has
-    the header numbers before the first answer; the macOS app says "0 Kanäle · 0 Kategorien" while it
-    searches. Twitch's own message is not shown, as on every list page. Deliberately not as in the macOS
-    app: asking several providers, it puts one line with Twitch's English message above the results and
-    still counts the channels; missing categories it does not mention.
+    videos do, and the rest stays. It has no number, neither there nor in the header; the channels have
+    one only when subscriptions are shown. "Erneut versuchen" asks for both again. When Twitch answered
+    neither, one failure view stands for both, with "Prüfe die Internetverbindung …" when nothing came –
+    also for a term that is asked for the categories alone. Before the first answer the header counts
+    only the subscriptions shown; the macOS app says "0 Kanäle · 0 Kategorien" while it searches.
+    Twitch's own message is not shown, as on every list page. Deliberately not as in the macOS app:
+    asking several providers, it puts one line with Twitch's English message above the results; missing
+    categories it does not mention.
   - Live preview: after 0.65 s on a stream tile it plays the stream muted in a small variant
     (360p or the next above) under the badges and fades in once frames arrive; one at a time,
     stopped by leaving the tile or any page change. Off with the setting or reduced motion.
@@ -580,9 +598,10 @@ Built (stage 1, part 2):
   Abos page: live subscriptions as stream tiles, then "Offline" as channel rows (last live first),
   "Import/Export" as a system menu and the refresh button in the header; empty, two ways on ("Streams
   entdecken" and "Von Twitch übernehmen …" – decided 2026-11-24, the Mac has it only in the menu; without
-  Lurk's Twitch client "Abos importieren …"); its text names a channel's twitch.tv link for the field at
-  the top left, where the macOS app sends people to the search that Twitch refuses (part 9b). Import and
-  export use the system's file dialogs and tell the result in a system message.
+  Lurk's Twitch client "Abos importieren …"); its text names the channel's exact name and its
+  twitch.tv link for the field at the top left, where the macOS app sends people to the search that
+  Twitch refuses (part 9b). Import and export use the system's file dialogs and tell the result in a
+  system message.
 - **Sidebar live section:** "Live aus deinen Abos" (caption semibold, tertiary) with at most 20
   rows: avatar 26, name, category, a red dot and the viewers; the row that plays in
   `--accent-selected`. "Abos" carries the number of live subscriptions as a red capsule.

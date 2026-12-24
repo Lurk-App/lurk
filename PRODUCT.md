@@ -37,8 +37,8 @@ independent, unofficial project, not affiliated with Twitch, Kick or YouTube.
 
 - Mostly in the evening, often in fullscreen.
 - Chat is read-only beside the stream.
-- Switching channels happens through the subscriptions, the lists of live streams, pasted links and the
-  search, as far as Twitch answers it (see "Search").
+- Switching channels happens through the subscriptions, the lists of live streams, a channel's exact name
+  and pasted links.
 - Clips will land as MP4 in the system's videos folder, subfolder `Lurk`.
 
 ## Capabilities and Constraints
@@ -58,12 +58,13 @@ independent, unofficial project, not affiliated with Twitch, Kick or YouTube.
 - **No paging:** Twitch allows anonymous paging only with an integrity token. Lurk does not get
   around that: a list ends with what Twitch sends first, at most 100 streams, videos or categories, and
   the genre search knows the genres of the 100 most watched categories.
-- **Search:** suggestions come from the subscriptions, at once, and from Twitch's public search; a
-  pasted twitch.tv link to a channel or a video opens directly, one to a clip offers twitch.tv until
-  clips are built. Since December 2026 Twitch refuses the search for channels without an integrity
-  token, and Lurk does not get around that: by name the suggestions find the subscribed channels and the
-  categories, "Alle Ergebnisse" only the categories; every other channel opens by its twitch.tv link.
-  Both say so instead of claiming that there is no such channel.
+- **Search:** suggestions come from the subscriptions, at once, from the channel called exactly like the
+  text and from Twitch's category search; a pasted twitch.tv link to a channel or a video opens directly,
+  one to a clip offers twitch.tv until clips are built. Since December 2026 Twitch refuses the search for
+  channels without an integrity token, and Lurk does not get around that: it asks for the one channel of
+  that name, as the channel's page does, and guesses no similar ones. So the subscriptions are found by a
+  part of their name, every other channel by its whole name as in its address. When there is no such
+  channel, Lurk says so; when Twitch does not answer, it says that instead.
 - **Window place:** the window opens where it was left. On Linux under Wayland only its size comes back,
   because the system lets no program place its windows.
 - **Appearance:** dark by default; light and "like the system" are optional, as are the background

@@ -51,6 +51,8 @@ All notable changes to Lurk are listed here. The format follows
 - The search's suggestions know the subscriptions, as in the macOS app: they are listed at once, before
   Twitch answers, with a heart, and rank higher, as do channels watched for long. The highlight stays on
   its suggestion when the list re-orders (in the macOS app it stays on the row).
+- "Alle Ergebnisse" lists the subscriptions whose name holds the term too, before Twitch answers and also
+  when it does not. The macOS app shows Twitch's answer alone.
 - Kategorien: a search for genres ("Shooter", "RPG") on the right of the filter bar, as in the macOS
   app. The genre called exactly like the text comes first, so that "Shooter" with Return does not choose
   "Egoshooter", as it does there. Screen readers hear "Genre-Filter", not "Tag-Filter".
@@ -107,15 +109,14 @@ All notable changes to Lurk are listed here. The format follows
 
 ### Fixed
 
-- The search said "Keine Kanäle zu „…“ gefunden" and "0 Kanäle" when Twitch had not answered the channel
-  search at all – since December 2026 Twitch refuses it, and Lurk does not get around that. The
-  suggestions and "Alle Ergebnisse" now say that Twitch does not answer it and name the way that works:
-  the channel's twitch.tv link in the search field. The suggestions still find subscribed channels and
-  categories. "Alle Ergebnisse" offers "Erneut versuchen", also when only the categories are missing, and
-  the suggestions ask again later instead of keeping the refusal until Lurk quits. Without a connection
-  both ask to check it, and the page counts nothing before Twitch has answered. The empty Abos page names
-  the link too, instead of the search. The macOS app's suggestions say nothing, and its page shows
-  Twitch's English message.
+- The search finds channels again, now by their exact name, as in the address twitch.tv/name; capitals and
+  a leading "@" do not matter. Since December 2026 Twitch refuses the search for similar names, and Lurk
+  does not get around that; subscribed channels are still found by a part of their name. When no channel
+  is called exactly so, the suggestions and "Alle Ergebnisse" say it; when Twitch does not answer, they
+  say that instead of "Keine Kanäle zu „…“ gefunden" and "0 Kanäle", and without a connection they ask to
+  check it. "Alle Ergebnisse" offers "Erneut versuchen", also when only the categories are missing, and
+  the suggestions ask again later instead of keeping the failure until Lurk quits. The search field and
+  the empty Abos page ask for the exact name.
 - In a small window, sort and language left little or nothing of the title of Entdecken and of a
   category's page; they now go below it.
 - A data file that could not be used was taken for missing and written over, and the subscriptions and
