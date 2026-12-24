@@ -163,19 +163,21 @@ function foundChannels(name: string, answer: KeptAnswer | undefined, context: Se
 }
 
 /**
- * How near a channel is to the user and to `name` (channelName). The exact name weighs 450, not 1000 as
- * in the macOS app: every beginning that is typed is looked up too, and an unknown channel "gro" must
- * not stand above the subscribed Gronkh. It still weighs enough for a channel typed out in full to stand
- * above small subscriptions that begin alike, and above offline ones that only hold the name.
+ * How near a channel is to the user and to `name` (channelName). The exact name of a subscription weighs
+ * 1000, as in the macOS app: typed out in full, it stands above every other. That of another channel
+ * weighs 450: every beginning that is typed is looked up too, and an unknown channel "gro" must not stand
+ * above the subscribed Gronkh. It is still enough for a channel typed out in full to stand above small
+ * subscriptions that begin alike, and above offline ones that only hold the name.
  */
 export function channelScore(channel: ChannelInfo, name: string, context: SearchContext): number {
   const login = channel.ref.login.toLowerCase();
   const displayName = channel.ref.displayName.toLowerCase();
+  const subscribed = context.isSubscribed(channel.ref.id);
   let score = 0;
-  if (isCalled(channel, name)) score += 450;
+  if (isCalled(channel, name)) score += subscribed ? 1000 : 450;
   else if (login.startsWith(name) || displayName.startsWith(name)) score += 250;
   else if (login.includes(name) || displayName.includes(name)) score += 60;
-  if (context.isSubscribed(channel.ref.id)) score += 300;
+  if (subscribed) score += 300;
   if (channel.stream) score += 120 + Math.log10(channel.stream.viewersCount + 1) * 25;
   const seconds = context.watchSeconds(channel.ref.id);
   if (seconds > 0) score += Math.log10(seconds + 1) * 40;

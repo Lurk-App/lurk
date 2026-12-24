@@ -138,12 +138,13 @@ Built (stage 1, part 2):
     since December 2026 it refuses the channel search without an integrity token, and Lurk does not get
     around that. A space around the name, a leading "@" and capitals do not matter; a text that can be no
     channel's name is asked for the categories alone. Nothing guesses similar names.
-  - The exact match counts 450, not 1000 as on macOS – a deliberate deviation: there Twitch's search
-    ranked the names, here every beginning that is typed is looked up, and most short ones are some
-    unknown channel's. At "gro" the subscribed Gronkh stands above a channel "gro" with some hundred
-    followers, also before his live status is known; a name typed out in full still brings its channel to
-    the top, unless a subscription that begins alike is clearly nearer. The channel found is never cut
-    off by the limit of six: if need be, it takes the last place.
+  - The exact match counts 1000 for a subscription, as on macOS, but only 450 for any other channel – a
+    deliberate deviation: there Twitch's search ranked the names, here every beginning that is typed is
+    looked up, and most short ones are some unknown channel's. At "gro" the subscribed Gronkh stands above
+    a channel "gro" with some hundred followers, also before his live status is known. A name typed out in
+    full still brings its channel to the top: a subscription always, any other channel unless a
+    subscription that begins alike is clearly nearer. The channel found is never cut off by the limit of
+    six: if need be, it takes the last place.
   - Subscriptions whose name holds the text are there at once (part 9b), as on macOS: with the last
     live status – "Live · viewers · category", else the followers, "Offline" while Lurk has no status
     yet. Twitch is asked after a 220 ms pause in typing; its answer joins them. A channel that is both

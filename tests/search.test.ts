@@ -304,13 +304,37 @@ describe('suggestions that know the subscriptions', () => {
     expect(logins(list)).toEqual(['gronkh', 'gronkh_fan', 'ichbingronkh']);
     // … and, small itself, above an offline one that only holds the name.
     expect(logins(buildSuggestions('gronkh', gronkh(200), context(holder)))).toEqual(['gronkh', 'ichbingronkh']);
-    // A subscription of that name stands above every other.
-    const both = libraryOf([
-      ['1', 'gronkh'],
-      ['2', 'gronkhtv'],
-    ]);
-    const live = liveOf(status('1', 'gronkh', 1_800_000), status('2', 'gronkhtv', 500_000, 1_447));
-    expect(logins(buildSuggestions('gronkh', undefined, searchContext(both, live)))).toEqual(['gronkh', 'gronkhtv']);
+  });
+
+  it('puts the subscription typed out in full above every other, however near that one is', () => {
+    const both = (watchTime: Record<string, number>) =>
+      libraryOf(
+        [
+          ['1', 'gronkh'],
+          ['2', 'gronkhtv'],
+        ],
+        watchTime,
+      );
+    const offline = status('1', 'gronkh', 1_800_000);
+    for (const [viewers, watched] of [
+      [1_447, 0],
+      [10_000, 0],
+      [1_447, 3_600],
+      [10_000, 360_000],
+    ] as const) {
+      const context = searchContext(both({ '2': watched }), liveOf(offline, status('2', 'gronkhtv', 500_000, viewers)));
+      for (const answer of [undefined, answered([channel('gronkh', { id: '1', followers: 1_800_000 })])])
+        expect(logins(buildSuggestions('gronkh', answer, context))).toEqual(['gronkh', 'gronkhtv']);
+    }
+    // Also a small one that is offline, beside a larger one that is live.
+    const small = searchContext(
+      libraryOf([
+        ['1', 'anna'],
+        ['2', 'annabelle'],
+      ]),
+      liveOf(status('1', 'anna', 2_000), status('2', 'annabelle', 20_000, 300)),
+    );
+    expect(logins(buildSuggestions('anna', undefined, small))).toEqual(['anna', 'annabelle']);
   });
 
   it('never cuts off the channel called exactly so', () => {
