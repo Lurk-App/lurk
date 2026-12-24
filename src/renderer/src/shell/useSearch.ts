@@ -46,12 +46,12 @@ export function useSearch(context: SearchContext): SearchModel {
 
   const term = text.trim();
   const key = term.toLowerCase();
-  const answer = cache.get(key)?.results;
+  const answer = cache.get(key);
   const suggestions = useMemo(() => buildSuggestions(term, answer, context), [term, answer, context]);
   const highlighted = highlightedRow(suggestions, marked);
   // Twitch is not asked for a pasted link: it opens by itself.
   const isLink = suggestions.some((suggestion) => suggestion.kind === 'link');
-  const notice = nextNotice(standing, key, answer);
+  const notice = nextNotice(standing, key, answer?.results);
   if (notice !== standing) setStanding(notice);
 
   const setText = useCallback((value: string) => {

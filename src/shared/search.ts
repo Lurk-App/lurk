@@ -1,8 +1,9 @@
 // Suggestions while typing in the sidebar search. Port of SearchModel from the native macOS app
 // (lurk-macos, Sources/Lurk/Views/Search.swift).
 //
-// Channel order: exact match, then subscribed, then live (by viewers), then your own viewing time,
-// then followers. A pasted twitch.tv link comes first; without one, "all results" comes last.
+// Twitch finds a channel only by its exact name; by a part of it Lurk finds the subscriptions.
+// Channel order: exact match, subscribed, live (by viewers), your own viewing time, followers – each
+// counts (channelScore). A pasted twitch.tv link comes first; without one, "all results" comes last.
 
 import type { LibraryState } from './library';
 import { parseTwitchLink, type TwitchLink } from './links';
@@ -21,12 +22,15 @@ export interface SearchContext {
   subscriptions: readonly ChannelInfo[];
   isSubscribed(id: string): boolean;
   watchSeconds(id: string): number;
+  /** When Twitch told the live status that `subscriptions` has of a channel (Date.now()); null when unknown. */
+  statusAt(id: string): number | null;
 }
 
 export const emptySearchContext: SearchContext = {
   subscriptions: [],
   isSubscribed: () => false,
   watchSeconds: () => 0,
+  statusAt: () => null,
 };
 
 /**
@@ -37,6 +41,8 @@ export const emptySearchContext: SearchContext = {
 export function searchContext(library: LibraryState | null, live: LiveState | null): SearchContext {
   if (!library) return emptySearchContext;
   const subscribed = new Set(library.subscriptions.map((entry) => entry.id));
+  // After a failed refresh the statuses are the ones before it, and nobody noted when they came.
+  const refreshed = live?.lastRefresh && !live.failed ? Date.parse(live.lastRefresh) : null;
   return {
     subscriptions: library.subscriptions.map(({ id, login, displayName, profileImageURL }) => {
       const status = live?.statuses[id];
@@ -46,6 +52,7 @@ export function searchContext(library: LibraryState | null, live: LiveState | nu
     }),
     isSubscribed: (id) => subscribed.has(id),
     watchSeconds: (id) => library.watchTime[id] ?? 0,
+    statusAt: (id) => (live?.statuses[id] ? refreshed : null),
   };
 }
 
@@ -109,13 +116,43 @@ export function asksTwitch(kept: KeptAnswer | undefined, now: number): boolean {
   return (channels !== null || categories !== null) && now - kept.at >= searchRetryMs;
 }
 
-export function channelScore(channel: ChannelInfo, term: string, context: SearchContext): number {
+/** Whether a channel is called exactly so (`name`: channelName), in its address or as Twitch writes it. */
+function isCalled({ ref }: ChannelInfo, name: string): boolean {
+  return ref.login.toLowerCase() === name || ref.displayName.toLowerCase() === name;
+}
+
+/**
+ * The channels a term finds, each once: the user's own subscriptions whose name holds it, and those of
+ * Twitch's answer. What is known of a channel that is both is the newer of the two: the answer is kept,
+ * while the live status is asked again every two minutes.
+ */
+function foundChannels(name: string, answer: KeptAnswer | undefined, context: SearchContext): ChannelInfo[] {
+  const byId = new Map<string, ChannelInfo>();
+  for (const channel of name ? context.subscriptions : []) {
+    if (channel.ref.login.toLowerCase().includes(name) || channel.ref.displayName.toLowerCase().includes(name))
+      byId.set(channel.ref.id, channel);
+  }
+  for (const channel of answer?.results.channels ?? []) {
+    const { id } = channel.ref;
+    const newerStatus = byId.has(id) && (context.statusAt(id) ?? 0) > answer!.at;
+    if (!newerStatus) byId.set(id, channel);
+  }
+  return [...byId.values()];
+}
+
+/**
+ * How near a channel is to the user and to `name` (channelName). The exact name weighs 450, not 1000 as
+ * in the macOS app: every beginning that is typed is looked up too, and an unknown channel "gro" must
+ * not stand above the subscribed Gronkh. It still weighs enough for a channel typed out in full to stand
+ * above small subscriptions that begin alike, and above offline ones that only hold the name.
+ */
+export function channelScore(channel: ChannelInfo, name: string, context: SearchContext): number {
   const login = channel.ref.login.toLowerCase();
-  const name = channel.ref.displayName.toLowerCase();
+  const displayName = channel.ref.displayName.toLowerCase();
   let score = 0;
-  if (login === term || name === term) score += 1000;
-  else if (login.startsWith(term) || name.startsWith(term)) score += 250;
-  else if (login.includes(term) || name.includes(term)) score += 60;
+  if (isCalled(channel, name)) score += 450;
+  else if (login.startsWith(name) || displayName.startsWith(name)) score += 250;
+  else if (login.includes(name) || displayName.includes(name)) score += 60;
   if (context.isSubscribed(channel.ref.id)) score += 300;
   if (channel.stream) score += 120 + Math.log10(channel.stream.viewersCount + 1) * 25;
   const seconds = context.watchSeconds(channel.ref.id);
@@ -126,12 +163,11 @@ export function channelScore(channel: ChannelInfo, term: string, context: Search
 
 export function buildSuggestions(
   query: string,
-  remote: Pick<SearchResults, 'channels' | 'categories'> | undefined,
+  answer: KeptAnswer | undefined,
   context: SearchContext = emptySearchContext,
 ): Suggestion[] {
   const term = query.trim();
   if (!term) return [];
-  const lower = term.toLowerCase();
   const list: Suggestion[] = [];
   const link = parseTwitchLink(term);
   if (link)
@@ -141,18 +177,17 @@ export function buildSuggestions(
       link,
     });
 
-  const byId = new Map<string, ChannelInfo>();
-  for (const channel of context.subscriptions) {
-    if (channel.ref.login.toLowerCase().includes(lower) || channel.ref.displayName.toLowerCase().includes(lower)) {
-      byId.set(channel.ref.id, channel);
-    }
-  }
-  for (const channel of remote?.channels ?? []) byId.set(channel.ref.id, channel);
-  const ranked = [...byId.values()]
-    .map((channel) => ({ channel, score: channelScore(channel, lower, context) }))
+  const name = channelName(term);
+  const ranked = foundChannels(name, answer, context)
+    .map((channel) => ({ channel, score: channelScore(channel, name, context) }))
     .sort((a, b) => b.score - a.score)
-    .slice(0, maxChannelSuggestions);
-  for (const { channel } of ranked) {
+    .map(({ channel }) => channel);
+  // The channel called exactly so is never cut off: nothing else finds it.
+  const cutOff = ranked.slice(maxChannelSuggestions).find((channel) => isCalled(channel, name));
+  const shown = cutOff
+    ? [...ranked.slice(0, maxChannelSuggestions - 1), cutOff]
+    : ranked.slice(0, maxChannelSuggestions);
+  for (const channel of shown) {
     list.push({
       kind: 'channel',
       id: `c-${channel.ref.id}`,
@@ -160,7 +195,7 @@ export function buildSuggestions(
       subscribed: context.isSubscribed(channel.ref.id),
     });
   }
-  for (const game of (remote?.categories ?? []).slice(0, maxCategorySuggestions)) {
+  for (const game of (answer?.results.categories ?? []).slice(0, maxCategorySuggestions)) {
     list.push({ kind: 'category', id: `g-${game.id}`, game });
   }
   if (!link) list.push({ kind: 'all', id: `a-${term}`, term });

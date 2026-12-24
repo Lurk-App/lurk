@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isLogin, parseTwitchLink, twitchUrl } from '@shared/links';
 import { normalizeLibrary } from '@shared/library';
-import type { ChannelInfo, SearchResults } from '@shared/models';
+import type { ChannelInfo, Game, SearchResults } from '@shared/models';
 import {
   asksTwitch,
   buildSuggestions,
@@ -15,6 +15,7 @@ import {
   searchContext,
   searchNotice,
   searchRetryMs,
+  type KeptAnswer,
   type SearchContext,
   type Suggestion,
 } from '@shared/search';
@@ -31,6 +32,12 @@ function channel(login: string, options: { viewers?: number; followers?: number;
         : { id: `s-${login}`, title: 'Live', viewersCount: options.viewers, game: null },
   };
 }
+
+/** Twitch's whole answer, come at `at`: later than every live status here, unless a test says so. */
+const answered = (channels: ChannelInfo[], categories: Game[] = [], at = Infinity): KeptAnswer => ({
+  results: { channels, categories, failed: { channels: null, categories: null } },
+  at,
+});
 
 describe('twitch.tv links', () => {
   it('recognises channels, videos and clips like the macOS app', () => {
@@ -72,15 +79,15 @@ describe('twitch.tv links', () => {
 
 describe('suggestions', () => {
   it('orders exact match first, then live and popular channels', () => {
-    const remote = {
-      channels: [
+    const answer = answered(
+      [
         channel('gronkhtv', { viewers: 1447, followers: 500_000 }),
         channel('gronky', { followers: 88_490 }),
         channel('gronkh', { followers: 1_800_000 }),
       ],
-      categories: [{ id: '1', name: 'Gronk', displayName: 'Gronk', boxArtURL: null, viewersCount: 10 }],
-    };
-    const list = buildSuggestions('gronkh', remote);
+      [{ id: '1', name: 'Gronk', displayName: 'Gronk', boxArtURL: null, viewersCount: 10 }],
+    );
+    const list = buildSuggestions('gronkh', answer);
     expect(list.map((s) => s.kind)).toEqual(['channel', 'channel', 'channel', 'category', 'all']);
     expect(list[0]?.kind === 'channel' && list[0].channel.ref.login).toBe('gronkh');
     expect(list[1]?.kind === 'channel' && list[1].channel.ref.login).toBe('gronkhtv');
@@ -93,6 +100,7 @@ describe('suggestions', () => {
       subscriptions: [subscribed],
       isSubscribed: (id) => id === 'sub',
       watchSeconds: () => 0,
+      statusAt: () => null,
     };
     const early = buildSuggestions('gron', undefined, context);
     expect(early.map((s) => s.kind)).toEqual(['channel', 'all']);
@@ -103,7 +111,7 @@ describe('suggestions', () => {
   });
 
   it('offers a pasted link first and no "all results" then', () => {
-    const list = buildSuggestions('https://www.twitch.tv/gronkh', { channels: [], categories: [] });
+    const list = buildSuggestions('https://www.twitch.tv/gronkh', answered([]));
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ kind: 'link', link: { kind: 'channel', login: 'gronkh' } });
   });
@@ -117,7 +125,7 @@ describe('suggestions', () => {
       boxArtURL: null,
       viewersCount: null,
     }));
-    const list = buildSuggestions('abc', { channels: many, categories: games });
+    const list = buildSuggestions('abc', answered(many, games));
     expect(list.filter((s) => s.kind === 'channel')).toHaveLength(6);
     expect(list.filter((s) => s.kind === 'category')).toHaveLength(3);
     expect(buildSuggestions('   ', undefined)).toEqual([]);
@@ -204,10 +212,44 @@ describe('suggestions that know the subscriptions', () => {
 
   it('takes Twitch’s newer answer for a subscription and keeps its heart', () => {
     const context = searchContext(library, liveOf(status('1', 'gronkh', 10)));
-    const remote = { channels: [channel('gronkh', { id: '1', viewers: 7, followers: 11 })], categories: [] };
-    const list = buildSuggestions('gronkh', remote, context);
+    const answer = answered([channel('gronkh', { id: '1', viewers: 7, followers: 11 })]);
+    const list = buildSuggestions('gronkh', answer, context);
     expect(list.filter((s) => s.kind === 'channel')).toHaveLength(1);
     expect(list[0]).toMatchObject({ subscribed: true, channel: { followers: 11, stream: { viewersCount: 7 } } });
+  });
+
+  it('takes the newer word on a subscription that Twitch also found: its answer or the live status', () => {
+    const at = Date.parse('2026-12-24T12:00:00Z');
+    const live = (lastRefresh: string, failed = false): LiveState => ({
+      ...liveOf(status('1', 'gronkh', 12, 900)),
+      lastRefresh,
+      failed,
+    });
+    const viewers = (state: LiveState | null) => {
+      const answer = answered([channel('gronkh', { id: '1', viewers: 7, followers: 11 })], [], at);
+      const list = buildSuggestions('gronkh', answer, searchContext(library, state));
+      expect(list.map((s) => s.kind)).toEqual(['channel', 'all']);
+      return list[0]?.kind === 'channel' ? list[0].channel.stream?.viewersCount : undefined;
+    };
+    expect(viewers(live('2026-12-24T11:59:00Z'))).toBe(7);
+    // The answer is kept for its term; two minutes later the live status knows more.
+    expect(viewers(live('2026-12-24T12:02:00Z'))).toBe(900);
+    // The time of a refresh that failed says nothing about the statuses from before.
+    expect(viewers(live('2026-12-24T12:02:00Z', true))).toBe(7);
+    // Twitch has not told the live status of this channel, or of none.
+    expect(viewers({ ...emptyLiveState, lastRefresh: '2026-12-24T12:02:00Z' })).toBe(7);
+    expect(viewers(null)).toBe(7);
+  });
+
+  it('finds the subscriptions by "@name" too, and none by the "@" alone', () => {
+    const context = searchContext(library, null);
+    expect(logins(buildSuggestions('@Gronk', undefined, context))).toEqual(['gronkh', 'gronky']);
+    expect(buildSuggestions('@', undefined, context).map((s) => s.kind)).toEqual(['all']);
+    // Typed with the "@", the exact name counts as one all the same.
+    const answer = answered([channel('gron', { id: '7', followers: 20 })]);
+    expect(logins(buildSuggestions('@Gron', answer, context))).toEqual(
+      logins(buildSuggestions('gron', answer, context)),
+    );
   });
 
   it('orders by watch time, also for a channel that is not subscribed', () => {
@@ -220,18 +262,64 @@ describe('suggestions that know the subscriptions', () => {
     );
     const context = searchContext(watched, null);
     expect(logins(buildSuggestions('lurk', undefined, context))).toEqual(['lurkb', 'lurka']);
-    const remote = { channels: [channel('lurkc', { id: '8' }), channel('lurkd', { id: '9' })], categories: [] };
-    expect(logins(buildSuggestions('lurk', remote, context))).toEqual(['lurkb', 'lurka', 'lurkd', 'lurkc']);
+    const answer = answered([channel('lurkc', { id: '8' }), channel('lurkd', { id: '9' })]);
+    expect(logins(buildSuggestions('lurk', answer, context))).toEqual(['lurkb', 'lurka', 'lurkd', 'lurkc']);
   });
 
   it('keeps at most six channels, the subscriptions among them', () => {
     const many = libraryOf(Array.from({ length: 5 }, (_, i): [string, string] => [`${i + 1}`, `abc${i}`]));
-    const remote = {
-      channels: Array.from({ length: 10 }, (_, i) => channel(`abcx${i}`, { id: `${100 + i}`, followers: 10 })),
-      categories: [],
-    };
-    const list = buildSuggestions('abc', remote, searchContext(many, null)).filter((s) => s.kind === 'channel');
+    const answer = answered(
+      Array.from({ length: 10 }, (_, i) => channel(`abcx${i}`, { id: `${100 + i}`, followers: 10 })),
+    );
+    const list = buildSuggestions('abc', answer, searchContext(many, null)).filter((s) => s.kind === 'channel');
     expect(list.map((s) => s.kind === 'channel' && s.subscribed)).toEqual([true, true, true, true, true, false]);
+  });
+
+  it('keeps the subscriptions above an unknown channel that is called like the beginning typed', () => {
+    const gro = (options: { viewers?: number; followers: number }) =>
+      answered([channel('gro', { id: '7', ...options })]);
+    // With their live status, and before Twitch has told it (the start, or no connection).
+    const known = searchContext(library, liveOf(status('1', 'gronkh', 1_800_000), status('2', 'gronky', 5_000)));
+    expect(logins(buildSuggestions('gro', gro({ followers: 1_000 }), known))).toEqual(['gronkh', 'gronky', 'gro']);
+    const unknown = searchContext(library, null);
+    expect(logins(buildSuggestions('gro', gro({ followers: 1_000 }), unknown))).toEqual(['gronkh', 'gronky', 'gro']);
+    // Also when the unknown channel is live and Gronkh is not.
+    expect(logins(buildSuggestions('gro', gro({ viewers: 20, followers: 1_000 }), known))[0]).toBe('gronkh');
+  });
+
+  it('puts a channel typed out in full at the top, also when it is not subscribed', () => {
+    type Subscribed = [id: string, login: string, followers: number];
+    const fan: Subscribed = ['1', 'gronkh_fan', 50];
+    const holder: Subscribed = ['2', 'ichbingronkh', 100_000];
+    const context = (...subscribed: Subscribed[]) =>
+      searchContext(
+        libraryOf(subscribed.map(([id, login]) => [id, login])),
+        liveOf(...subscribed.map((entry) => status(...entry))),
+      );
+    const gronkh = (followers: number) => answered([channel('gronkh', { id: '7', followers })]);
+    // Above a small subscription that begins alike …
+    const list = buildSuggestions('gronkh', gronkh(1_800_000), context(fan, holder));
+    expect(logins(list)).toEqual(['gronkh', 'gronkh_fan', 'ichbingronkh']);
+    // … and, small itself, above an offline one that only holds the name.
+    expect(logins(buildSuggestions('gronkh', gronkh(200), context(holder)))).toEqual(['gronkh', 'ichbingronkh']);
+    // A subscription of that name stands above every other.
+    const both = libraryOf([
+      ['1', 'gronkh'],
+      ['2', 'gronkhtv'],
+    ]);
+    const live = liveOf(status('1', 'gronkh', 1_800_000), status('2', 'gronkhtv', 500_000, 1_447));
+    expect(logins(buildSuggestions('gronkh', undefined, searchContext(both, live)))).toEqual(['gronkh', 'gronkhtv']);
+  });
+
+  it('never cuts off the channel called exactly so', () => {
+    const many = searchContext(
+      libraryOf(Array.from({ length: 9 }, (_, i): [string, string] => [`${i + 1}`, `gronkh${i}`])),
+      liveOf(...Array.from({ length: 9 }, (_, i) => status(`${i + 1}`, `gronkh${i}`, 1_000_000, 10_000))),
+    );
+    const list = logins(buildSuggestions('gronkh', answered([channel('gronkh', { id: '99', followers: 5 })]), many));
+    expect(list).toHaveLength(6);
+    expect(list.at(-1)).toBe('gronkh');
+    expect(new Set(list).size).toBe(6);
   });
 
   it('keeps the highlight on the suggestion when the list re-orders, and drops it with the suggestion', () => {
@@ -240,11 +328,11 @@ describe('suggestions that know the subscriptions', () => {
     const marked = early[0]!.id;
     expect(highlightedRow(early, marked)).toBe(0);
     // Twitch answers: gronky has gone offline and gronkh is live, so the two change places.
-    const remote = {
-      channels: [channel('gronkh', { id: '1', viewers: 1447, followers: 1_800_000 }), channel('gronky', { id: '2' })],
-      categories: [],
-    };
-    const late = buildSuggestions('gron', remote, searchContext(library, null));
+    const answer = answered([
+      channel('gronkh', { id: '1', viewers: 1447, followers: 1_800_000 }),
+      channel('gronky', { id: '2' }),
+    ]);
+    const late = buildSuggestions('gron', answer, searchContext(library, null));
     expect(logins(late)).toEqual(['gronkh', 'gronky']);
     expect(highlightedRow(late, marked)).toBe(1);
     // Unsubscribed elsewhere meanwhile, and Twitch does not list it.
@@ -316,7 +404,8 @@ describe('a search that Twitch did not answer in full', () => {
 
   it('keeps the subscriptions and the categories, and adds no row the arrow keys could reach', () => {
     const context = searchContext(libraryOf([['1', 'lurkanna']]), null);
-    const kinds = (remote: SearchResults) => buildSuggestions('lurk', remote, context).map((s) => s.kind);
+    const kinds = (results: SearchResults) =>
+      buildSuggestions('lurk', { results, at: 1_000 }, context).map((s) => s.kind);
     expect(kinds(answer({ channels: refused }))).toEqual(['channel', 'category', 'all']);
     expect(kinds(failedSearch(refused))).toEqual(['channel', 'all']);
     expect(failedSearch(refused).failed).toEqual({ channels: refused, categories: refused });
