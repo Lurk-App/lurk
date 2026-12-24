@@ -3,7 +3,7 @@
 // for every host, so it needs no network, and nothing reaches a service.
 
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -52,6 +52,9 @@ const frame = `<!doctype html><script>
 /** An answer without a cookie, and with a letter beyond ASCII in a header the page may read. */
 const plain = { 'Set-Cookie': [], 'X-Name': 'café', 'Access-Control-Expose-Headers': 'X-Name' };
 
+/** Whoever fetches this may keep it. */
+const lasting = { 'Cache-Control': 'max-age=3600' };
+
 /** Twitch's answers wait for this. */
 let twitchAnswers: Promise<void>;
 
@@ -64,6 +67,7 @@ async function answer({ host, path }: Asked): Promise<Answer> {
   if (path === '/frame') return { headers: { 'Content-Type': 'text/html' }, body: frame };
   if (host.endsWith('reporting.lurk.invalid')) return { headers: reportAll };
   if (host === 'plain.lurk.invalid') return { headers: plain };
+  if (path.includes(channel.login)) return { headers: lasting };
   return json({});
 }
 
@@ -120,6 +124,13 @@ async function allArrived(times: number): Promise<void> {
   ])
     await expect.poll(() => count(address), address).toBeGreaterThanOrEqual(times);
 }
+
+/** The data folder's files in which `text` stands. Asked once Lurk has quit: until then some is only in memory. */
+const filesNaming = (text: string) =>
+  readdirSync(dataDir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.join(entry.parentPath, entry.name))
+    .filter((file) => readFileSync(file).includes(text));
 
 /** How many cookies each of the data folder's jars holds (every kept session has its own file). */
 function cookiesOnDisk(): number[] {
@@ -358,4 +369,18 @@ test('cookies of an earlier version are never sent and go at the next start, and
   expect(await page.evaluate(() => window.localStorage.getItem('lurk.sidebarWidth'))).toBe('300');
   await app.close();
   expect(cookiesOnDisk()).toEqual([0]);
+});
+
+test('playlists and pieces of a video are fetched anew each time, and leave nothing on the disk', async () => {
+  await start();
+  await page.evaluate(async () => {
+    for (let time = 0; time < 2; time++) {
+      await window.lurk.twitch.playlist('https://usher.ttvnw.net/lurktour.m3u8');
+      await window.lurk.twitch.segment('https://video.ttvnw.net/lurktour/1.ts', String(time), () => undefined);
+    }
+  });
+  const twice = ['/lurktour.m3u8', '/lurktour/1.ts', '/lurktour.m3u8', '/lurktour/1.ts'];
+  expect(server.asked.map(({ path }) => path)).toEqual(twice);
+  await app.close();
+  expect(filesNaming(channel.login)).toEqual([]);
 });
