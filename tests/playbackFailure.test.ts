@@ -9,6 +9,7 @@ import {
   networkRestartDelaysMs,
   networkRestarts,
   nothingArrivesMs,
+  pictureStandsMs,
   playlistStallMs,
   ReadGrowth,
   RecoveryBudget,
@@ -95,6 +96,8 @@ describe('recovery budgets', () => {
     expect(playlistStallMs).toBe(30_000);
     // Longer than hls.js takes to get over one bad address by itself (32 and 33 s, measured).
     expect(nothingArrivesMs).toBe(45_000);
+    // Longer than hls.js takes to go on once a long buffer has played (6 s, measured).
+    expect(pictureStandsMs).toBe(20_000);
   });
 });
 
@@ -136,6 +139,10 @@ describe('the stall watchdog', () => {
     return watch;
   }
   const live = (until: number) => grow(new StallWatch(true, 0), 0, until);
+  /** The watchdog looks at `at`, and the picture has nothing left to play from then on. */
+  function stands(watch: StallWatch, at: number): void {
+    expect(watch.stalled(at, 0)).toBeNull();
+  }
 
   it('fails a live playlist without a new segment for 30 s, whatever is still to be played', () => {
     const watch = live(60_000);
@@ -155,10 +162,12 @@ describe('the stall watchdog', () => {
   it('waits for nothing more of a video’s playlist, nor of a stream that is over', () => {
     const video = new StallWatch(false, 0);
     video.playlistRead(0, true, 1000);
+    stands(video, 1000);
     expect(video.stalled(3_600_000, 0)).toBeNull();
     const ended = live(60_000);
     // Its last segments may be gone by now: an ended stream is no failure.
     ended.segmentAsked(60_000);
+    stands(ended, 61_000);
     ended.playlistRead(1030, true, 62_000);
     expect(ended.stalled(3_600_000, 0)).toBeNull();
   });
@@ -168,6 +177,7 @@ describe('the stall watchdog', () => {
     video.playlistRead(0, true, 0);
     for (const watch of [live(100_000), video]) {
       watch.segmentAsked(100_000);
+      stands(watch, 101_000);
       // Counted from the first one asked for, not from the last.
       watch.segmentAsked(130_000);
       if (watch !== video) grow(watch, 102_000, 144_000);
@@ -178,9 +188,26 @@ describe('the stall watchdog', () => {
     }
   });
 
+  // Behind the live edge hls.js gives up a request that hangs only once the picture stands.
+  it('waits 20 s more once a long buffer has played, however long a segment has been awaited', () => {
+    const watch = live(100_000);
+    watch.segmentAsked(100_000);
+    grow(watch, 102_000, 220_000);
+    expect(watch.stalled(170_000, 2)).toBeNull();
+    stands(watch, 172_000);
+    expect(watch.stalled(191_999, 0)).toBeNull();
+    expect(watch.stalled(192_000, 0)).toBe('segmentsStalled');
+    // It ran again for a moment.
+    expect(watch.stalled(194_000, 2)).toBeNull();
+    stands(watch, 196_000);
+    expect(watch.stalled(215_999, 0)).toBeNull();
+    expect(watch.stalled(216_000, 0)).toBe('segmentsStalled');
+  });
+
   it('counts anew once a segment arrives, as when hls.js leaves one bad segment out', () => {
     const watch = live(100_000);
     watch.segmentAsked(100_000);
+    stands(watch, 101_000);
     watch.segmentArrived();
     grow(watch, 102_000, 180_000);
     expect(watch.stalled(180_000, 0)).toBeNull();
@@ -191,9 +218,12 @@ describe('the stall watchdog', () => {
 
   // A full buffer (after a pause), a break the filter removes, a window never shown: none is asked for.
   it('takes a stream that gets no segment for well while none is asked for', () => {
-    const watch = live(600_000);
+    const watch = live(100_000);
+    stands(watch, 100_000);
+    grow(watch, 102_000, 600_000);
     expect(watch.stalled(600_000, 0)).toBeNull();
     watch.startAgain(601_000);
+    stands(watch, 602_000);
     grow(watch, 602_000, 700_000);
     expect(watch.stalled(700_000, 0)).toBeNull();
   });
@@ -211,11 +241,19 @@ describe('the stall watchdog', () => {
 
     const missing = live(100_000);
     missing.segmentAsked(100_000);
+    stands(missing, 101_000);
     grow(missing, 102_000, 140_000);
     missing.startAgain(140_000);
+    stands(missing, 142_000);
     grow(missing, 142_000, 184_000);
     expect(missing.stalled(184_999, 0)).toBeNull();
     expect(missing.stalled(185_000, 0)).toBe('segmentsStalled');
+    // Nor has the picture stood all the while.
+    missing.startAgain(186_000);
+    grow(missing, 186_000, 260_000);
+    stands(missing, 240_000);
+    expect(missing.stalled(259_999, 0)).toBeNull();
+    expect(missing.stalled(260_000, 0)).toBe('segmentsStalled');
   });
 });
 

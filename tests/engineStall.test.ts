@@ -1,7 +1,8 @@
 // The stall watchdog in the engine itself, with the real hls.js in fake time: what hls.js reports, or
 // keeps to itself, reaches the rule (StallWatch, tests/playbackFailure.test.ts), and the ladder ends
-// in the error screen. Twitch and the browser are stubs: the segments hold sound alone, and the
-// picture never has anything left to play – the harshest case for a stream that is well.
+// in the error screen. Twitch and the browser are stubs: the segments hold sound alone, and unless a
+// test says otherwise the picture never has anything left to play – the harshest case for a stream
+// that is well.
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { EngineCallbacks } from '../src/renderer/src/player/engine';
@@ -17,6 +18,8 @@ let audioPlaylist: Answer;
 let quality: 'auto' | 'audio';
 /** The browser hands the media source over; it does not for a window that was never shown. */
 let opens: boolean;
+/** How many seconds the picture still has to play, whatever is loaded. */
+let ahead: (seconds: number) => number;
 let video: FakeVideo;
 let startedAt: number;
 const now = () => (Date.now() - startedAt) / 1000;
@@ -43,9 +46,7 @@ const nothing = { length: 0, start: () => 0, end: () => 0 };
 
 class FakeVideo extends EventTarget {
   paused = true;
-  readyState = 1;
   duration = Infinity;
-  buffered = nothing;
   textTracks = Object.assign(new EventTarget(), { length: 0 });
   play = async () => void (this.paused = false);
   pause = () => void (this.paused = true);
@@ -54,6 +55,13 @@ class FakeVideo extends EventTarget {
   querySelectorAll = () => [];
   getBoundingClientRect = () => ({ width: 1280, height: 720 });
   private time = 0;
+  get readyState() {
+    return ahead(now()) > 0 ? 4 : 1;
+  }
+  get buffered() {
+    const left = ahead(now());
+    return left > 0 ? { length: 1, start: () => this.time, end: () => this.time + left } : nothing;
+  }
   get currentTime() {
     return this.time;
   }
@@ -168,6 +176,7 @@ beforeEach(() => {
   audioPlaylist = 200;
   quality = 'auto';
   opens = true;
+  ahead = () => 0;
   video = new FakeVideo();
   vi.stubGlobal('self', globalThis);
   vi.stubGlobal('window', globalThis);
@@ -258,6 +267,30 @@ it('an answer that never ends is no failure while the next ones come', async () 
   segment = () => (++asked === 20 ? 'unfinished' : 200);
   expect(await play('live', 300)).toEqual([]);
   expect(asked).toBeGreaterThan(20);
+});
+
+// After a pause the picture runs far behind the live edge. hls.js then breaks such an answer off only
+// once the picture stands, and plays on a few seconds later.
+it('an answer that never ends is no failure while a long buffer plays, nor right after it', async () => {
+  let asked = 0;
+  let stuckAt = NaN;
+  segment = (seconds) => {
+    if (++asked !== 20) return 200;
+    stuckAt = seconds;
+    return 'unfinished';
+  };
+  ahead = (seconds) => (asked < 20 ? 70 : Math.max(0, 70 - (seconds - stuckAt)));
+  expect(await play('live', 300)).toEqual([]);
+  expect(asked).toBeGreaterThan(20);
+});
+
+it('a stream whose answers never end again shows the error 20 s after a long buffer has played', async () => {
+  const since = faultAfter(20, 'unfinished');
+  ahead = (seconds) => (Number.isNaN(since()) ? 70 : Math.max(0, 70 - (seconds - since())));
+  const told = await play('live', 300);
+  expect(told.map((event) => event.cause)).toEqual(['filter', 'segmentsStalled']);
+  expect(told[0]!.at - since()).toBeGreaterThanOrEqual(90);
+  expect(told[0]!.at - since()).toBeLessThan(94);
 });
 
 it('a stream that plays on after sleep is no failure', async () => {

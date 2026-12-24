@@ -115,13 +115,21 @@ export const playlistStallMs = 30_000;
  * live edge, and where it does report a fatal error, the next comes too late for the restarts to run out
  * (networkRestarts). Longer than playlistStallMs, because hls.js gets over one bad address by itself,
  * only slowly: it takes the next segment or another quality 32 s after a segment's first 5xx, the live
- * edge 34 s after it asked for a segment whose answer does not end, and another quality 33 s after it
- * first asked for a playlist that gets no answer (measured 2026-12-24). An error screen over a stream
- * about to go on would be worse than the spinner.
+ * edge 34 s after it asked for a segment whose answer does not end (later behind the live edge, see
+ * pictureStandsMs), and another quality 33 s after it first asked for a playlist that gets no answer
+ * (measured 2026-12-24). An error screen over a stream about to go on would be worse than the spinner.
  */
 export const nothingArrivesMs = 45_000;
 /** What is still to be played (seconds) below which the picture counts as standing still. */
 export const playedOutSeconds = 1;
+/**
+ * Missing segments are a failure only once the picture has stood for this long as well. After a pause it
+ * runs far behind the live edge, with up to 100 s loaded. hls.js then gives up an answer that does not
+ * end only when all of that has played – it jumps to the live edge once the picture stands and its place
+ * has left the playlist –, however long it has waited by then, and plays on up to 6 s later (measured
+ * 2026-12-24).
+ */
+export const pictureStandsMs = 20_000;
 
 /** Why the stall watchdog gives an attached stream up; the causes reported with onFatal. */
 export type StallCause = 'playlistStalled' | 'segmentsStalled';
@@ -141,6 +149,8 @@ export class StallWatch {
   private grewAt: number;
   /** Since when segments are awaited (the first asked for since the last one came); null while none is. */
   private askedAt: number | null = null;
+  /** Since when the picture has had nothing left to play; null while it has. */
+  private stoodAt: number | null = null;
 
   /** `live`: its playlist grows, until it ends; a video's is read once. */
   constructor(
@@ -174,10 +184,16 @@ export class StallWatch {
   startAgain(now: number): void {
     this.grewAt = now;
     if (this.askedAt !== null) this.askedAt = now;
+    this.stoodAt = null;
   }
 
-  /** Whether the stream has failed; `ahead`: how many seconds are still to be played. */
+  /**
+   * Whether the stream has failed, asked every few seconds; `ahead`: how many seconds are still to be
+   * played.
+   */
   stalled(now: number, ahead: number): StallCause | null {
+    if (ahead >= playedOutSeconds) this.stoodAt = null;
+    else this.stoodAt ??= now;
     if (this.end === null) return now - this.grewAt >= nothingArrivesMs ? 'playlistStalled' : null;
     if (this.live) {
       // A stream that is over has not failed, whatever becomes of its last segments.
@@ -185,7 +201,8 @@ export class StallWatch {
       if (now - this.grewAt >= playlistStallMs) return 'playlistStalled';
     }
     const missing = this.askedAt !== null && now - this.askedAt >= nothingArrivesMs;
-    return missing && ahead < playedOutSeconds ? 'segmentsStalled' : null;
+    const stands = this.stoodAt !== null && now - this.stoodAt >= pictureStandsMs;
+    return missing && stands ? 'segmentsStalled' : null;
   }
 }
 

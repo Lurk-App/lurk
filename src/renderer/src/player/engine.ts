@@ -1137,7 +1137,7 @@ export class PlayerEngine {
    * The stall watchdog: failures hls.js never reports, or never for good (shared/playbackFailure.ts,
    * StallWatch) – a live playlist without a new segment for 30 s (AVPlayer's rule with a longer wait,
    * see playlistStallMs; hls.js would wait for ever), no playlist at all for 45 s, or segments that
-   * were asked for and have not come for 45 s, once what was loaded has played. Its clocks run only
+   * were asked for and have not come for 45 s, once the picture has stood for 20 s. Its clocks run only
    * while the picture should move: not while paused (by the viewer or a hidden break) – before hls.js
    * has a playlist, though, the video is paused only because nothing has started it yet –, and they
    * start again after a late look (a window the system throttles, the computer asleep), when hls.js's
