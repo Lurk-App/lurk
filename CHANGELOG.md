@@ -155,6 +155,9 @@ All notable changes to Lurk are listed here. The format follows
 - A stream whose playlist or video could not be loaded was started again and again without end,
   and a playlist request that got no answer was given up at once; now a lost request is asked
   again, restarts are limited, and what is left follows the failure order above.
+- When a stream's or a video's playlist came but its picture and sound did not, or no playlist came at
+  all, the spinner stayed for ever. After 45 s without anything to play Lurk now counts that as a
+  failure: a stream follows the failure order above, a video shows the error with "Erneut versuchen".
 - At a break with the ad filter on, a playlist with nothing but ads could stop the stream; Lurk now
   waits up to 12 s for content, as the macOS app does.
 - During a hidden ad break the stream could be started from the keyboard, the picture-in-picture
