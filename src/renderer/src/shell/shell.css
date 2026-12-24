@@ -2,6 +2,7 @@
 
 .window {
   --titlebar-height: 40px;
+  --window-toast-bottom: var(--page-edge);
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   grid-template-rows: var(--titlebar-height) minmax(0, 1fr);
@@ -19,8 +20,10 @@
   grid-template-columns: 0 minmax(0, 1fr);
 }
 
-/* Cinema: the player alone (fullscreen, DESIGN.md). */
+/* Cinema: the player alone (fullscreen, DESIGN.md). The stage reaches the window's bottom edge here:
+   two lines of a window notice stay below the stage's own notices and banners (74 up). */
 .window.is-cinema {
+  --window-toast-bottom: 16px;
   grid-template-rows: 0 minmax(0, 1fr);
 }
 
@@ -379,13 +382,20 @@
   color: var(--text);
 }
 
-.suggestion-loading {
+/* Below the suggestions and none itself: "Suche …" while it waits, that no channel is called so, or that
+   Twitch does not answer. */
+.suggestion-note {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 10px;
   font-size: var(--type-callout);
+  line-height: var(--tile-line-height);
   color: var(--text-secondary);
+}
+
+.suggestion-note svg {
+  flex: none;
 }
 
 /* MARK: Content */
@@ -406,4 +416,16 @@
 
 .page-layer.is-covered {
   visibility: hidden;
+}
+
+/* MARK: The window's notice (windowToasts.ts) */
+
+/* Over every page and the sidebar, centred on the window; popovers stay above it. */
+.window-toast {
+  position: fixed;
+  right: 0;
+  bottom: var(--window-toast-bottom);
+  left: 0;
+  z-index: 5;
+  padding: 0 var(--page-edge);
 }

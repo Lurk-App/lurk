@@ -11,16 +11,18 @@ import {
   type WebContents,
 } from 'electron';
 import path from 'node:path';
-import { Channel, type AppCommand, type SettingsTab } from '@shared/ipc';
+import { Channel, type AppCommand, type Platform, type SettingsTab } from '@shared/ipc';
 import type { LibraryState } from '@shared/library';
 import type { BlockerState } from '@shared/blocker';
 import type { FollowsPhase } from '@shared/follows';
 import type { LiveState } from '@shared/subscriptions';
 import { resolveColors, schemeFor } from '@shared/theme';
+import { placeWindow, type WindowFrames, type WindowShape } from '@shared/windowFrame';
 import { followsImport } from './followsImport';
 import { menuText } from './i18n';
 import { appOrigin, devServerUrl } from './security';
 import { settingsStore } from './settingsStore';
+import { windowFrames, workAreas } from './windowFrame';
 
 let mainWindow: BrowserWindow | null = null;
 let settingsWindow: BrowserWindow | null = null;
@@ -53,15 +55,53 @@ function baseOptions(): BrowserWindowConstructorOptions {
   };
 }
 
+const shown = new WeakMap<BrowserWindow, Promise<void>>();
+
+/** A window is created hidden and shown with its first picture, so it never shows empty. */
+function showWhenReady(window: BrowserWindow, maximized = false): void {
+  shown.set(
+    window,
+    new Promise((resolve) =>
+      window.once('ready-to-show', () => {
+        if (maximized) window.maximize();
+        window.show();
+        resolve();
+      }),
+    ),
+  );
+}
+
+/**
+ * Once the window has been shown. Asked of Lurk itself: on macOS, Electron's 'show' event waits until
+ * the window can be seen, and does not come while the display sleeps (measured).
+ */
+export async function whenVisible(window: BrowserWindow | null): Promise<void> {
+  if (window) await shown.get(window);
+}
+
+/** Like the macOS app: 1360 × 860 at most at first, never larger than the screen's work area. */
+const mainWindowShape = { initial: { width: 1360, height: 860 }, smallest: { width: 980, height: 620 } };
+const settingsWindowShape: WindowShape = { initial: { width: 600, height: 560 } };
+
+/** Where the window was left, if it can still be reached there (shared/windowFrame.ts). */
+function placeOf(name: keyof WindowFrames, shape: WindowShape) {
+  const { maximize, ...bounds } = placeWindow(
+    shape,
+    windowFrames.get(name),
+    workAreas(),
+    screen.getPrimaryDisplay().workArea,
+    process.platform as Platform,
+  );
+  return { maximize, bounds };
+}
+
 export function createMainWindow(): BrowserWindow {
-  // Like the macOS app: 1360 × 860 at most, never larger than the screen's work area.
-  const area = screen.getPrimaryDisplay().workAreaSize;
+  const { bounds, maximize } = placeOf('main', mainWindowShape);
   const window = new BrowserWindow({
     ...baseOptions(),
-    width: Math.min(1360, area.width - 40),
-    height: Math.min(860, area.height - 40),
-    minWidth: 980,
-    minHeight: 620,
+    ...bounds,
+    minWidth: mainWindowShape.smallest.width,
+    minHeight: mainWindowShape.smallest.height,
     // Sizes are the content's, as in the macOS app, not including the title bar.
     useContentSize: true,
     title: 'Lurk',
@@ -71,7 +111,9 @@ export function createMainWindow(): BrowserWindow {
       ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 18, y: 18 } }
       : { autoHideMenuBar: true }),
   });
-  window.once('ready-to-show', () => window.show());
+  // First the frame it opens with, then it is maximised.
+  windowFrames.watch(window, 'main');
+  showWhenReady(window, maximize);
   window.on('closed', () => {
     if (mainWindow === window) mainWindow = null;
   });
@@ -123,8 +165,8 @@ export function openSettingsWindow(tab?: SettingsTab): void {
   }
   const window = new BrowserWindow({
     ...baseOptions(),
-    width: 600,
-    height: 560,
+    // Its size is fixed; its place comes back, as on macOS.
+    ...placeOf('settings', settingsWindowShape).bounds,
     useContentSize: true,
     resizable: false,
     maximizable: false,
@@ -133,7 +175,8 @@ export function openSettingsWindow(tab?: SettingsTab): void {
     title: menuText('settingsWindowTitle'),
     ...(process.platform === 'darwin' ? {} : { autoHideMenuBar: true }),
   });
-  window.once('ready-to-show', () => window.show());
+  windowFrames.watch(window, 'settings');
+  showWhenReady(window);
   window.on('closed', () => {
     if (settingsWindow === window) settingsWindow = null;
   });
@@ -164,7 +207,7 @@ export function openFollowsWindow(): void {
     title: menuText('followsWindowTitle'),
     ...(process.platform === 'darwin' ? {} : { autoHideMenuBar: true }),
   });
-  window.once('ready-to-show', () => window.show());
+  showWhenReady(window);
   // A crashed page must not leave the polling running unseen.
   window.webContents.on('render-process-gone', () => {
     if (!window.isDestroyed()) window.destroy();

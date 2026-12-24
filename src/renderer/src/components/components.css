@@ -13,10 +13,13 @@
   padding: var(--page-top) var(--page-edge) var(--page-edge);
 }
 
+/* The controls stand on the right of the title and, where that would leave it less than its smallest
+   width (a narrow window, a wide sidebar), in a line of their own below it. */
 .page-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
-  gap: 16px;
+  gap: 8px 16px;
   padding-bottom: 6px;
 }
 
@@ -25,7 +28,7 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 var(--header-text-min);
 }
 
 .page-title {
@@ -66,6 +69,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-left: auto;
 }
 
 .header-icon-button {
@@ -537,6 +541,20 @@
   margin-top: 0;
 }
 
+/* A warning that stays: above a list, on top of a settings tab (the macOS app's orange label). */
+.warning-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--type-body);
+  color: var(--warning);
+}
+
+.warning-line svg {
+  flex: none;
+}
+
 /* MARK: A button that opens a system menu: a header's (sort, language, transfer) and the settings' PickerRow */
 
 .menu-picker {
@@ -718,4 +736,10 @@
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+
+/* The action stays whole beside a long text. */
+.toast .link {
+  flex: none;
+  white-space: nowrap;
 }

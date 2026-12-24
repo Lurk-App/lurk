@@ -22,18 +22,23 @@ import {
   askAgain,
   chooseQuality,
   enterPictureInPicture,
+  filterFailedOnly,
   leavePictureInPicture,
   liveStreams,
+  noteTwitch,
   pictureInPicture,
   playFromSearch,
   playing,
   searchableLiveStreams,
+  type TourTwitch,
+  type TwitchNotes,
 } from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 let app: ElectronApplication;
 let page: Page;
 let dataDir: string;
+let twitch: TwitchNotes;
 let player: typeof enPlayer;
 let chat: typeof enChat;
 let settingsText: typeof enSettings;
@@ -182,7 +187,7 @@ async function favouriteClear(): Promise<void> {
         }
         return seen === 'clear' || seen === 'ended';
       },
-      { timeout: 120_000, message: `${favourite.displayName} read by Lurk without ads, or ended` },
+      { timeout: 120_000, message: 'the favourite read by Lurk without ads, or ended' },
     )
     .toBe(true);
   if (seen === 'clear') return;
@@ -190,7 +195,7 @@ async function favouriteClear(): Promise<void> {
   await expect
     .poll(() => sessionSeen(favourite.login), {
       timeout: 120_000,
-      message: `${favourite.displayName} read without ads`,
+      message: 'the favourite read without ads',
     })
     .toBe('clear');
 }
@@ -206,7 +211,7 @@ async function replaceFavourite(): Promise<void> {
     const details = await channelDetails(spares.shift()!.broadcaster.login);
     if (details?.stream) next = details.ref;
   }
-  expect(next, `a live channel in place of ${favourite.displayName}, whose stream ended`).toBeTruthy();
+  expect(next, 'a live channel in place of the favourite, whose stream ended').toBeTruthy();
   const replacement = next!;
   await page.evaluate((ref) => window.lurk.subscriptions.subscribe(ref), replacement);
   // Ten minutes above the subscription watched longest (also an earlier replacement), at most 10 s
@@ -235,7 +240,9 @@ test.beforeAll(async () => {
   // A raid would replace the player mid-tour; raids are not what this tour checks.
   await page.evaluate(() => window.lurk.settings.update({ player: { muted: true, followRaids: false } }));
 
-  await app.evaluate(({ net, session }) => {
+  twitch = await noteTwitch(app);
+  await app.evaluate(({ session }) => {
+    const { tourTwitch } = globalThis as unknown as { tourTwitch: TourTwitch };
     const state: TourAds = {
       login: '',
       start: 0,
@@ -255,6 +262,7 @@ test.beforeAll(async () => {
     const plain = (url: string) => url.split('?')[0]!;
     session.defaultSession.protocol.handle('https', async (request) => {
       const url = new URL(request.url);
+      tourTwitch.asked(request.url);
       // Lurk asks for the channel's session, whether or not Twitch answers.
       const owner = state.channelOf[plain(request.url)];
       if (owner) state.askedAt[owner] = Date.now();
@@ -263,7 +271,7 @@ test.beforeAll(async () => {
         const reads = (state.audioReads[audioOwner.channel] ??= {});
         reads[audioOwner.type] = (reads[audioOwner.type] ?? 0) + 1;
       }
-      const response = await net.fetch(request, { bypassCustomProtocolHandlers: true });
+      const response = await tourTwitch.fetch(request);
       if (!url.pathname.endsWith('.m3u8') || !response.ok) return response;
       const text = await response.text();
       const headers = { 'Content-Type': 'application/vnd.apple.mpegurl' };
@@ -361,6 +369,8 @@ test.beforeAll(async () => {
   mkdirSync(screenshots, { recursive: true });
 });
 
+test.afterEach(() => filterFailedOnly(page, 0));
+
 test.afterAll(async () => {
   // A picture-in-picture window a failed step left open.
   if (page) await leavePictureInPicture(page);
@@ -396,7 +406,7 @@ async function candidatePictureHeight(login: string): Promise<number> {
     null,
   );
   const pick = widest(variants.filter((entry) => entry.height <= 720)) ?? smallest;
-  expect(pick, `the variants of ${login}'s session`).toBeTruthy();
+  expect(pick, "the variants of the channel's background session").toBeTruthy();
   return pick!.height;
 }
 const banners = () => page.locator('.banners');
@@ -442,7 +452,7 @@ const stopWatchingDetour = () =>
   page.evaluate(() => (window as unknown as { tourDetourWatch?: MutationObserver }).tourDetourWatch?.disconnect());
 
 test('the subscribed channels are read in the background while a stream plays', async () => {
-  await playFromSearch(page, primary.login);
+  await playFromSearch(page, twitch, primary.login);
   await expect.poll(currentTime, { timeout: 60_000 }).toBeGreaterThan(2);
   await expect
     .poll(async () => (await ads()).opened, { timeout: 30_000 })
@@ -484,8 +494,8 @@ test('at a break the channel watched longest shows, and the player comes back by
   await expect(banners()).toContainText(detourTitle(primary.displayName, favourite.displayName), { timeout: 45_000 });
   // B in the variant its session was read in, not in A's choice; the bar keeps naming A's.
   const height = await candidatePictureHeight(favourite.login);
-  await expect.poll(videoHeight, { timeout: 30_000, message: `${favourite.displayName} at ${height}p` }).toBe(height);
-  expect(await pictureInPicture(page), `picture-in-picture while ${favourite.displayName} shows`).toEqual({
+  await expect.poll(videoHeight, { timeout: 30_000, message: `the favourite at ${height}p` }).toBe(height);
+  expect(await pictureInPicture(page), 'picture-in-picture while the favourite shows').toEqual({
     stream: true,
     open: true,
     left: 0,
@@ -508,7 +518,7 @@ test('at a break the channel watched longest shows, and the player comes back by
   // A in the quality chosen for it.
   await expect.poll(videoHeight, { timeout: 30_000 }).toBe(chosenHeight);
   await expect(quality).toHaveText(chosen);
-  expect(await pictureInPicture(page), `picture-in-picture back on ${primary.displayName}`).toEqual({
+  expect(await pictureInPicture(page), 'picture-in-picture back on the stream').toEqual({
     stream: true,
     open: true,
     left: 0,
@@ -524,7 +534,7 @@ test('the shield while B shows plays B again and keeps it, with the chat note', 
   await expect(banners()).toContainText(detourPrefix(), { timeout: 45_000 });
   const banner = ((await banners().locator('.banner-title').first().textContent()) ?? '').trim();
   const b = [favourite, other].find((channel) => banner === detourTitle(primary.displayName, channel.displayName));
-  expect(b, `the banner "${banner}" names ${favourite.displayName} or ${other.displayName}`).toBeTruthy();
+  expect(b, 'the banner names the favourite or the other channel').toBeTruthy();
   const note = ((await chatNote().textContent()) ?? '').trim();
   expect(note, 'the chat note while B shows').not.toBe('');
   // B plays in the variant its session was read in; A comes back in the level chosen for it in the
@@ -534,7 +544,7 @@ test('the shield while B shows plays B again and keeps it, with the chat note', 
   if (chosen === height) {
     test.info().annotations.push({
       type: 'heights',
-      description: `${b!.displayName} and ${primary.displayName} both at ${height}p: the height cannot tell them apart`,
+      description: `A and B both at ${height}p: the height cannot tell them apart`,
     });
   }
   const videoSource = () => video().evaluate((element: HTMLVideoElement) => element.currentSrc);
@@ -553,13 +563,11 @@ test('the shield while B shows plays B again and keeps it, with the chat note', 
     await expect.poll(videoSource, { timeout: 30_000 }).not.toBe(before);
     const started = await currentTime();
     await expect.poll(currentTime, { timeout: 30_000 }).toBeGreaterThan(started + 1);
-    await expect
-      .poll(videoHeight, { timeout: 30_000, message: `${b!.displayName} at ${height}p after the shield` })
-      .toBe(height);
+    await expect.poll(videoHeight, { timeout: 30_000, message: `B at ${height}p after the shield` }).toBe(height);
     await expect(banners().locator('.banner-title').first()).toHaveText(banner);
     await expect(chatNote()).toHaveText(note);
     await expect(page.locator('.info-strip')).toContainText(primary.displayName);
-    expect(await detourLeft(), `${banner} and the chat note throughout`).toBeNull();
+    expect(await detourLeft(), "B's banner and the chat note throughout").toBeNull();
   }
   await stopWatchingDetour();
   await page.keyboard.press('Escape');
@@ -594,17 +602,17 @@ test('"Nur Audio" chosen while B shows: B plays on with its picture, and A retur
   await expect(banners().locator('.banner-title').first()).toHaveText(banner);
   await expect.poll(async () => (await media()).frames, { timeout: 10_000 }).toBeGreaterThan(before.frames);
   const during = await media();
-  expect(during.source, `${banner}: B, not attached anew`).toBe(before.source);
-  expect(during.height, `${banner}: B's picture`).toBeGreaterThan(0);
+  expect(during.source, 'B, not attached anew').toBe(before.source);
+  expect(during.height, "B's picture").toBeGreaterThan(0);
   expect(during.time).toBeGreaterThan(before.time);
-  expect(await audioReads('embed'), `${primary.displayName}'s audio-only playlist while B shows`).toBe(reads);
+  expect(await audioReads('embed'), "A's audio-only playlist while B shows").toBe(reads);
   // Back to A once its break is over: its first session's audio-only playlist, read again and again,
   // the time moving, and no picture – not a single frame since it was attached.
   await expect(banners()).not.toContainText(detourPrefix(), { timeout: 120_000 });
   await expect
     .poll(() => audioReads('embed'), {
       timeout: 20_000,
-      message: `reads of ${primary.displayName}'s first session's audio-only playlist`,
+      message: "reads of A's first session's audio-only playlist",
     })
     .toBeGreaterThan(reads + 1);
   const start = await media();
@@ -613,7 +621,7 @@ test('"Nur Audio" chosen while B shows: B plays on with its picture, and A retur
   expect(now.source, 'A attached anew').not.toBe(before.source);
   expect({ height: now.height, frames: now.frames }).toEqual({ height: 0, frames: 0 });
   // Its second source's audio-only playlist is never read: the second source plays the picture.
-  expect(await audioReads('popout'), `${primary.displayName}'s second source's audio-only playlist`).toBe(secondReads);
+  expect(await audioReads('popout'), "A's second source's audio-only playlist").toBe(secondReads);
   await page.getByRole('region', { name: player.player }).hover();
   await expect(quality).toHaveText(player.audioOnly);
   // The picture again, in the level chosen before.
@@ -656,7 +664,7 @@ test('"Bei B bleiben" opens B in the player', async () => {
       (state.twitchAdAt[favourite.login] ?? 0) >= plannedAt - 10_000 ||
       state.ended[favourite.login] === true ||
       (await sessionSeen(favourite.login)) !== 'clear';
-    expect(reason, `Lurk showed ${other.displayName} although ${favourite.displayName} was clear`).toBe(true);
+    expect(reason, 'Lurk showed the other channel although the favourite was clear').toBe(true);
   }
   stayedWith = b;
   // The button just read: if Lurk moves on meanwhile, the click must not land on another one.
@@ -672,7 +680,7 @@ test('"Bei B bleiben" opens B in the player', async () => {
     timeout: 30_000,
   });
   await expect(banners()).not.toContainText(detourPrefix());
-  await playing(page, 2);
+  await playing(page, twitch, b.login, 2);
   await expect(page.locator('.info-strip')).toContainText(b.displayName);
   await adOver();
 });

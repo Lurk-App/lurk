@@ -25,8 +25,9 @@
 //   left runs the macOS app's ladder – hide a break at the edge, back from the second source,
 //   unfiltered, back from the switched-to channel, the error screen. A live playlist without a new
 //   segment for 30 s counts as a failure too (AVPlayer fails one after about 9 s; Lurk waits longer,
-//   see playlistStallMs). A session that cannot start throws what Twitch answered as data
-//   (shared/loadFailure.ts); the page translates it.
+//   see playlistStallMs), and so does a stream or a video that gets nothing to play for 45 s
+//   (nothingArrivesMs): hls.js would go on asking for ever. A session that cannot start throws what
+//   Twitch answered as data (shared/loadFailure.ts); the page translates it.
 // - A hidden break stays paused, however the stream is started meanwhile (a key, the
 //   picture-in-picture window, the system's media keys): on macOS nothing can resume it.
 // - "Nur Audio" (part 9a): hls.js leaves a master's audio-only variants out of its levels, so the
@@ -75,10 +76,10 @@ import {
   mediaRecoveries,
   networkRestartDelaysMs,
   networkRestarts,
-  playlistStallMs,
   ReadGrowth,
   RecoveryBudget,
   retryUnanswered,
+  StallWatch,
 } from '@shared/playbackFailure';
 import { LoadError, masterFailure } from '@shared/loadFailure';
 import {
@@ -114,9 +115,10 @@ export interface EngineCallbacks {
   /**
    * The stream failed for good (the ladder's last rung, or a video or preview that restarts did not
    * fix): everything has stopped. The cause, as a code: hls.js's error name, 'playlistStalled' (no
-   * new segment for 30 s), 'playlistUnreadable' (a break hidden after a failure whose stream could
-   * no longer be read) or 'filterError' (the filter threw) – for diagnosis; the page names no cause
-   * for any of them, only the title and "Erneut versuchen" (D9: a playback failure).
+   * new segment for 30 s, or no playlist for 45 s), 'segmentsStalled' (none of the segments asked for
+   * has come for 45 s), 'playlistUnreadable' (a break hidden after a failure whose stream could no
+   * longer be read) or 'filterError' (the filter threw) – for diagnosis; the page names no cause for
+   * any of them, only the title and "Erneut versuchen" (D9: a playback failure).
    */
   onFatal(cause: string): void;
   /**
@@ -469,7 +471,7 @@ export class PlayerEngine {
   /** The stream failed for good: everything has stopped (the error screen shows). */
   private failed = false;
   /**
-   * The cause reported with onFatal: the last fatal hls.js error, 'playlistStalled',
+   * The cause reported with onFatal: the last fatal hls.js error, 'playlistStalled', 'segmentsStalled',
    * 'playlistUnreadable' or 'filterError'.
    */
   private failure = '';
@@ -483,8 +485,8 @@ export class PlayerEngine {
   private recoveryTimer: number | undefined;
   /** Since when every filtered playlist came back empty (only ads so far); null once one had content. */
   private emptySince: number | null = null;
-  /** The live playlist's last segment and when it last changed (the stall watchdog). */
-  private growth: { end: number; at: number; ended: boolean } | null = null;
+  /** What the stall watchdog knows of the stream attached now. */
+  private stallWatch: StallWatch | null = null;
   private stallTimer: number | undefined;
   private lastStallCheck = 0;
   /**
@@ -610,7 +612,7 @@ export class PlayerEngine {
     // The first picture takes the same path as every rebuild (nothing is reattached yet).
     this.playSession('primary', { first: true });
     this.watchAds();
-    if (this.isLivePlayer) this.stallTimer = window.setInterval(() => this.checkStall(), stallTickMs);
+    if (!this.options.preview) this.stallTimer = window.setInterval(() => this.checkStall(), stallTickMs);
   }
 
   /** Whether the blocker's part looks after breaks: a live stream in the player, the blocker on. */
@@ -1056,7 +1058,6 @@ export class PlayerEngine {
     this.hls?.destroy();
     this.hls = null;
     this.raw = null;
-    this.growth = null;
     this.emptySince = null;
     this.pruners.clear();
     if (options.reattach) this.callbacks.onReattach?.();
@@ -1100,11 +1101,17 @@ export class PlayerEngine {
   }
 
   private transform = (url: string, text: string): Transformed => {
-    if (this.isVideo) return { text, isEmpty: false };
+    if (this.isVideo) {
+      // All the stall watchdog asks of a video's playlist is that it came.
+      this.stallWatch?.playlistRead(0, true, Date.now());
+      return { text, isEmpty: false };
+    }
     if (this.isLivePlayer) {
       // What plays, as Twitch sent it: the breaks and the stall watchdog judge from this.
       this.raw = parseMedia(text, url);
-      this.noteGrowth(this.raw);
+      const { mediaSequence, segments, ended } = this.raw;
+      const inBreak = this.filtering && edgeHasAd(this.raw);
+      this.stallWatch?.playlistRead(mediaSequence + segments.length, ended, Date.now(), inBreak);
     }
     const filters = this.filters;
     if (!filters || !this.filtering) return { text, isEmpty: false };
@@ -1127,32 +1134,29 @@ export class PlayerEngine {
     return !this.stopped && now - this.emptySince < emptyPlaylistWaitMs;
   };
 
-  /** The stall watchdog's look at each live playlist read: has its last segment changed? */
-  private noteGrowth(playlist: MediaPlaylist): void {
-    const end = playlist.mediaSequence + playlist.segments.length;
-    if (!this.growth || this.growth.end !== end) this.growth = { end, at: Date.now(), ended: playlist.ended };
-    else this.growth.ended = playlist.ended;
-  }
-
   /**
-   * A live playlist without a new segment for 30 s is a failure (AVPlayer's rule with a longer wait,
-   * see playlistStallMs; hls.js would wait for ever). Its clock runs only while the picture should
-   * move: not while paused (by the viewer or a hidden break), not before the first read, not once
-   * the stream has ended – and it starts again after a late look (a window the system throttles, the
-   * computer asleep), when hls.js's own reads were held back as well.
+   * The stall watchdog: failures hls.js never reports, or never for good (shared/playbackFailure.ts,
+   * StallWatch) – a live playlist without a new segment for 30 s (AVPlayer's rule with a longer wait,
+   * see playlistStallMs; hls.js would wait for ever), no playlist at all for 45 s, or segments that
+   * were asked for and have not come for 45 s, once the picture has stood for 20 s. Its clocks run only
+   * while the picture should move: not while paused (by the viewer or a hidden break) – before hls.js
+   * has a playlist, though, the video is paused only because nothing has started it yet –, and they
+   * start again after a late look (a window the system throttles, the computer asleep), when hls.js's
+   * own requests were held back as well.
    */
   private checkStall(): void {
     const now = Date.now();
     const late = now - this.lastStallCheck > 3 * stallTickMs;
     this.lastStallCheck = now;
-    const growth = this.growth;
-    if (this.stopped || !this.hls || !growth || growth.ended) return;
-    if (late || this.hiding || this.video.paused) {
-      growth.at = now;
+    const hls = this.hls;
+    if (this.stopped || !hls || !this.stallWatch) return;
+    if (late || this.hiding || (this.video.paused && hls.levels.length > 0)) {
+      this.stallWatch.startAgain(now);
       return;
     }
-    if (now - growth.at < playlistStallMs) return;
-    this.failure = 'playlistStalled';
+    const cause = this.stallWatch.stalled(now, hls.mainForwardBufferInfo?.len ?? 0);
+    if (!cause) return;
+    this.failure = cause;
     this.fallBack();
   }
 
@@ -1192,6 +1196,12 @@ export class PlayerEngine {
       ...(this.isVideo ? { fLoader: segmentLoader() as unknown as HlsConfig['fLoader'] } : {}),
     });
     this.hls = hls;
+    const stallWatch = new StallWatch(!this.isVideo, Date.now());
+    this.stallWatch = stallWatch;
+    hls.on(Hls.Events.FRAG_LOADING, () => stallWatch.segmentAsked(Date.now()));
+    // Not FRAG_BUFFERED: hls.js has asked for the next segment before that gets here, and it reports a
+    // segment without any media as buffered, too.
+    hls.on(Hls.Events.BUFFER_APPENDED, () => stallWatch.segmentArrived());
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
       // The variants of what plays, from its master; a level of hls.js is matched to them by bandwidth.
       const variants = this.master ? parseMaster(this.master.text, this.master.url) : [];
@@ -1254,6 +1264,7 @@ export class PlayerEngine {
     });
     this.video.addEventListener('playing', this.onPlaying);
     this.video.addEventListener('play', this.keepHidden);
+    this.video.addEventListener('seeking', this.onSeeking);
     // hls.js has retried what its load policies allow and stopped loading. A network failure is
     // started again, a media failure recovered – a bounded number of times –, the rest runs the ladder.
     hls.on(Hls.Events.ERROR, (_event, data: ErrorData) => {
@@ -1392,6 +1403,7 @@ export class PlayerEngine {
     // Nothing plays behind the error screen, and no late 'playing' takes it away.
     this.video.removeEventListener('playing', this.onPlaying);
     this.video.removeEventListener('play', this.keepHidden);
+    this.video.removeEventListener('seeking', this.onSeeking);
     this.hls?.destroy();
     this.hls = null;
     this.video.pause();
@@ -1408,6 +1420,15 @@ export class PlayerEngine {
   }
 
   private onPlaying = () => this.callbacks.onPlaying();
+
+  /**
+   * The viewer goes elsewhere in a video, perhaps past the very place whose segments do not come: the
+   * stall watchdog gives the new place its whole time. Not in a live stream, where hls.js itself seeks
+   * to the live edge again and again meanwhile.
+   */
+  private onSeeking = () => {
+    if (this.isVideo) this.stallWatch?.startAgain(Date.now());
+  };
 
   /**
    * A hidden break stays paused, whatever starts the stream meanwhile – a key on its controls, the
@@ -1490,6 +1511,7 @@ export class PlayerEngine {
     this.candidates.clear();
     this.video.removeEventListener('playing', this.onPlaying);
     this.video.removeEventListener('play', this.keepHidden);
+    this.video.removeEventListener('seeking', this.onSeeking);
     this.hls?.destroy();
     this.hls = null;
     this.video.removeAttribute('src');

@@ -2,7 +2,7 @@
 // Port of ChannelView of the macOS app (lurk-macos, Sources/Lurk/Views/ChannelView.swift), Twitch
 // only; clips arrive with stage 2, "Abonnieren" with part 6.
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Clock, Compass, Film, Play, User, UserRoundX } from 'lucide-react';
 import { formatCompact, formatNumber, formatRelative, formatUptime } from '@shared/format';
@@ -27,7 +27,16 @@ import { useLibrary } from '../useLibrary';
 import { useRefreshCommand } from './parts';
 import './browse.css';
 
-export function ChannelPage({ login, active }: { login: string; active: boolean }) {
+export function ChannelPage({
+  login,
+  active,
+  onName,
+}: {
+  login: string;
+  active: boolean;
+  /** The channel's name as Twitch writes it, once known. */
+  onName(login: string, displayName: string): void;
+}) {
   const { t, i18n } = useTranslation('browse');
   // One answer, kept as a list of one; none means there is no such channel.
   const info = useLoader<ChannelDetails>(`channel|${login}`, async () => {
@@ -35,6 +44,10 @@ export function ChannelPage({ login, active }: { login: string; active: boolean 
     return details ? [details] : [];
   });
   const channel = info.items[0] ?? null;
+  const name = channel?.ref.displayName;
+  useEffect(() => {
+    if (name) onName(login, name);
+  }, [login, name, onName]);
   const [kind, setKind] = useState<VideoKind>('ARCHIVE');
   const videos = useLoader<VideoDetails>(channel ? `${login}|${kind}` : null, () =>
     window.lurk.twitch.videos(login, kind),

@@ -97,6 +97,19 @@
   gap: 12px;
 }
 
+/* The value on the right of a row (ValueRow, the ranking's watch time). */
+.form-value {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A path: whole, broken where the line ends, to select and copy. */
+.form-value.is-selectable {
+  overflow-wrap: anywhere;
+  text-align: right;
+  user-select: text;
+}
+
 /* A section without entries yet (the blocker's log, the ranking by watch time). */
 .form-empty {
   margin: 0;
@@ -218,12 +231,6 @@
 }
 
 /* MARK: Werbeblocker (BlockerSettings.tsx) */
-
-/* A label with its value on the right (the reference's LabeledContent). */
-.form-value {
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
 
 .form-buttons {
   display: flex;

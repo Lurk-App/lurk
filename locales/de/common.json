@@ -5,5 +5,10 @@
   "loadFailed": "Laden fehlgeschlagen",
   "retry": "Erneut versuchen",
   "nothingFound": "Nichts gefunden",
-  "connectionFailed": "Twitch hat nicht geantwortet. Prüfe die Internetverbindung und versuche es noch einmal."
+  "connectionFailed": "Twitch hat nicht geantwortet. Prüfe die Internetverbindung und versuche es noch einmal.",
+  "showInFolder": {
+    "darwin": "Im Finder zeigen",
+    "win32": "Im Explorer zeigen",
+    "linux": "Im Dateimanager zeigen"
+  }
 }

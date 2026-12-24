@@ -1,6 +1,7 @@
 import { app } from 'electron';
 import deMenu from '@locales/de/menu.json';
 import enMenu from '@locales/en/menu.json';
+import { formatNumber } from '@shared/format';
 import { pickLanguage, type Language } from '@shared/language';
 
 const menus: Record<Language, typeof enMenu> = { de: deMenu, en: enMenu };
@@ -21,4 +22,13 @@ export function menuText(key: keyof typeof enMenu): string {
 /** A text with {{placeholders}} filled in. */
 export function menuFormat(key: keyof typeof enMenu, values: Record<string, string>): string {
   return menuText(key).replace(/{{(\w+)}}/g, (whole, name: string) => values[name] ?? whole);
+}
+
+type PluralKey = {
+  [Key in keyof typeof enMenu]: Key extends `${infer Text}_other` ? Text : never;
+}[keyof typeof enMenu];
+
+/** A text about a number: the key's "…_one" or "…_other", as i18next names and chooses them in the pages. */
+export function menuPlural(key: PluralKey, count: number): string {
+  return menuFormat(`${key}_${count === 1 ? 'one' : 'other'}`, { count: formatNumber(count, currentLanguage()) });
 }

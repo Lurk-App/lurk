@@ -3,7 +3,7 @@
 // subscribe, liveChannels, offlineSubscriptions, import and export, normalizeLogin).
 
 import type { BrowseStream } from './browse';
-import { parseTwitchLink } from './links';
+import { isLogin, parseTwitchLink } from './links';
 import type { ChannelRef } from './models';
 
 export interface Subscription {
@@ -18,6 +18,7 @@ export interface Subscription {
 /** What Lurk knows about a subscribed channel right now (not stored). */
 export interface ChannelStatus {
   ref: ChannelRef;
+  followers: number | null;
   stream: BrowseStream | null;
   /** Start of the last broadcast, ISO. */
   lastLiveAt: string | null;
@@ -29,11 +30,19 @@ export interface LiveState {
   refreshing: boolean;
   /** ISO time of the last answer (or failure); null before the first. */
   lastRefresh: string | null;
+  /** ISO time of the answer the statuses come from, also after a later failure; null before the first. */
+  answeredAt: string | null;
   /** The last refresh failed; the statuses are the ones before it. */
   failed: boolean;
 }
 
-export const emptyLiveState: LiveState = { statuses: {}, refreshing: false, lastRefresh: null, failed: false };
+export const emptyLiveState: LiveState = {
+  statuses: {},
+  refreshing: false,
+  lastRefresh: null,
+  answeredAt: null,
+  failed: false,
+};
 
 /** The most subscriptions Lurk keeps (Twitch is asked in blocks of 50). */
 export const subscriptionLimit = 5000;
@@ -114,20 +123,25 @@ export function normalizeLogin(raw: string): string | null {
     value = link.login;
   }
   value = value.toLowerCase();
-  return /^[a-z0-9_]{1,25}$/.test(value) ? value : null;
+  return isLogin(value) ? value : null;
 }
 
 /**
  * What an import file holds: Lurk's own JSON (channels with their ids), a JSON list of names or of
- * objects with login/name/channel, or text and CSV with names or twitch.tv links.
+ * objects with login/name/channel, or text and CSV with names or twitch.tv links. Throws when it begins
+ * like JSON and is none, such as the broken library.json Lurk set aside (main/dataFile.ts): read as a
+ * text list, every word in it, down to those of the history's titles, would be a channel's name.
  */
-export function parseImport(text: string): { channels: ChannelRef[]; logins: string[] } {
+export function parseImport(file: string): { channels: ChannelRef[]; logins: string[] } {
+  // Also a byte order mark, which Windows' editor may put in front.
+  const text = file.trim();
   const channels: ChannelRef[] = [];
   const names: string[] = [];
   let json: unknown = undefined;
   try {
     json = JSON.parse(text);
-  } catch {
+  } catch (error) {
+    if (/^[{[]/.test(text)) throw error;
     // Not JSON: a text list.
   }
   if (json && typeof json === 'object' && !Array.isArray(json)) {

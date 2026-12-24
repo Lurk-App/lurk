@@ -1,6 +1,8 @@
 // What Lurk knows about channels, streams and categories – the parts the interface shows.
 // Ported from the native macOS app (lurk-macos, Sources/Lurk/Models.swift), reduced to what is used.
 
+import type { LoadFailure } from './loadFailure';
+
 export interface ChannelRef {
   id: string;
   login: string;
@@ -36,6 +38,8 @@ export interface Game extends GameRef {
 export interface SearchResults {
   channels: ChannelInfo[];
   categories: Game[];
+  /** Why Twitch did not answer a half, which is then empty; null for a half it answered. */
+  failed: { channels: LoadFailure | null; categories: LoadFailure | null };
 }
 
 /** A channel as the player and the channel page show it: live stream details or the last broadcast. */

@@ -20,12 +20,20 @@ import path from 'node:path';
 import deChat from '../locales/de/chat.json' with { type: 'json' };
 import enChat from '../locales/en/chat.json' with { type: 'json' };
 import type { ChannelRef } from '../src/shared/models';
-import { playFromSearch, playing, searchableLiveStreams } from './live';
+import {
+  filterFailedOnly,
+  passToTwitch,
+  playFromSearch,
+  playing,
+  searchableLiveStreams,
+  type TwitchNotes,
+} from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 let app: ElectronApplication;
 let page: Page;
 let dataDir: string;
+let twitch: TwitchNotes;
 let chat: typeof enChat;
 /** The channel the tour watches, and the one it raids. */
 let source: ChannelRef;
@@ -48,6 +56,7 @@ test.beforeAll(async () => {
   const [top, next] = await searchableLiveStreams(page, 2);
   source = top!.broadcaster;
   target = next!.broadcaster;
+  twitch = await passToTwitch(app);
   // Every Hermes connection the page opens from here on reaches the tour, never Twitch.
   await app.context().routeWebSocket(/^wss:\/\/hermes\.twitch\.tv\//, (route) => {
     const connection: Connection = { route, sent: [], closed: false };
@@ -59,6 +68,8 @@ test.beforeAll(async () => {
   });
   mkdirSync(screenshots, { recursive: true });
 });
+
+test.afterEach(() => filterFailedOnly(page, 0));
 
 test.afterAll(async () => {
   await app?.close();
@@ -97,7 +108,7 @@ async function connection(n: number, timeout = 10_000): Promise<Connection> {
 }
 
 test('once the stream plays, Lurk subscribes to its raids after the welcome', async () => {
-  await playFromSearch(page, source.login);
+  await playFromSearch(page, twitch, source.login);
   const first = await connection(1);
   // Nothing before Twitch's welcome.
   expect(first.sent).toEqual([]);
@@ -162,7 +173,7 @@ test('when the raid starts, the player goes along and watches the new channel', 
   const panel = page.getByRole('complementary', { name: chat.title });
   await expect(panel.locator('.chat-channel')).toHaveText(`#${target.login.toLowerCase()}`, { timeout: 20_000 });
   await expect.poll(() => fourth.closed).toBe(true);
-  await playing(page, 2);
+  await playing(page, twitch, target.login, 2);
   // The new channel's raids, once its stream plays.
   const fifth = await connection(5, 30_000);
   send(fifth, welcome(15));

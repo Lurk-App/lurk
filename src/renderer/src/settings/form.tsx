@@ -1,5 +1,5 @@
 // The grouped form's pieces of the settings window: a section with its title, a switch row, a
-// picker row.
+// picker row, a row with a value.
 
 import { useId, type ReactNode } from 'react';
 import { MenuPickerButton } from '../components';
@@ -85,6 +85,19 @@ export function PickerRow<T extends string>({
           {note}
         </p>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * A label on the left, its value on the right (the reference's LabeledContent). `selectable`: a value
+ * to copy, such as a path: whole, over as many lines as it needs.
+ */
+export function ValueRow({ label, value, selectable = false }: { label: string; value: string; selectable?: boolean }) {
+  return (
+    <div className="form-row form-line">
+      <span>{label}</span>
+      <span className={`form-value${selectable ? ' is-selectable' : ''}`}>{value}</span>
     </div>
   );
 }

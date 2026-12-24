@@ -1,35 +1,27 @@
 // A short notice (the macOS app's Toast and ToastView): "Werbepause umgangen …", later "Clip
 // gespeichert". A capsule on the floating surface with a symbol, the text and maybe one action;
 // it fades in from below and goes after 6 s (7 for an error). A new one replaces the shown one.
-// The caller places it; screen readers hear it through a live region that is always there.
+// The caller places it: the player on its stage, the window at its bottom (shell/windowToasts.ts).
+// Screen readers hear it through a live region that is always there.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CircleCheck, TriangleAlert } from 'lucide-react';
 import { Icon } from './index';
-
-export interface ToastMessage {
-  text: string;
-  error?: boolean;
-  action?: { label: string; onClick(): void };
-}
-
-/** How long a notice stays, as on macOS. */
-const shownMs = 6000;
-const errorShownMs = 7000;
+import { toastDuration, type ShownToast, type ToastMessage } from './toastMessage';
 
 /** The notice shown now and a way to show the next. */
 export function useToast(): {
-  toast: (ToastMessage & { id: number }) | null;
+  toast: ShownToast | null;
   show(message: ToastMessage): void;
   clear(): void;
 } {
-  const [toast, setToast] = useState<(ToastMessage & { id: number }) | null>(null);
+  const [toast, setToast] = useState<ShownToast | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const next = useRef(1);
   const show = useCallback((message: ToastMessage) => {
     window.clearTimeout(timer.current);
     setToast({ ...message, id: next.current++ });
-    timer.current = window.setTimeout(() => setToast(null), message.error ? errorShownMs : shownMs);
+    timer.current = window.setTimeout(() => setToast(null), toastDuration(message));
   }, []);
   const clear = useCallback(() => {
     window.clearTimeout(timer.current);
@@ -39,13 +31,7 @@ export function useToast(): {
   return { toast, show, clear };
 }
 
-export function Toast({
-  toast,
-  className = '',
-}: {
-  toast: (ToastMessage & { id: number }) | null;
-  className?: string;
-}) {
+export function Toast({ toast, className = '' }: { toast: ShownToast | null; className?: string }) {
   // The last notice stays in the element while it fades out.
   const [last, setLast] = useState(toast);
   if (toast && toast !== last) setLast(toast);

@@ -17,9 +17,12 @@ import type {
   VideoDetails,
   VideoKind,
 } from '@shared/models';
-import { LoadError } from '@shared/loadFailure';
+import { isLogin } from '@shared/links';
+import { LoadError, readFailure, type LoadFailure } from '@shared/loadFailure';
+import { channelName } from '@shared/search';
 import { twitchWebClientId as clientId } from '@shared/twitchClient';
 import { asksLowLatency, isPlaylistHost, usherUrl, type PlaybackToken } from '@shared/usher';
+import { currentLanguage } from './i18n';
 import { settingsStore } from './settingsStore';
 
 const timeoutMs = 10_000;
@@ -42,27 +45,29 @@ export function gqlQuery<T>(query: string, variables: Record<string, unknown>): 
  * A GraphQL query. What Twitch answered instead of data is thrown as a LoadError (the macOS app's
  * TwitchError), which the page translates; no connection or a timeout stays the system's error –
  * also while the answer's body arrives (the timeout covers it), as the macOS app reads the whole
- * body before it looks at it.
+ * body before it looks at it. Asked in the interface language: Twitch translates the genres and some
+ * categories' displayName ("Art" → "Kunst"); their `name`, which Lurk asks by, stays.
  */
 async function gql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
   const response = await net.fetch('https://gql.twitch.tv/gql', {
     method: 'POST',
-    headers: { 'Client-ID': clientId, 'Content-Type': 'application/json' },
+    headers: { 'Client-ID': clientId, 'Content-Type': 'application/json', 'Accept-Language': currentLanguage() },
     body: JSON.stringify({ query, variables }),
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) throw new LoadError({ kind: 'http', code: response.status });
   const raw = await response.text();
-  let body: { data?: T; errors?: { message?: string }[] } | null;
+  let body: { data?: T; errors?: { message?: string }[] | null } | null;
   try {
     body = JSON.parse(raw) as typeof body;
   } catch {
     throw new LoadError({ kind: 'invalidResponse' });
   }
-  // Do not swallow errors: Twitch answers null, and the list would silently be empty.
-  const message = body?.errors?.[0]?.message;
-  if (message) throw new LoadError({ kind: 'graphQL', message });
-  if (!body?.data) throw new LoadError({ kind: 'invalidResponse' });
+  // Do not swallow errors, not even one that says nothing: Twitch answers null beside them, and the list
+  // would silently be empty, or a channel be missing.
+  const error = body?.errors?.[0];
+  if (error?.message) throw new LoadError({ kind: 'graphQL', message: error.message });
+  if (error || !body?.data) throw new LoadError({ kind: 'invalidResponse' });
   return body.data;
 }
 
@@ -112,16 +117,24 @@ function toChannel(raw: RawUser): ChannelInfo {
   };
 }
 
-export async function searchChannels(term: string): Promise<ChannelInfo[]> {
-  const data = await gql<{ searchFor?: { channels?: { items?: (RawUser | null)[] | null } | null } | null }>(
-    `query($q: String!) {
-      searchFor(userQuery: $q, platform: "web", options: { targets: [{ index: CHANNEL }] }) {
-        channels { items { ${fields.user} } }
-      }
-    }`,
-    { q: term },
-  );
-  return (data.searchFor?.channels?.items ?? []).flatMap((item) => (item ? [toChannel(item)] : []));
+/** `selection` of the channel with exactly this name; null when there is none (never was, or banned). */
+async function userByLogin<T>(login: string, selection: string): Promise<T | null> {
+  const data = await gql<{ user?: T | null }>(`query($login: String!) { user(login: $login) { ${selection} } }`, {
+    login: login.toLowerCase(),
+  });
+  // Only null says that there is no such channel; a missing answer does not.
+  if (data.user === undefined) throw new LoadError({ kind: 'invalidResponse' });
+  return data.user;
+}
+
+/**
+ * The channel called exactly so, or none. A name no channel can have is not asked for. (Since December
+ * 2026 Twitch refuses its search for similar names without an integrity token, and Lurk does not get
+ * around that.)
+ */
+async function channelsNamed(name: string): Promise<ChannelInfo[]> {
+  const user = isLogin(name) ? await userByLogin<RawUser>(name, fields.user) : null;
+  return user ? [toChannel(user)] : [];
 }
 
 export async function searchCategories(term: string): Promise<Game[]> {
@@ -131,18 +144,34 @@ export async function searchCategories(term: string): Promise<Game[]> {
     }`,
     { q: term },
   );
-  return (data.searchCategories?.edges ?? []).flatMap((edge) => (edge?.node ? [toGame(edge.node)] : []));
+  const edges = data.searchCategories?.edges;
+  // A missing list is no empty one: only [] says "nothing found".
+  if (!Array.isArray(edges)) throw new LoadError({ kind: 'invalidResponse' });
+  return edges.flatMap((edge) => (edge?.node ? [toGame(edge.node)] : []));
 }
 
-/** Channels and categories for the sidebar search; one failing half does not hide the other. */
+/** Why a half of the search has no answer, null when it has one. */
+function halfFailure(half: PromiseSettledResult<unknown>): LoadFailure | null {
+  return half.status === 'rejected' ? (readFailure(half.reason) ?? { kind: 'unanswered' }) : null;
+}
+
+/**
+ * The channel called like the term, and the categories Twitch finds for it, for the sidebar search. One
+ * failing half does not hide the other, and the answer names it: "nothing found" is only for a half that
+ * was answered.
+ */
 export async function search(term: string): Promise<SearchResults> {
   const query = term.trim().slice(0, 100);
-  if (!query) return { channels: [], categories: [] };
-  const [channels, categories] = await Promise.allSettled([searchChannels(query), searchCategories(query)]);
-  if (channels.status === 'rejected' && categories.status === 'rejected') throw channels.reason;
+  if (!query) return { channels: [], categories: [], failed: { channels: null, categories: null } };
+  const [channels, categories] = await Promise.allSettled([channelsNamed(channelName(query)), searchCategories(query)]);
+  // Rejected with what Twitch said, about the channels first; an error without a failure means that
+  // nothing came for either half, and the page then speaks of the connection.
+  if (channels.status === 'rejected' && categories.status === 'rejected')
+    throw readFailure(channels.reason) ? channels.reason : categories.reason;
   return {
     channels: channels.status === 'fulfilled' ? channels.value : [],
     categories: categories.status === 'fulfilled' ? categories.value : [],
+    failed: { channels: halfFailure(channels), categories: halfFailure(categories) },
   };
 }
 
@@ -303,6 +332,7 @@ interface RawStatusUser {
   login: string;
   displayName?: string | null;
   profileImageURL?: string | null;
+  followers?: { totalCount?: number | null } | null;
   stream?: {
     id: string;
     title?: string | null;
@@ -314,7 +344,7 @@ interface RawStatusUser {
   lastBroadcast?: { startedAt?: string | null } | null;
 }
 
-const statusFields = `id login displayName profileImageURL(width: 150)
+const statusFields = `id login displayName profileImageURL(width: 150) followers { totalCount }
   stream { id title viewersCount createdAt previewImageURL(width: 640, height: 360) game { id name displayName } }
   lastBroadcast { startedAt }`;
 
@@ -327,6 +357,7 @@ function toStatus(raw: RawStatusUser): ChannelStatus {
   };
   return {
     ref,
+    followers: raw.followers?.totalCount ?? null,
     stream: raw.stream
       ? {
           id: raw.stream.id,
@@ -371,56 +402,30 @@ export async function channelsByLogin(logins: string[]): Promise<ChannelRef[]> {
   ).map((status) => status.ref);
 }
 
-interface RawChannel {
-  id: string;
-  login: string;
-  displayName?: string | null;
-  profileImageURL?: string | null;
-  stream?: {
-    id: string;
-    title?: string | null;
-    viewersCount?: number | null;
-    createdAt?: string | null;
-    previewImageURL?: string | null;
-    game?: RawGameRef | null;
-  } | null;
+interface RawChannel extends RawUser {
+  stream?: (NonNullable<RawUser['stream']> & { createdAt?: string | null; previewImageURL?: string | null }) | null;
   description?: string | null;
-  followers?: { totalCount?: number | null } | null;
   lastBroadcast?: { startedAt?: string | null; title?: string | null; game?: RawGameRef | null } | null;
 }
 
 export async function channel(login: string): Promise<ChannelDetails | null> {
-  const data = await gql<{ user?: RawChannel | null }>(
-    `query($login: String!) {
-      user(login: $login) {
-        id login displayName profileImageURL(width: 150) description followers { totalCount }
-        stream { id title viewersCount createdAt previewImageURL(width: 1280, height: 720) game { id name displayName } }
-        lastBroadcast { startedAt title game { id name displayName } }
-      }
-    }`,
-    { login: login.toLowerCase() },
+  const user = await userByLogin<RawChannel>(
+    login,
+    `${fields.user} description
+      stream { createdAt previewImageURL(width: 1280, height: 720) }
+      lastBroadcast { startedAt title game { id name displayName } }`,
   );
-  const user = data.user;
   if (!user) return null;
+  const { ref, followers, stream } = toChannel(user);
   return {
-    ref: {
-      id: user.id,
-      login: user.login,
-      displayName: user.displayName ?? user.login,
-      profileImageURL: user.profileImageURL ?? null,
-    },
-    followers: user.followers?.totalCount ?? null,
+    ref,
+    followers,
     description: user.description?.trim() || null,
-    stream: user.stream
-      ? {
-          id: user.stream.id,
-          title: user.stream.title ?? '',
-          viewersCount: user.stream.viewersCount ?? 0,
-          game: user.stream.game ? gameRef(user.stream.game) : null,
-          startedAt: user.stream.createdAt ?? null,
-          previewImageURL: user.stream.previewImageURL ?? null,
-        }
-      : null,
+    stream: stream && {
+      ...stream,
+      startedAt: user.stream?.createdAt ?? null,
+      previewImageURL: user.stream?.previewImageURL ?? null,
+    },
     lastBroadcast: user.lastBroadcast
       ? {
           startedAt: user.lastBroadcast.startedAt ?? null,

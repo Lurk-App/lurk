@@ -18,6 +18,11 @@ const reserved = new Set([
   'drops',
 ]);
 
+/** Whether `name` can be a channel's name in its address (its login), written in lower case. */
+export function isLogin(name: string): boolean {
+  return /^[a-z0-9_]{1,25}$/.test(name);
+}
+
 export function parseTwitchLink(text: string): TwitchLink | null {
   let value = text.trim();
   if (!value.toLowerCase().includes('twitch.tv')) return null;
@@ -45,7 +50,7 @@ export function parseTwitchLink(text: string): TwitchLink | null {
   if (first === 'videos' && parts[1]) return { kind: 'vod', id: parts[1] };
   if (parts.length >= 3 && (parts[1] === 'video' || parts[1] === 'v')) return { kind: 'vod', id: parts[2]! };
   if (reserved.has(first)) return null;
-  if (!/^[a-z0-9_]{1,25}$/.test(first)) return null;
+  if (!isLogin(first)) return null;
   return { kind: 'channel', login: first };
 }
 

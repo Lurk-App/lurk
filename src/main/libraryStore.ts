@@ -1,25 +1,24 @@
-// library.json in the data folder: the history, the positions in videos and the watch time. Read
-// once at start, written atomically a moment after a change (positions arrive every 10 s while a
+// library.json in the data folder: the subscriptions, the history, the positions in videos and the
+// watch time. Read once at start, written a moment after a change (positions arrive every 10 s while a
 // video plays; watch time every 5 s: the settings window hears it at once, the other windows and the
-// file every 30 s, as the macOS app saves it).
+// file every 30 s, as the macOS app saves it). What happens to a file that cannot be used: dataFile.ts.
 // The settings "Wiedergabeverlauf speichern" and "Position in Videos merken" decide what is kept.
 
-import { app } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { rename, writeFile } from 'node:fs/promises';
-import path from 'node:path';
+import { existsSync } from 'node:fs';
 import {
   addToHistory,
   addWatchTime,
   normalizeLibrary,
   positionToKeep,
+  readLibrary,
   resumeAt,
   type HistoryRecord,
   type LibraryState,
 } from '@shared/library';
 import type { ChannelRef } from '@shared/models';
 import { addSubscriptions, updateFromStatuses, type ChannelStatus } from '@shared/subscriptions';
+import { DataFile, type Copies, type CopiesDeleted } from './dataFile';
 import { settingsStore } from './settingsStore';
 
 type Listener = (state: LibraryState) => void;
@@ -30,28 +29,27 @@ const saveDelayMs = 1500;
 const watchTimeDelayMs = 30_000;
 
 class LibraryStore {
+  private readonly file = new DataFile('library');
   private current: LibraryState | null = null;
   private listeners = new Set<Listener>();
   private watchListeners = new Set<WatchListener>();
-  private writing: Promise<void> = Promise.resolve();
   private timer: NodeJS.Timeout | undefined;
   private watchTimer: NodeJS.Timeout | undefined;
 
-  private get file(): string {
-    return path.join(app.getPath('userData'), 'library.json');
+  get(): LibraryState {
+    // No file yet, or none that could be used: start empty.
+    this.current ??= this.file.read(readLibrary) ?? normalizeLibrary({});
+    return this.current;
   }
 
-  get(): LibraryState {
-    if (!this.current) {
-      let raw: unknown = {};
-      try {
-        raw = JSON.parse(readFileSync(this.file, 'utf8'));
-      } catch {
-        // Missing or broken: start empty.
-      }
-      this.current = normalizeLibrary(raw);
-    }
-    return this.current;
+  /** library.json is there and could not be read: changes hold until Lurk quits and are not saved. */
+  get blocked(): boolean {
+    this.get();
+    return this.file.blocked;
+  }
+
+  get path(): string {
+    return this.file.path;
   }
 
   onChange(listener: Listener): () => void {
@@ -83,6 +81,12 @@ class LibraryStore {
       this.change({ ...state, subscriptions: state.subscriptions.filter((entry) => entry.id !== id) });
   }
 
+  /** "Alle Abos entfernen": history, positions and watch time stay, as on macOS. */
+  removeAllSubscriptions(): void {
+    const state = this.get();
+    if (state.subscriptions.length) this.change({ ...state, subscriptions: [] });
+  }
+
   /** Renamed channels and new avatars from the live status. */
   updateChannels(statuses: ChannelStatus[]): void {
     const state = this.get();
@@ -105,8 +109,24 @@ class LibraryStore {
       this.change({ ...state, history: state.history.filter((entry) => entry.id !== id) });
   }
 
-  clearHistory(): void {
+  /** The copies of library.json an old history can still stand in (dataFile.ts). */
+  copies(): Copies {
+    this.get();
+    return this.file.copies();
+  }
+
+  /**
+   * "Verlauf löschen": empties the history, writes library.json at once, and only when that succeeded
+   * deletes these copies of it: whoever deletes the history does not want it to stand there.
+   */
+  async clearHistory(copies: readonly string[] = []): Promise<CopiesDeleted> {
     this.change({ ...this.get(), history: [] });
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    const result = await this.file.saveAndDeleteCopies(this.json(), copies);
+    // The windows ask again whether there are copies.
+    this.notify();
+    return result;
   }
 
   saveProgress(videoId: string, seconds: number, duration: number | null): void {
@@ -157,12 +177,38 @@ class LibraryStore {
       this.timer = undefined;
       this.save();
     }
-    await this.writing;
+    await this.file.flush();
+  }
+
+  /** The same before it returns (the end of a Windows session). */
+  flushSync(): void {
+    const changed = this.timer !== undefined || this.watchTimer !== undefined;
+    clearTimeout(this.timer);
+    clearTimeout(this.watchTimer);
+    this.timer = undefined;
+    this.watchTimer = undefined;
+    if (changed) this.file.saveSync(this.json());
+    else this.file.saveSync();
+  }
+
+  /**
+   * Brings library.json up to date, and writes it where there is none yet, so that there is a file to
+   * show. Never rejects; while the file is blocked it writes nothing.
+   */
+  async saveNow(): Promise<void> {
+    await this.flush();
+    if (this.blocked || existsSync(this.path)) return;
+    this.save();
+    await this.file.flush();
+  }
+
+  private notify(): void {
+    for (const listener of this.listeners) listener(this.get());
   }
 
   private change(next: LibraryState) {
     this.current = next;
-    for (const listener of this.listeners) listener(next);
+    this.notify();
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = undefined;
@@ -170,17 +216,12 @@ class LibraryStore {
     }, saveDelayMs);
   }
 
-  /** One write at a time; a temporary file and a rename, so a crash never leaves half a file. */
+  private json(): string {
+    return `${JSON.stringify(this.get(), null, 2)}\n`;
+  }
+
   private save(): void {
-    const file = this.file;
-    const json = `${JSON.stringify(this.get(), null, 2)}\n`;
-    this.writing = this.writing
-      .then(async () => {
-        const temporary = `${file}.tmp`;
-        await writeFile(temporary, json, 'utf8');
-        await rename(temporary, file);
-      })
-      .catch((error: unknown) => console.error('Could not save the library', error));
+    this.file.save(this.json());
   }
 }
 

@@ -5,6 +5,8 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import deMenu from '../locales/de/menu.json' with { type: 'json' };
+import enMenu from '../locales/en/menu.json' with { type: 'json' };
 
 // One app for all steps: a failing step skips the rest instead of starting a fresh app.
 test.describe.configure({ mode: 'serial' });
@@ -47,14 +49,17 @@ test('the page has no Node, only the bridge', async () => {
       'openExternal',
       'onCommand',
       'copyLink',
+      'beep',
       'showMenu',
       'setFullScreen',
       'onFullScreenChange',
+      'whenVisible',
       'chat',
       'subscriptions',
       'blocker',
       'follows',
       'library',
+      'data',
       'browse',
       'twitch',
     ],
@@ -108,4 +113,28 @@ test('lurk:// does not serve files outside the interface', async () => {
     return Promise.all(paths.map(async (path) => (await fetch(`lurk://app${path}`)).status));
   });
   expect(statuses).toEqual([404, 404, 404, 404]);
+});
+
+test('"Über Lurk" stands in the menu bar, and opens the system\'s panel on Windows and Linux', async () => {
+  // Never the real panel: the tour replaces the call. macOS opens its own from the entry's role, which
+  // no program can watch.
+  const about = await app.evaluate(
+    ({ app, Menu }, labels) => {
+      let opened = 0;
+      app.showAboutPanel = () => void opened++;
+      const entries = (Menu.getApplicationMenu()?.items ?? []).flatMap((menu) =>
+        (menu.submenu?.items ?? []).filter(({ label }) => labels.includes(label)).map((entry) => ({ menu, entry })),
+      );
+      if (process.platform !== 'darwin') for (const { entry } of entries) entry.click();
+      return { entries: entries.map(({ menu, entry }) => [menu.label, entry.label, entry.role ?? null]), opened };
+    },
+    [deMenu.about, enMenu.about],
+  );
+  const german = (await page.evaluate(() => document.documentElement.lang)) === 'de';
+  const { about: label, help } = german ? deMenu : enMenu;
+  expect(about).toEqual(
+    process.platform === 'darwin'
+      ? { entries: [['Lurk', label, 'about']], opened: 0 }
+      : { entries: [[help, label, null]], opened: 1 },
+  );
 });

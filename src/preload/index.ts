@@ -28,15 +28,18 @@ const api: LurkApi = {
   openExternal: (url) => void ipcRenderer.invoke(Channel.openExternal, url),
   onCommand: (listener) => subscribe<AppCommand>(Channel.command, listener),
   copyLink: (url) => void ipcRenderer.invoke(Channel.copyLink, url),
+  beep: () => void ipcRenderer.invoke(Channel.beep),
   showMenu: (entries, at) => ipcRenderer.invoke(Channel.menuPopup, entries, at),
   setFullScreen: (on) => void ipcRenderer.invoke(Channel.setFullScreen, on),
   onFullScreenChange: (listener) => subscribe<boolean>(Channel.fullScreenChanged, listener),
+  whenVisible: () => ipcRenderer.invoke(Channel.windowVisible),
   chat: {
     thirdPartyEmotes: (roomId) => ipcRenderer.invoke(Channel.chatEmotes, roomId),
   },
   subscriptions: {
     subscribe: (channel) => void ipcRenderer.invoke(Channel.subscribe, channel),
     unsubscribe: (id) => void ipcRenderer.invoke(Channel.unsubscribe, id),
+    removeAll: () => ipcRenderer.invoke(Channel.unsubscribeAll),
     live: () => ipcRenderer.invoke(Channel.liveGet),
     onLive: (listener) => subscribe<LiveState>(Channel.liveChanged, listener),
     refresh: () => void ipcRenderer.invoke(Channel.liveRefresh),
@@ -76,10 +79,17 @@ const api: LurkApi = {
     resetWatchTime: () => ipcRenderer.invoke(Channel.libraryResetWatchTime),
     onWatchTime: (listener) => subscribe<Record<string, number>>(Channel.libraryWatchTimeChanged, listener),
   },
+  data: {
+    notices: () => ipcRenderer.invoke(Channel.dataNotices),
+    state: () => ipcRenderer.invoke(Channel.dataState),
+    showInFolder: (target) => void ipcRenderer.invoke(Channel.dataShowInFolder, target),
+  },
   browse: {
     streams: (content, language, sort, tag) => ipcRenderer.invoke(Channel.browseStreams, content, language, sort, tag),
-    categories: (content) => ipcRenderer.invoke(Channel.browseCategories, content),
-    categoryStreams: (name, language, sort) => ipcRenderer.invoke(Channel.browseCategoryStreams, name, language, sort),
+    categories: (content, genreId) => ipcRenderer.invoke(Channel.browseCategories, content, genreId),
+    genres: () => ipcRenderer.invoke(Channel.browseGenres),
+    categoryStreams: (name, language, sort, tag) =>
+      ipcRenderer.invoke(Channel.browseCategoryStreams, name, language, sort, tag),
     tags: (query) => ipcRenderer.invoke(Channel.browseTags, query),
   },
   twitch: {

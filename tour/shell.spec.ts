@@ -13,6 +13,8 @@ import deShell from '../locales/de/shell.json' with { type: 'json' };
 import enBrowse from '../locales/en/browse.json' with { type: 'json' };
 import enSettings from '../locales/en/settings.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
+import { settingsTabs } from '../src/shared/ipc';
+import { restartLurk } from './launch';
 import { channelShown, front, shown } from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
@@ -46,6 +48,8 @@ test.afterAll(async () => {
 const canvas = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 /** Lets hover and fade transitions finish, so screenshots show the settled state. */
 const settle = () => page.waitForTimeout(400);
+/** Asked in the main process, which knows a new window at once; app.windows() hears of it later. */
+const windowCount = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
 
 test('starts dark on Abos, with the navigation of this stage', async () => {
   const nav = page.getByRole('navigation', { name: shell.navigation });
@@ -58,6 +62,7 @@ test('starts dark on Abos, with the navigation of this stage', async () => {
   await expect(nav.getByRole('button', { name: shell.nav.subscriptions })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(shell.pages.subscriptions);
   expect(await canvas()).toBe('rgb(18, 16, 22)');
+  await expect.poll(() => page.title()).toBe(shell.pages.subscriptions);
   await page.screenshot({ path: path.join(screenshots, 'window-dark.png') });
 });
 
@@ -68,6 +73,11 @@ test('switches pages from the sidebar; a second click returns to the root', asyn
   await expect(nav.getByRole('button', { name: shell.nav.browse })).toHaveAttribute('aria-current', 'page');
   // Exact: Entdecken's live titles may hold the word too ("I'M BACK").
   await expect(page.getByRole('button', { name: shell.back, exact: true })).toBeDisabled();
+  // The window is called like its page: in the taskbar and in the system's lists of windows.
+  await expect.poll(() => page.title()).toBe(shell.pages.browse);
+  await expect
+    .poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => window.getTitle())))
+    .toEqual([shell.pages.browse]);
 });
 
 test('search: a twitch.tv link opens the channel, Back returns', async () => {
@@ -83,12 +93,16 @@ test('search: a twitch.tv link opens the channel, Back returns', async () => {
   await channelShown(page);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/gronkh/i, { timeout: 15_000 });
   await expect(page.locator('.page-layer:not(.is-covered) .art-head')).toBeVisible();
+  // The window's title takes the channel's name from its page ("Gronkh", not the link's "gronkh").
+  const name = (await page.getByRole('heading', { level: 1 }).textContent())!;
+  await expect.poll(() => page.title()).toBe(name);
   await expect(search).toHaveValue('');
   // On a page above the sections, no navigation entry claims to be the current page.
   await expect(page.locator('nav [aria-current]')).toHaveCount(0);
   // Exact: the live title, the game or a video's title may hold the word too.
   await page.getByRole('button', { name: shell.back, exact: true }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(shell.pages.browse);
+  await expect.poll(() => page.title()).toBe(shell.pages.browse);
 });
 
 test('search: arrow keys, Escape and "all results"', async () => {
@@ -109,7 +123,9 @@ test('search: arrow keys, Escape and "all results"', async () => {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
     browse.search.title.replace('{{term}}', 'zzzlurktour'),
   );
-  // Twitch's search is fuzzy: whatever it finds, the channels section is there. When Twitch fails
+  // The window's title is the bare term, as on macOS.
+  await expect.poll(() => page.title()).toBe('zzzlurktour');
+  // Whether or not a channel is called exactly so, the channels section is there. When Twitch fails
   // both halves of the search, Lurk shows its failure view; "Erneut versuchen" asks again.
   const channels = front(page).getByRole('heading', { level: 2, name: new RegExp(browse.search.channelsSection) });
   await shown(page, channels, 15_000);
@@ -138,6 +154,20 @@ test('the settings window changes the appearance in every window at once', async
   await expect(appearanceTab).toHaveAttribute('aria-selected', 'true');
   await expect(appearanceTab).toBeFocused();
   await expect.poll(() => settings.title()).toBe(settingsText.tabs.appearance);
+  // All tabs fit side by side, none cut and each label in one line, in this system's font. The labels are
+  // compared, not the tabs: those are always equally high, as their row stretches them.
+  const tabs = settings.getByRole('tab');
+  await expect(tabs).toHaveText(settingsTabs.map((tab) => settingsText.tabs[tab]));
+  expect(
+    await tabs.evaluateAll((all) =>
+      all.every((tab) => {
+        const { left, right } = tab.getBoundingClientRect();
+        return left >= 0 && right <= innerWidth && tab.scrollWidth <= tab.clientWidth;
+      }),
+    ),
+  ).toBe(true);
+  const heights = await tabs.locator('span').evaluateAll((all) => all.map((label) => label.clientHeight));
+  expect(heights, 'one line each').toEqual(settingsTabs.map(() => heights[0]));
   await settle();
   await settings.screenshot({ path: path.join(screenshots, 'settings-dark.png') });
 
@@ -183,4 +213,33 @@ test('the settings window changes the appearance in every window at once', async
     .click();
   await expect.poll(canvas).toBe('rgb(18, 16, 22)');
   await settings.close();
+});
+
+test('a closed main window comes back while the settings are open', async () => {
+  const [settings] = await Promise.all([
+    app.waitForEvent('window'),
+    page.evaluate(() => window.lurk.openSettings('data')),
+  ]);
+  await expect(settings.getByRole('tab', { selected: true })).toHaveText(settingsText.tabs.data);
+  // What Electron tells the running Lurk when it is started once more, and on macOS when its Dock icon
+  // is clicked.
+  const events = process.platform === 'darwin' ? ['second-instance', 'activate'] : ['second-instance'];
+  for (const name of events) {
+    await Promise.all([page.waitForEvent('close'), (await app.browserWindow(page)).evaluate((own) => own.close())]);
+    expect(app.windows()).toEqual([settings]);
+    const emit = () => app.evaluate(({ app: lurk }, event) => void lurk.emit(event as 'activate'), name);
+    [page] = await Promise.all([app.waitForEvent('window'), emit()]);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(shell.pages.subscriptions);
+    // It is there: once more opens no second one.
+    await emit();
+    expect(await windowCount()).toBe(2);
+  }
+  await settings.close();
+});
+
+test('started once more while it is still starting, Lurk opens its one window, and no error', async () => {
+  ({ app, page } = await restartLurk(app, dataDir, '-r', path.resolve('tour', 'early-second-start.mjs')));
+  const seen = await app.evaluate(() => (globalThis as unknown as { tourEarlyStart: unknown }).tourEarlyStart);
+  expect(seen).toEqual({ sent: 1, errors: [] });
+  expect(await windowCount()).toBe(1);
 });

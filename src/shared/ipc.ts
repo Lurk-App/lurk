@@ -5,9 +5,10 @@
 // process only answers frames that belong to the app itself (see src/main/security.ts).
 
 import type { Language } from './language';
-import type { CategoryWithTags, ContentType, BrowseStream, StreamLanguage, StreamSort } from './browse';
+import type { CategoryWithTags, ContentType, BrowseStream, GameTag, StreamLanguage, StreamSort } from './browse';
 import type { AdSwitchCandidate, HistoryRecord, LibraryState } from './library';
 import type { BlockerEvent, BlockerState, FilterReport } from './blocker';
+import type { DataNotice, DataState, FolderTarget } from './dataFiles';
 import type { FollowsPhase } from './follows';
 import type { LiveState } from './subscriptions';
 import type {
@@ -43,12 +44,15 @@ export const Channel = {
   twitchPlaylist: 'twitch:playlist',
   menuPopup: 'menu:popup',
   copyLink: 'app:copy-link',
+  beep: 'app:beep',
   setFullScreen: 'window:set-full-screen',
   fullScreenChanged: 'window:full-screen-changed',
+  windowVisible: 'window:visible',
   chatEmotes: 'chat:third-party-emotes',
   settingsShowTab: 'settings:show-tab',
   browseStreams: 'browse:streams',
   browseCategories: 'browse:categories',
+  browseGenres: 'browse:genres',
   browseCategoryStreams: 'browse:category-streams',
   browseTags: 'browse:tags',
   twitchVideos: 'twitch:videos',
@@ -64,9 +68,13 @@ export const Channel = {
   libraryWatchTime: 'library:watch-time',
   libraryResetWatchTime: 'library:reset-watch-time',
   libraryWatchTimeChanged: 'library:watch-time-changed',
+  dataNotices: 'data:notices',
+  dataState: 'data:state',
+  dataShowInFolder: 'data:show-in-folder',
   adSwitchCandidates: 'subscriptions:ad-switch-candidates',
   subscribe: 'subscriptions:subscribe',
   unsubscribe: 'subscriptions:unsubscribe',
+  unsubscribeAll: 'subscriptions:unsubscribe-all',
   liveGet: 'subscriptions:live',
   liveChanged: 'subscriptions:live-changed',
   liveRefresh: 'subscriptions:refresh',
@@ -120,8 +128,8 @@ export const appCommands: readonly AppCommand[] = [
   'tab',
 ];
 
-export type SettingsTab = 'appearance' | 'playback' | 'replay' | 'blocker' | 'privacy';
-export const settingsTabs: readonly SettingsTab[] = ['appearance', 'playback', 'replay', 'blocker', 'privacy'];
+export type SettingsTab = 'appearance' | 'playback' | 'replay' | 'blocker' | 'privacy' | 'data';
+export const settingsTabs: readonly SettingsTab[] = ['appearance', 'playback', 'replay', 'blocker', 'privacy', 'data'];
 
 /** An entry of a native menu the page asks the main process to show. */
 export type MenuEntry =
@@ -144,10 +152,14 @@ export interface LurkApi {
   onCommand(listener: (command: AppCommand) => void): () => void;
   /** Copies a twitch.tv link to the clipboard. */
   copyLink(url: string): void;
+  /** The system's short warning sound: what was typed cannot be used. */
+  beep(): void;
   /** Shows a native menu at a point of the window; the chosen entry's id, or null. */
   showMenu(entries: MenuEntry[], at: { x: number; y: number }): Promise<string | null>;
   setFullScreen(on: boolean): void;
   onFullScreenChange(listener: (on: boolean) => void): () => void;
+  /** Resolves once this window is on the screen: the page is ready before its window shows. */
+  whenVisible(): Promise<void>;
   chat: {
     /** Emotes of BTTV, 7TV and FFZ for a channel (global ones included): name → id and image. */
     thirdPartyEmotes(roomId: string): Promise<Record<string, { id: string; url: string }>>;
@@ -159,12 +171,16 @@ export interface LurkApi {
       sort: StreamSort,
       tag: string | null,
     ): Promise<BrowseStream[]>;
-    categories(content: ContentType): Promise<CategoryWithTags[]>;
-    /** A category's box art and viewers with its live streams. */
+    /** The categories of a content type, of one genre (its id) when given. */
+    categories(content: ContentType, genreId: string | null): Promise<CategoryWithTags[]>;
+    /** The genres of the most watched categories, by name. */
+    genres(): Promise<GameTag[]>;
+    /** A category's box art and viewers with its live streams, of one tag when given. */
     categoryStreams(
       name: string,
       language: StreamLanguage,
       sort: StreamSort,
+      tag: string | null,
     ): Promise<{ game: Game | null; streams: BrowseStream[] }>;
     tags(query: string): Promise<string[]>;
   };
@@ -175,7 +191,10 @@ export interface LurkApi {
     /** The player: playback runs. Kept only while "Wiedergabeverlauf speichern" is on. */
     record(entry: HistoryRecord): void;
     remove(id: string): void;
-    /** Asks in a system dialog first; true when it was cleared. */
+    /**
+     * Asks in a system dialog first; true when it was cleared, in library.json and with the copies of it
+     * that Lurk put aside. What could not be deleted, a system message says.
+     */
     clearHistory(): Promise<boolean>;
     clearProgress(): void;
     saveProgress(videoId: string, seconds: number, duration: number | null): void;
@@ -188,10 +207,23 @@ export interface LurkApi {
     /** Asks in a system dialog first; true when it was reset. */
     resetWatchTime(): Promise<boolean>;
   };
+  /** The files in Lurk's data folder. */
+  data: {
+    /**
+     * Files that were set aside or blocked at this start, the most important first. Handed over once:
+     * the window that asks shows them.
+     */
+    notices(): Promise<DataNotice[]>;
+    state(): Promise<DataState>;
+    /** Shows a file in the system's file manager, or the data folder when there is no such file. */
+    showInFolder(target: FolderTarget): void;
+  };
   /** Subscriptions without an account (kept in library.json) and their live status. */
   subscriptions: {
     subscribe(channel: ChannelRef): void;
     unsubscribe(id: string): void;
+    /** Asks in a system dialog first; true when all were removed. */
+    removeAll(): Promise<boolean>;
     live(): Promise<LiveState>;
     onLive(listener: (state: LiveState) => void): () => void;
     /** Asks Twitch now (⌘R on the Abos page). */

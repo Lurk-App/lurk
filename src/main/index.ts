@@ -2,8 +2,9 @@
 // talks to the outside world. Requests to Twitch, Kick and YouTube run here – there is no CORS
 // here, and the network filter sees every request in one place.
 
-import { app, BrowserWindow, nativeTheme, session } from 'electron';
+import { app, nativeTheme, session } from 'electron';
 import path from 'node:path';
+import { describeApp } from './about';
 import { registerIpc } from './ipc';
 import { installMenu } from './menu';
 import { handleAppScheme, registerAppScheme } from './protocol';
@@ -14,6 +15,7 @@ import type { FollowsPhase } from '@shared/follows';
 import { followsImport } from './followsImport';
 import { liveMonitor } from './liveMonitor';
 import { settingsStore } from './settingsStore';
+import { windowFrames } from './windowFrame';
 import {
   broadcastBlocker,
   broadcastLibrary,
@@ -40,16 +42,37 @@ registerAppScheme();
 app.enableSandbox();
 secureWebContents();
 
+/** Set once Lurk is on its way out: no new window then. */
+let quitting = false;
+
+/**
+ * The main window can be closed while the settings or the import window stays open: then a new one.
+ * Before Electron is ready no window can be made, and the start opens it anyway: 'second-instance' can
+ * come that early, although Electron's documentation says it cannot (measured on macOS, Electron 45).
+ */
+function reopenMainWindow(): void {
+  if (app.isReady() && !getMainWindow() && !quitting) createMainWindow();
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  // Lurk was started once more.
   app.on('second-instance', () => {
     const window = getMainWindow();
-    if (window?.isMinimized()) window.restore();
-    window?.focus();
+    if (!window) reopenMainWindow();
+    else {
+      if (window.isMinimized()) window.restore();
+      window.focus();
+    }
   });
 
   void app.whenReady().then(() => {
+    // Every data file is read before anything asks the network and before the window is there: what
+    // could not be used (dataNotices.ts) is known when the window asks.
+    settingsStore.get();
+    libraryStore.get();
+    blocker.load();
     nativeTheme.themeSource = settingsStore.get().appearance.mode;
     settingsStore.onChange(broadcastSettings);
     libraryStore.onChange(broadcastLibrary);
@@ -76,14 +99,14 @@ if (!app.requestSingleInstanceLock()) {
     blocker.install(session.defaultSession);
     handleAppScheme(session.defaultSession, path.join(import.meta.dirname, '../renderer'));
     registerIpc();
+    describeApp();
     installMenu();
     // The checkmark of "Chat anzeigen" follows the setting, whoever changed it.
     settingsStore.onChange(installMenu);
     createMainWindow();
 
-    app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
-    });
+    // macOS: a click on the Dock icon, or Lurk started once more.
+    app.on('activate', reopenMainWindow);
   });
 }
 
@@ -91,15 +114,32 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-// The library and the ad blocker's totals write a moment after a change; what is pending is written
-// before Lurk quits. An
-// open "Von Twitch übernehmen" ends its sign-in at Twitch (at most 3 s). Quit is held for both, then
-// the app exits (a second app.quit() would not end it on every system).
-let libraryFlushed = false;
+// The library, the ad blocker's totals and the windows' places are written a moment after a change; what
+// is pending is written before Lurk quits. An open "Von Twitch übernehmen" ends its sign-in at Twitch
+// (at most 3 s). Quit is held for all of it, then the app exits (a second app.quit() would not end it on
+// every system).
 app.on('will-quit', (event) => {
-  if (libraryFlushed) return;
-  libraryFlushed = true;
+  if (quitting) return;
+  quitting = true;
   liveMonitor.stop();
   event.preventDefault();
-  void Promise.allSettled([libraryStore.flush(), blocker.flush(), followsImport.forget()]).finally(() => app.exit(0));
+  void Promise.allSettled([
+    libraryStore.flush(),
+    settingsStore.flush(),
+    blocker.flush(),
+    windowFrames.flush(),
+    followsImport.forget(),
+  ]).finally(() => app.exit(0));
+});
+
+// When Windows shuts down, restarts or logs off, Electron emits no 'will-quit', but 'session-end' at
+// every window (on no other system), and nothing waits for a promise then. Every window listens, as
+// the main window may be closed; after the first one nothing is pending any more.
+app.on('browser-window-created', (_event, window) => {
+  window.on('session-end', () => {
+    libraryStore.flushSync();
+    settingsStore.flushSync();
+    blocker.flushSync();
+    windowFrames.flushSync();
+  });
 });

@@ -52,7 +52,7 @@ class LiveMonitor {
     const ids = libraryStore.get().subscriptions.map((entry) => entry.id);
     if (!ids.length) {
       this.wasLive = {};
-      this.update({ statuses: {}, refreshing: false, lastRefresh: new Date().toISOString(), failed: false });
+      this.update({ ...emptyLiveState, lastRefresh: new Date().toISOString() });
       return;
     }
     this.update({ ...this.state, refreshing: true });
@@ -63,7 +63,8 @@ class LiveMonitor {
       for (const status of statuses) if (subscribed.has(status.ref.id)) map[status.ref.id] = status;
       this.notify(statuses);
       libraryStore.updateChannels(statuses);
-      this.update({ statuses: map, refreshing: false, lastRefresh: new Date().toISOString(), failed: false });
+      const now = new Date().toISOString();
+      this.update({ statuses: map, refreshing: false, lastRefresh: now, answeredAt: now, failed: false });
     } catch {
       this.update({ ...this.state, refreshing: false, lastRefresh: new Date().toISOString(), failed: true });
     }
@@ -80,6 +81,12 @@ class LiveMonitor {
     delete statuses[id];
     delete this.wasLive[id];
     this.update({ ...this.state, statuses });
+  }
+
+  /** Nobody is subscribed any more: the status empties at once, without asking Twitch. */
+  forgetAll(): void {
+    this.wasLive = {};
+    this.update({ ...this.state, statuses: {} });
   }
 
   private notify(statuses: ChannelStatus[]) {

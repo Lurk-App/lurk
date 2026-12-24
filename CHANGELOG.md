@@ -32,10 +32,41 @@ All notable changes to Lurk are listed here. The format follows
   channel's picture is named "Stream von …" for screen readers. Keyboard focus follows the picture:
   during a hidden ad break to the clip or the player, and back to the stream afterwards. Lurk adds
   no single-key shortcuts; the video's own keys stay as they are.
+- When a data file could not be used at the start, a notice at the bottom of the window says which data
+  is missing and what happens now, for 7 s, with "Im Finder zeigen" (Explorer on Windows, file manager
+  on Linux) for the file. After a broken settings.json it says to check "Datenschutz", as the settings
+  are back to their defaults. The macOS app says nothing.
+- The window opens where it was left, in its size, as in the macOS app – on Windows and Linux also
+  maximised, on the display it filled –, as long as that place can be reached on the displays there
+  are; the settings window comes back to its place. On Linux under Wayland only the size comes back;
+  under X11 the place has not been checked yet.
+- Settings → Daten, as in the macOS app: import and export of the subscriptions with their number, the
+  folder Lurk keeps its files in, with "Im Finder zeigen", and "Alle Abos entfernen …", which asks first.
+- Settings → Wiedergabe → "Sprache der Streams", as in the macOS app: the language of the streams on
+  Entdecken and in the categories, the same choice as on those pages.
+- "Über Lurk" says in the system's panel that Lurk is an independent, unofficial project, not affiliated
+  with Twitch, Kick or YouTube, with the name and the version.
+- The window is called like its page, as in the macOS app: the section, the search's term, the
+  category or the channel, not only "Lurk".
+- The search's suggestions know the subscriptions, as in the macOS app: they are listed at once, before
+  Twitch answers, with a heart, and rank higher, as do channels watched for long. The highlight stays on
+  its suggestion when the list re-orders (in the macOS app it stays on the row).
+- "Alle Ergebnisse" lists the subscriptions whose name holds the term too, before Twitch answers and also
+  when it does not. The macOS app shows Twitch's answer alone.
+- Kategorien: a search for genres ("Shooter", "RPG") on the right of the filter bar, as in the macOS
+  app. The genre called exactly like the text comes first, so that "Shooter" with Return does not choose
+  "Egoshooter", as it does there. Screen readers hear "Genre-Filter", not "Tag-Filter".
+- A category's page: a search for the tags streamers give, as on Entdecken and in the macOS app.
 
 ### Changed
 
+- "Verlauf löschen" also deletes the copies of library.json that Lurk put aside, because an old history
+  can still stand in them. The question says so before, with their number, and that subscriptions that
+  are only there are gone too; a system message says when something could not be deleted, or when old
+  copies may still be there because Lurk cannot list its folder. The macOS app leaves the copies.
 - Lurk for macOS is built for Macs with an Apple chip only; Intel Macs are not supported.
+- Categories are named as Twitch names them in Lurk's language, as in the macOS app: in German "Kunst"
+  instead of "Art", for some of them.
 - The chat stands beside every live channel, as in the macOS app: also while the stream loads,
   beside an offline channel and when the stream fails; it no longer appears late and narrows the
   picture mid-load.
@@ -78,6 +109,43 @@ All notable changes to Lurk are listed here. The format follows
 
 ### Fixed
 
+- The search finds channels again, now by their exact name, as in the address twitch.tv/name; capitals and
+  a leading "@" do not matter. Since December 2026 Twitch refuses the search for similar names, and Lurk
+  does not get around that; subscribed channels are still found by a part of their name. When no channel
+  is called exactly so, the suggestions and "Alle Ergebnisse" say it; when Twitch does not answer, they
+  say that instead of "Keine Kanäle zu „…“ gefunden" and "0 Kanäle", and without a connection they ask to
+  check it. "Alle Ergebnisse" offers "Erneut versuchen", also when only the categories are missing, and
+  the suggestions ask again later instead of keeping the failure until Lurk quits. The search field and
+  the empty Abos page ask for the exact name.
+- In a small window, sort and language left little or nothing of the title of Entdecken and of a
+  category's page; they now go below it.
+- A data file that could not be used was taken for missing and written over, and the subscriptions and
+  the history were gone. Now a broken library.json, settings.json, eigene-filter.txt or
+  werbeblocker.json is set aside under a new name in the data folder, as the macOS app does with its
+  library; before library.json or settings.json with single unknown or broken entries, or a file that is
+  not in UTF-8, is written for the first time, Lurk keeps a copy; and a file that is there but cannot be
+  read, or is a link whose target is not there, is left alone until the next start (the macOS app writes
+  over it). While that is library.json,
+  Lurk says so instead of importing subscriptions, removing them all or deleting history, positions or
+  watch time, which the next start would undo.
+- When suggestions appeared under a resting pointer, the highlight jumped to the row below it, and
+  Return opened that one; now the pointer marks a row only when it moves.
+- A tag longer than 50 characters stood in the context line of Entdecken, but did not filter; the field
+  now takes no more than 50.
+- The result of an import of subscriptions could get lost when its window was closed before Twitch had
+  answered.
+- A second click could open the same question or file dialog twice.
+- An import took a broken JSON file for a text list, subscribed to every word in it that is a channel's
+  name, and reported success – also with the library.json that Lurk had put aside itself. It now says
+  that the import failed. JSON with a byte order mark, as Windows' editor can write it, is read as JSON.
+- Closed while the settings were open, the main window did not come back when Lurk was started once more,
+  nor on macOS with a click on the Dock icon.
+- After a tag was chosen or removed with the keyboard, nothing had the focus; now it goes to the
+  capsule's × and back to the field.
+- In English, three buttons in the settings were capitalised unlike the others ("Reset watch time …").
+- The last changes and up to 30 seconds of watch time were lost when Windows shut down, restarted or
+  logged off with Lurk open; Lurk now saves them first (not checked on Windows by hand). A change that
+  could not be saved is tried again when Lurk quits.
 - After sleep or a network change the raid connection could stay dead without a word, and a raid
   was missed. As in the macOS app, Lurk now notices a connection that has gone quiet and connects
   again, asks again when Twitch refuses the subscription, and follows Twitch's request to connect
@@ -87,6 +155,9 @@ All notable changes to Lurk are listed here. The format follows
 - A stream whose playlist or video could not be loaded was started again and again without end,
   and a playlist request that got no answer was given up at once; now a lost request is asked
   again, restarts are limited, and what is left follows the failure order above.
+- When a stream's or a video's playlist came but its picture and sound did not, or no playlist came at
+  all, the spinner stayed for ever. After 45 s without anything to play Lurk now counts that as a
+  failure: a stream follows the failure order above, a video shows the error with "Erneut versuchen".
 - At a break with the ad filter on, a playlist with nothing but ads could stop the stream; Lurk now
   waits up to 12 s for content, as the macOS app does.
 - During a hidden ad break the stream could be started from the keyboard, the picture-in-picture

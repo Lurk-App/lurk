@@ -6,9 +6,10 @@
 // the preferred quality changes; the stream's picture-in-picture window kept and paused meanwhile),
 // the dimmed preview without clips, and that the shield's switch keeps the bar, the popover and the
 // quality. Then it spoils the playlists' answers the same way (none, the same answer over and over,
-// nothing but ads, 404s) and checks how Lurk gets over a failure, also while a break is hidden, and
-// answers new sessions with Twitch's refusals (403, 500, 404) or none at all to check what the
-// player says. On the way, "Nur Audio" chosen while the second source plays. Needs network.
+// nothing but ads, 404s), or the segments' alone, and checks how Lurk gets over a failure, also while
+// a break is hidden, and answers new sessions with Twitch's refusals (403, 500, 404) or none at all to
+// check what the player says. On the way, "Nur Audio" chosen while the second source plays. Needs
+// network.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -23,21 +24,29 @@ import enShell from '../locales/en/shell.json' with { type: 'json' };
 import {
   chooseQuality,
   enterPictureInPicture,
+  filterFailedOnly,
   leavePictureInPicture,
+  noteTwitch,
   openFromSearch,
   pictureInPicture,
   playFromSearch,
+  playsAgain,
   searchableLiveStreams,
+  type TourTwitch,
+  type TwitchNotes,
 } from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 let app: ElectronApplication;
 let page: Page;
 let dataDir: string;
+let twitch: TwitchNotes;
 let player: typeof enPlayer;
 let shell: typeof enShell;
 let common: typeof enCommon;
 let login: string;
+/** How often the tour has made Lurk's filter fail. */
+let madeFail = 0;
 
 interface TourAds {
   /** Which sessions get the ad: every one, or only one ("embed" the first, "popout" the second source). */
@@ -82,11 +91,12 @@ interface TourFault {
    * ad title, so a filter that starts afresh leaves nothing of the playlist; 'gone': each playlist's
    * first two requests get a 404, and every segment a 404 – hls.js tries every other variant after a
    * 404, and once every variant has failed it asks some of them again, then gives up; 'lost': every
-   * request gets no answer. (A 404 for each playlist once is no failure for hls.js: the variant it
-   * asks again gets an answer. Nor are two while a segment comes through: a buffered fragment clears
-   * its variant's error, and unfiltered, hls.js loads the break's segments while it is hidden.)
+   * request gets no answer; 'segments': no segment gets an answer, while the playlists go on. (A 404
+   * for each playlist once is no failure for hls.js: the variant it asks again gets an answer. Nor are
+   * two while a segment comes through: a buffered fragment clears its variant's error, and unfiltered,
+   * hls.js loads the break's segments while it is hidden.)
    */
-  kind: 'none' | 'unanswered' | 'frozen' | 'adsOnly' | 'gone' | 'lost';
+  kind: 'none' | 'unanswered' | 'frozen' | 'adsOnly' | 'gone' | 'lost' | 'segments';
   sessions: 'all' | 'embed' | 'popout';
   /** 'unanswered': the sessions whose next request still goes unanswered. */
   pending: string[];
@@ -94,7 +104,7 @@ interface TourFault {
   frozen: Record<string, string>;
   /** 'gone': playlist (without query) → how many 404s it got. */
   gone: Record<string, number>;
-  /** 'gone': how many segment requests got a 404. */
+  /** 'gone' and 'segments': how many segment requests were spoiled. */
   segments: number;
   /** Every request of a playlist it applies to: its session, when it was asked, and whether it was spoiled. */
   asked: { url: string; type: string; at: number; spoiled: boolean }[];
@@ -188,7 +198,9 @@ test.beforeAll(async () => {
   login = top!.broadcaster.login;
 
   // Twitch's answers, passed through – with an ad marked into a session's playlists while planned.
-  await app.evaluate(({ net, session }) => {
+  twitch = await noteTwitch(app);
+  await app.evaluate(({ session }) => {
+    const { tourTwitch } = globalThis as unknown as { tourTwitch: TourTwitch };
     const state: TourAds = {
       sessions: 'all',
       start: 0,
@@ -210,19 +222,22 @@ test.beforeAll(async () => {
     // How many 404s 'gone' gives each playlist. The background read that follows hls.js's failure
     // gets at most as many (one every 3 s); Lurk gives up reading only after 10 s without an answer.
     const goneTimes = 2;
-    // Segment (without query) → its session, from the playlists answered ('gone' refuses them too).
+    // Segment (without query) → its session, from the playlists answered ('gone' and 'segments' spoil them).
     const segmentOf = new Map<string, string>();
     session.defaultSession.protocol.handle('https', async (request) => {
       const url = new URL(request.url);
       const asked = Date.now();
+      tourTwitch.asked(request.url);
       // A media playlist of the channel's sessions, and whether the failure set applies to it.
       const type = state.sessionOf[plain(request.url)];
       const fault = state.fault;
       const faulty =
         type !== undefined && fault.kind !== 'none' && (fault.sessions === 'all' || fault.sessions === type);
       const segment = segmentOf.get(plain(request.url));
-      if (segment !== undefined && fault.kind === 'gone' && (fault.sessions === 'all' || fault.sessions === segment)) {
+      const spoils = fault.kind === 'gone' || fault.kind === 'segments';
+      if (segment !== undefined && spoils && (fault.sessions === 'all' || fault.sessions === segment)) {
         fault.segments++;
+        if (fault.kind === 'segments') return Response.error();
         // With the header Twitch's segment hosts send, so the player sees the 404 rather than a refused
         // cross-origin request.
         return new Response('', { status: 404, headers: { 'Access-Control-Allow-Origin': '*' } });
@@ -252,7 +267,7 @@ test.beforeAll(async () => {
           headers: { 'Content-Type': 'application/json' },
         });
       }
-      const response = await net.fetch(request, { bypassCustomProtocolHandlers: true });
+      const response = await tourTwitch.fetch(request);
       const isPlaylist = url.pathname.endsWith('.m3u8');
       if (!isPlaylist || !response.ok) return response;
       const text = await response.text();
@@ -327,6 +342,8 @@ test.beforeAll(async () => {
   mkdirSync(screenshots, { recursive: true });
 });
 
+test.afterEach(() => filterFailedOnly(page, madeFail));
+
 test.afterAll(async () => {
   // A picture-in-picture window a failed step left open.
   if (page) await leavePictureInPicture(page);
@@ -382,7 +399,7 @@ async function twitchAdsOver(): Promise<void> {
 }
 
 test('a stream plays, and its second source is opened in the background', async () => {
-  await playFromSearch(page, login);
+  await playFromSearch(page, twitch, login);
   await expect.poll(currentTime, { timeout: 60_000 }).toBeGreaterThan(2);
   // The first session asks as "embed", the second source as "popout" – once more for each new start
   // when the player asked Twitch again (CI, 2026-11-24).
@@ -882,6 +899,7 @@ test('a failure while the filter prunes plays the stream on unfiltered', async (
   await setFault('frozen', 'embed');
   // As on macOS, a warning says so (7 s, with the warning symbol).
   await expect(page.getByRole('status').filter({ hasText: player.blockerFailed })).toBeVisible({ timeout: 90_000 });
+  madeFail += 1;
   await expect(page.locator('.toast.is-visible .toast-icon.is-error')).toBeVisible();
   await page.screenshot({ path: path.join(screenshots, 'player-ungefiltert.png') });
   await expect.poll(videoSource, { timeout: 30_000 }).not.toBe(before);
@@ -969,9 +987,34 @@ test('a live playlist that stops growing ends in the error screen after 30 s; a 
   await setGql({ status: 0, body: '' });
   await errorNames(common.connectionFailed);
   await setGql(null);
-  await page.getByRole('button', { name: player.retry }).click();
+  await playsAgain(page, twitch, login);
+});
+
+test('a stream whose segments get no answer ends in the error screen, without a cause; "Erneut versuchen" plays again', async () => {
+  test.setTimeout(300_000);
+  await twitchAdsOver();
+  const lostAt = await setFault('segments');
+  const failed = page.getByText(player.failedTitle);
+  // hls.js gets over one bad segment by itself, but only after 32 s: no error that early.
+  await page.waitForTimeout(40_000);
   await expect(failed).toHaveCount(0);
-  await expect.poll(currentTime, { timeout: 90_000 }).toBeGreaterThan(2);
+  // After 45 s nothing else is left, unfiltered and on the first source. (From the second source, the
+  // first is tried for as long.)
+  await expect(failed).toBeVisible({ timeout: 120_000 });
+  const shownAt = await app.evaluate(() => Date.now());
+  expect(shownAt - lostAt).toBeGreaterThanOrEqual(45_000);
+  const { asked, segments } = (await ads()).fault;
+  test.info().annotations.push({
+    type: 'without segments',
+    description:
+      `the error after ${((shownAt - lostAt) / 1000).toFixed(1)} s; ${segments} segment requests without an ` +
+      `answer, ${asked.length} playlist requests answered`,
+  });
+  expect(segments).toBeGreaterThan(0);
+  // A playback failure names no cause: the title and "Erneut versuchen" alone (D9).
+  await expect(errorText()).toHaveCount(0);
+  await setFault('none');
+  await playsAgain(page, twitch, login);
 });
 
 test('after "Erneut versuchen" the channel stays unfiltered', async () => {
@@ -1121,9 +1164,7 @@ test('a break hidden after a failure whose stream can no longer be read ends in 
   await setFault('none');
   // A new session after the planned break, as a person would try again.
   await expect.poll(async () => (await ads()).end < Date.now(), { timeout: 60_000 }).toBe(true);
-  await page.getByRole('button', { name: player.retry }).click();
-  await expect(failed).toHaveCount(0);
-  await expect.poll(currentTime, { timeout: 90_000 }).toBeGreaterThan(2);
+  await playsAgain(page, twitch, login);
 });
 
 test('a stream that ended since its channel was asked shows the offline panel', async () => {
@@ -1141,7 +1182,7 @@ test('a stream that ended since its channel was asked shows the offline panel', 
   await expect(page.locator('.offline-title')).toContainText(after.trim() || before.trim());
   await expect(page.getByText(player.failedTitle)).toHaveCount(0);
   // From the 404, not from a channel that really went offline: its session was asked for, and refused.
-  expect((await ads()).refused.slice(refused), `${login}'s session refused with 404`).toContain(login);
+  expect((await ads()).refused.slice(refused).includes(login), "the channel's session refused with 404").toBe(true);
   await page.screenshot({ path: path.join(screenshots, 'player-offline-404.png') });
   await setUsher(0);
 });

@@ -4,7 +4,7 @@
 
 ## Platform
 
-desktop (Electron app for macOS, Windows and Linux)
+desktop (Electron app for macOS on Apple chips, Windows and Linux)
 
 ## Users
 
@@ -24,31 +24,49 @@ independent, unofficial project, not affiliated with Twitch, Kick or YouTube.
 
 ## Positioning
 
-- **Private by design:** no login, no cookies, no analytics. Everything stays local.
+- **Private by design:** no login, no cookies, no analytics. Everything stays local. The one sign-in
+  there is, for "Von Twitch übernehmen", is optional: it happens in the user's own browser, and Lurk ends
+  it once it has read whom the user follows.
 - **One app, three systems:** the same features on macOS, Windows and Linux.
-- **Planned, as in the macOS app:** instant replay and local clips without re-encoding; ad-break
-  switching to another subscribed channel; "Für dich" and "Clip-Feed"; schedules; Kick and YouTube
-  in the same window; multiview; a built-in blocker that reads uBlock Origin filter syntax.
+- **Ads:** a built-in blocker that reads uBlock Origin filter syntax, and ad-break switching to
+  another subscribed channel.
+- **Planned, as in the macOS app:** instant replay and local clips without re-encoding; "Für dich" and
+  "Clip-Feed"; schedules; Kick and YouTube in the same window; multiview.
 
 ## Operating Context
 
 - Mostly in the evening, often in fullscreen.
 - Chat is read-only beside the stream.
-- Switching channels happens through subscriptions, search and the live list.
+- Switching channels happens through the subscriptions, the lists of live streams, a channel's exact name
+  and pasted links.
 - Clips will land as MP4 in the system's videos folder, subfolder `Lurk`.
 
 ## Capabilities and Constraints
 
-- **Data:** settings in `settings.json`, lists as readable files, all in Lurk's data folder.
+- **Data:** settings in `settings.json`; subscriptions, history, positions in videos and watch time in
+  `library.json`; own filters in `eigene-filter.txt`, the ad blocker's totals in `werbeblocker.json`,
+  where the windows were left in `window.json` – readable files, all in Lurk's data folder, which the
+  settings name and show ("Daten"). A file
+  Lurk cannot use is never written over: it is kept beside the new one (`…-unlesbar-…`,
+  `…-sicherung-…`) or left alone; only `window.json`, which holds nothing to lose, is simply written
+  anew. The copies of `library.json` go when the user deletes the history: it can still stand in them.
   Until 1.0 the app uses its own folder ("Lurk Preview"); on a Mac, 1.0 takes over the folder and
   settings of the native app.
 - **Network:** requests to Twitch, Kick and YouTube run in the main process, never from the
   interface. Lurk plays only playlists it fetched itself (Twitch starts a new session, with its own
   ad schedule, on every fresh request).
 - **No paging:** Twitch allows anonymous paging only with an integrity token. Lurk does not get
-  around that.
-- **Search:** suggestions come from Twitch's public search; a pasted twitch.tv link (channel,
-  video, clip) opens directly.
+  around that: a list ends with what Twitch sends first, at most 100 streams, videos or categories, and
+  the genre search knows the genres of the 100 most watched categories.
+- **Search:** suggestions come from the subscriptions, at once, from the channel called exactly like the
+  text and from Twitch's category search; a pasted twitch.tv link to a channel or a video opens directly,
+  one to a clip offers twitch.tv until clips are built. Since December 2026 Twitch refuses the search for
+  channels without an integrity token, and Lurk does not get around that: it asks for the one channel of
+  that name, as the channel's page does, and guesses no similar ones. So the subscriptions are found by a
+  part of their name, every other channel by its whole name as in its address. When there is no such
+  channel, Lurk says so; when Twitch does not answer, it says that instead.
+- **Window place:** the window opens where it was left. On Linux under Wayland only its size comes back,
+  because the system lets no program place its windows.
 - **Appearance:** dark by default; light and "like the system" are optional, as are the background
   tone and the accent. Contrast is tested for every tone in both modes.
 - **Security:** text from outside (chat, titles, names) is only ever inserted as text. The

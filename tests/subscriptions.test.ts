@@ -20,6 +20,7 @@ function status(id: string, login: string, viewers: number | null, lastLiveAt: s
   const channel = ref(id, login);
   return {
     ref: channel,
+    followers: null,
     stream:
       viewers === null
         ? null
@@ -70,6 +71,24 @@ describe('subscriptions', () => {
       'papaplatte',
       'trymacs',
     ]);
+  });
+
+  it('takes broken JSON for no text list: its words are no channels', () => {
+    const library = JSON.stringify(
+      {
+        subscriptions: [{ id: '12875057', login: 'gronkh', displayName: 'Gronkh' }],
+        history: [{ channelLogin: 'papaplatte', title: 'Heute spielen wir Shooter mit Freunden' }],
+      },
+      null,
+      2,
+    );
+    const cut = library.slice(0, -10);
+    for (const broken of [cut, `\uFEFF${cut}`, `\n  ${cut}`, '["gronkh", "papaplatte"', '{'])
+      expect(() => parseImport(broken), broken).toThrow();
+    // Whole, it is what it was, also as Windows' editor saves it.
+    for (const whole of [library, `\uFEFF${library}`])
+      expect(parseImport(whole)).toEqual({ channels: [ref('12875057', 'gronkh', 'Gronkh')], logins: [] });
+    expect(parseImport('\uFEFFgronkh\r\npapaplatte').logins).toEqual(['gronkh', 'papaplatte']);
   });
 
   it('exports what it can import again', () => {

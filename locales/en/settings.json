@@ -5,7 +5,8 @@
     "playback": "Playback",
     "replay": "Replay & Ads",
     "blocker": "Ad Blocker",
-    "privacy": "Privacy"
+    "privacy": "Privacy",
+    "data": "Data"
   },
   "appearance": {
     "introTitle": "Customize Lurk",
@@ -49,6 +50,7 @@
     "lowLatency": "Low latency for live streams",
     "lowLatencyNote": "Less delay to the streamer, but buffers more readily on a weak connection.",
     "browseSection": "Browse & Categories",
+    "languageLabel": "Stream language",
     "hoverPreview": "Live preview when hovering over a tile",
     "hoverPreviewNote": "When the pointer rests on a live stream for a moment, the tile plays it muted in low quality. This uses some data. With “Reduce motion” turned on in the system, the still image stays.",
     "raidsSection": "Raids",
@@ -90,7 +92,7 @@
     "seconds": "{{number}} s",
     "minutes": "{{minutes}} min",
     "hours": "{{hours}} h {{minutes}} min",
-    "reset": "Reset Statistics and Log …",
+    "reset": "Reset statistics and log …",
     "listsSection": "Filter Lists",
     "builtIn": "Lurk's built-in list",
     "rules_one": "1 rule",
@@ -100,7 +102,7 @@
     "ownSection": "Own Filters",
     "ownLabel": "Own Filters",
     "apply": "Apply",
-    "discard": "Discard Changes",
+    "discard": "Discard changes",
     "ownNote": "uBlock syntax: ||server^ blocks a server, @@||server^ allows it again, $important wins over exceptions, twitch.tv##+js(m3u-prune, pattern, .m3u8) removes lines from playlists, ! starts a comment. Lurk skips cosmetic filters, since it shows no web pages.",
     "saved": "Saved and applied.",
     "saveFailed": "Not saved – the file could not be written.",
@@ -138,6 +140,14 @@
     "underAMinute": "under 1 min",
     "minutes": "{{minutes}} min",
     "hours": "{{hours}} h {{minutes}} min",
-    "reset": "Reset Watch Time …"
+    "reset": "Reset watch time …"
+  },
+  "data": {
+    "blocked": "Lurk cannot read library.json and saves nothing to it until the next start. Until then, “Import subscriptions …” and “Remove all subscriptions …” are off.",
+    "subscriptionsSection": "Subscriptions ({{number}})",
+    "importNote": "The import takes Lurk JSON, text lists of channel names (one per line or separated by commas) and twitch.tv links.",
+    "folderSection": "Storage Location",
+    "folder": "Folder",
+    "removeAll": "Remove all subscriptions …"
   }
 }

@@ -56,7 +56,7 @@ export function BrowsePage({ platform, active }: { platform: Platform; active: b
       </PageHeader>
       {settings ? (
         <FilterBar content={settings.browseContent} onContent={(browseContent) => setBrowse({ browseContent })}>
-          <TagSearchField tag={tag} onTag={setTag} placeholder={t('tag.placeholder')} suggest={suggestTags} />
+          <TagSearchField searches="tag" tag={tag} onTag={setTag} suggest={suggestTags} />
         </FilterBar>
       ) : null}
       <StreamGrid loader={loader} />

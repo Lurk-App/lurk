@@ -2,6 +2,7 @@
 // the player reports. Port of BlockerLog and UserFilters of the macOS app (lurk-macos,
 // Sources/Lurk/Blocker/ContentBlocker.swift). Everything a page sends is checked here first.
 
+import { isPlainObject, type FileContent } from './dataFiles';
 import type { FilterEngine, FilterIssue, RequestType } from './filterEngine';
 
 /** Totals across sessions, kept in werbeblocker.json. */
@@ -132,6 +133,20 @@ export function normalizeTotals(value: unknown): BlockerTotals {
     adSegments: Math.floor(read('adSegments')),
     blockedRequests: Math.floor(read('blockedRequests')),
   };
+}
+
+/**
+ * The text of werbeblocker.json; null when it is not an object. Throws when it is not JSON. Only
+ * counters: one that is broken counts as zero, and no copy is kept for it.
+ */
+export function readTotals(text: string): FileContent<BlockerTotals> {
+  const raw: unknown = JSON.parse(text);
+  return isPlainObject(raw) ? { value: normalizeTotals(raw), loses: false } : null;
+}
+
+/** The text of eigene-filter.txt; null when it is no filter list (too long, or not text at all). */
+export function readUserFilters(text: string): FileContent<string> {
+  return text.length > maxUserFiltersLength || text.includes('\0') ? null : { value: text, loses: false };
 }
 
 /** "Ausgeblendete Werbezeit": seconds under a minute, then minutes and hours (as Fmt.watchTime). */

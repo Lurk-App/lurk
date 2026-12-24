@@ -16,19 +16,24 @@ import {
 import { useTranslation } from 'react-i18next';
 import { ChevronLeft, Flame, Heart, History, LayoutGrid, PanelLeft, Settings, type LucideIcon } from 'lucide-react';
 import type { Platform } from '@shared/ipc';
-import type { Suggestion } from '@shared/search';
+import { searchContext, type Suggestion } from '@shared/search';
 import { Icon } from '../components';
+import { Toast } from '../components/Toast';
 import { livePreviewer } from '../components/livePreview';
 import { OpenRouteContext } from '../components/navigation';
 import { useReducedMotion } from '../useAppearance';
 import { useSettings } from '../useSettings';
 import { liveStreams } from '@shared/subscriptions';
+import { showInFolderLabel } from '../showInFolderLabel';
 import { useLibrary, useLive } from '../useLibrary';
+import { dataNotices, dataNoticeText } from './dataNotices';
 import { LiveRow } from './LiveRow';
 import { PageFor } from './pages';
 import { initialNavigation, navigate, routeForLink, sections, type Route, type Section } from './router';
 import { SearchField, type SearchFieldHandle } from './SearchField';
 import { useSearch } from './useSearch';
+import { windowTitle } from './windowTitle';
+import { allowWindowToasts, showWindowToast, useWindowToast } from './windowToasts';
 import './shell.css';
 
 const navIcons: Record<(typeof sections)[number], LucideIcon> = {
@@ -60,16 +65,48 @@ export function Window({ platform }: { platform: Platform }) {
   const [state, dispatch] = useReducer(navigate, initialNavigation);
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(storedSidebarWidth);
-  const search = useSearch();
+  const library = useLibrary();
+  const liveState = useLive();
+  // The suggestions know the subscriptions. The watch time as the library tells it (every 30 s), not as
+  // it is counted (useWatchTime): that would draw the whole window every 5 s.
+  const known = useMemo(() => searchContext(library, liveState), [library, liveState]);
+  const search = useSearch(known);
   const searchField = useRef<SearchFieldHandle>(null);
   const [focusSearchSoon, setFocusSearchSoon] = useState(false);
   const [fullScreen, setFullScreen] = useState(false);
   useEffect(() => window.lurk.onFullScreenChange(setFullScreen), []);
   const openRoute = useCallback((route: Route) => dispatch({ type: 'open', route }), []);
 
+  // The window's title names the page in front. The player names the window itself, and this effect,
+  // which runs after the player's, then leaves it alone. When the player goes, its own clean-up comes
+  // first, and the page below it has another title than null: the effect runs.
+  const [channelNames, setChannelNames] = useState<ReadonlyMap<string, string>>(new Map());
+  const nameChannel = useCallback(
+    (login: string, displayName: string) => setChannelNames((names) => new Map(names).set(login, displayName)),
+    [],
+  );
+  const title = windowTitle(state, channelNames, t);
+  useEffect(() => {
+    if (title !== null) document.title = title;
+  }, [title]);
+
+  // The window's notices (windowToasts.ts). They wait until the window is on the screen.
+  const windowToast = useWindowToast();
+  useEffect(() => void window.lurk.whenVisible().then(allowWindowToasts), []);
+  // What happened to the data files at the start; asked once the live region is in the page.
+  useEffect(() => {
+    void dataNotices().then((notices) => {
+      const text = dataNoticeText(notices, t);
+      if (text === null) return;
+      showWindowToast('data', {
+        text,
+        error: true,
+        action: { label: showInFolderLabel(t), onClick: () => window.lurk.data.showInFolder({ kind: 'notice' }) },
+      });
+    });
+  }, [t]);
+
   // "Live aus deinen Abos" and the number on "Abos" (the macOS sidebar shows at most 20 rows).
-  const library = useLibrary();
-  const liveState = useLive();
   const liveNow = useMemo(
     () => (library && liveState ? liveStreams(library.subscriptions, liveState.statuses) : []),
     [library, liveState],
@@ -251,8 +288,10 @@ export function Window({ platform }: { platform: Platform }) {
             cinema={cinema}
             open={openRoute}
             onSelect={(section) => dispatch({ type: 'select', section })}
+            onChannelName={nameChannel}
           />
         </main>
+        <Toast toast={windowToast} className="window-toast" />
       </div>
     </OpenRouteContext.Provider>
   );

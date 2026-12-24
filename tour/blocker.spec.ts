@@ -14,7 +14,7 @@ import deSettings from '../locales/de/settings.json' with { type: 'json' };
 import enChat from '../locales/en/chat.json' with { type: 'json' };
 import enPlayer from '../locales/en/player.json' with { type: 'json' };
 import enSettings from '../locales/en/settings.json' with { type: 'json' };
-import { playFromSearch, searchableLiveStreams } from './live';
+import { filterFailedOnly, passToTwitch, playFromSearch, searchableLiveStreams } from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 const blockedHost = 'lurk-tour-blocked.example';
@@ -50,6 +50,8 @@ test.beforeAll(async () => {
   });
   mkdirSync(screenshots, { recursive: true });
 });
+
+test.afterEach(() => filterFailedOnly(page, 0));
 
 test.afterAll(async () => {
   await app?.close();
@@ -131,10 +133,14 @@ test('a request to a filtered server is blocked, counted and logged; reset clear
 });
 
 test('the shield opens its popover; Esc closes it; the link opens the tab', async () => {
-  // The search may answer without the channel, and the player may meet "service error" (CI,
-  // 2026-11-24): the twitch.tv link and "Erneut versuchen" ask again, which takes longer.
+  // Twitch may fail the search, and the player may meet "service error" (CI, 2026-11-24): the twitch.tv
+  // link and "Erneut versuchen" ask again, which takes longer.
   test.setTimeout(180_000);
-  await playFromSearch(page, login);
+  // Twitch's answers go through the tour only while the stream starts: the other steps are about the
+  // requests Lurk's own filter sees.
+  const twitch = await passToTwitch(app);
+  await playFromSearch(page, twitch, login);
+  await app.evaluate(({ session }) => session.defaultSession.protocol.unhandle('https'));
   await page.getByRole('region', { name: player.player }).hover();
   const shield = page.getByRole('button', { name: player.blocker.name, exact: true });
   await expect(shield).toBeVisible();

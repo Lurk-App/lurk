@@ -4,12 +4,18 @@
 
 import { forwardRef, useImperativeHandle, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronRight, CornerDownLeft, Heart, Link, Play, Search } from 'lucide-react';
+import { ChevronRight, CornerDownLeft, Heart, Link, Play, Search, TriangleAlert } from 'lucide-react';
 import { formatCompact, formatViewers } from '@shared/format';
 import type { Suggestion } from '@shared/search';
 import { Avatar, BoxArt, Icon, Spinner, SuggestionPanel } from '../components';
 import { SearchInput, blurGraceMs } from '../components/SearchInput';
 import type { SearchModel } from './useSearch';
+
+const noticeText = {
+  connection: 'common:connectionFailed',
+  channels: 'search.channelsFailed',
+  unknown: 'search.noChannels',
+} as const;
 
 export interface SearchFieldHandle {
   focus(): void;
@@ -29,6 +35,25 @@ export const SearchField = forwardRef<
 
   const open = panelWanted && search.text.trim() !== '';
   const listId = 'search-suggestions';
+  // Below the list and no option: the arrow keys do not reach it. Like the rows it is there whether the
+  // panel is open or not, so that the panel fades out as it stands; faded out, it is no live region.
+  let note = null;
+  if (search.notice) {
+    // Also while Twitch is asked, for the same term again or the next one (nextNotice).
+    note = (
+      <div className="suggestion-note" role="status">
+        {search.notice === 'unknown' ? null : <Icon icon={TriangleAlert} size={14} />}
+        <span>{t(noticeText[search.notice])}</span>
+      </div>
+    );
+  } else if (search.loading && search.suggestions.length <= 1) {
+    note = (
+      <div className="suggestion-note">
+        <Spinner size="small" />
+        <span>{t('search.searching')}</span>
+      </div>
+    );
+  }
 
   function activate(suggestion: Suggestion) {
     window.clearTimeout(blurTimer.current);
@@ -90,6 +115,7 @@ export const SearchField = forwardRef<
           onFocus: () => {
             window.clearTimeout(blurTimer.current);
             setPanelWanted(true);
+            search.revisit();
           },
           onBlur: () => {
             blurTimer.current = window.setTimeout(() => setPanelWanted(false), blurGraceMs);
@@ -101,14 +127,7 @@ export const SearchField = forwardRef<
         listId={listId}
         label={t('search.suggestions')}
         className="suggestion-panel"
-        footer={
-          open && search.loading && search.suggestions.length <= 1 ? (
-            <div className="suggestion-loading">
-              <Spinner size="small" />
-              <span>{t('search.searching')}</span>
-            </div>
-          ) : null
-        }
+        footer={note}
       >
         {search.suggestions.map((suggestion, index) => (
           <SuggestionRow
@@ -209,7 +228,9 @@ function SuggestionRow({
       aria-selected={highlighted}
       className={`suggestion${highlighted ? ' is-highlighted' : ''}`}
       onMouseDown={(event) => event.preventDefault()}
-      onMouseEnter={onHover}
+      // A pointer that moves, not one that enters: Chromium reports entering a row also when the list
+      // re-orders under a resting pointer, and the highlight belongs to the suggestion (highlightedRow).
+      onMouseMove={highlighted ? undefined : onHover}
       onClick={onChoose}
     >
       {leading}

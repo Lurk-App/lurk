@@ -15,12 +15,13 @@ import enCommon from '../locales/en/common.json' with { type: 'json' };
 import enSettings from '../locales/en/settings.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
 import type { LiveStream } from '../src/shared/models';
-import { askAgain, channelShown, playing } from './live';
+import { askAgain, channelShown, filterFailedOnly, passToTwitch, playing, type TwitchNotes } from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 let app: ElectronApplication;
 let page: Page;
 let dataDir: string;
+let twitch: TwitchNotes;
 let browse: typeof enBrowse;
 let common: typeof enCommon;
 let shell: typeof enShell;
@@ -79,8 +80,11 @@ test.beforeAll(async () => {
   expect(chosen, 'a live channel whose newest past broadcast plays').toBeDefined();
   login = chosen!.login;
   displayName = chosen!.displayName;
+  twitch = await passToTwitch(app);
   mkdirSync(screenshots, { recursive: true });
 });
+
+test.afterEach(() => filterFailedOnly(page, 0));
 
 test.afterAll(async () => {
   await app?.close();
@@ -154,12 +158,27 @@ test('the kinds switch the videos', async () => {
   );
   // Tiles, "no highlights", or the failure view when Twitch answers "service error" (it does now
   // and then): the step is about switching, not about Twitch's lists or their speed.
-  await expect(front().locator('.video-tile, .empty-state').first()).toBeVisible({ timeout: 35_000 });
-  await front().getByRole('radio', { name: browse.channel.kind.ARCHIVE }).click();
-  await expect(front().getByRole('radio', { name: browse.channel.kind.ARCHIVE })).toHaveAttribute(
-    'aria-checked',
-    'true',
-  );
+  const answer = front().locator('.video-tile, .empty-state');
+  await expect(answer.first()).toBeVisible({ timeout: 35_000 });
+  const archive = front().getByRole('radio', { name: browse.channel.kind.ARCHIVE });
+  // What the highlights brought is gone the moment the other kind is chosen: under it, it would be the
+  // wrong list, if only for a moment (CI on Windows, 2026-12-24).
+  await answer.evaluateAll((elements) => elements.forEach((element) => element.setAttribute('data-tour-old', '')));
+  await archive.evaluate((radio) => {
+    const seen = window as unknown as { tourOldList: boolean | null };
+    seen.tourOldList = null;
+    new MutationObserver((_changes, observer) => {
+      if (radio.getAttribute('aria-checked') !== 'true') return;
+      seen.tourOldList = document.querySelector('[data-tour-old]') !== null;
+      observer.disconnect();
+    }).observe(radio, { attributes: true });
+  });
+  await archive.click();
+  await expect(archive).toHaveAttribute('aria-checked', 'true');
+  expect(
+    await page.evaluate(() => (window as unknown as { tourOldList: boolean | null }).tourOldList),
+    'the highlights still stand there with the other kind chosen',
+  ).toBe(false);
   await archiveTiles();
 });
 
@@ -168,7 +187,7 @@ test('a video resumes where it was left, and its tile shows how far', async () =
   const tile = front().locator('.video-tile').first();
   await tile.click();
   await expect(page.locator('.player-page')).toBeVisible();
-  await playing(page, 1);
+  await playing(page, twitch, null, 1);
   // Never a chat beside a video (as the macOS app).
   await expect(page.locator('.chat-panel')).toHaveCount(0);
   await video().evaluate((element: HTMLVideoElement) => {
@@ -181,7 +200,7 @@ test('a video resumes where it was left, and its tile shows how far', async () =
   await page.getByRole('button', { name: shell.back, exact: true }).click();
   await expect(front().locator('.video-tile').first().locator('.progress-strip')).toBeVisible({ timeout: 10_000 });
   await front().locator('.video-tile').first().click();
-  await playing(page, 290);
+  await playing(page, twitch, null, 290);
   await page.getByRole('button', { name: shell.back, exact: true }).click();
 });
 
@@ -189,17 +208,19 @@ test('the live card plays the stream', async () => {
   // The page from the first step still shows the Live banner, but the channel may have ended its
   // stream since (as one did mid-tour, CI 2026-11-24); Lurk then rightly shows it offline. The tour
   // then plays another live channel from its own page, as a person would.
+  let live = login;
   const now = await askAgain(() => page.evaluate((name) => window.lurk.twitch.channel(name), login)).catch(() => null);
   if (now && now.stream === null) {
     test.setTimeout(300_000);
     const top = await askAgain(() => page.evaluate(() => window.lurk.twitch.top(8)));
     const other = top.find((stream) => stream.login !== login);
     expect(other, 'another live channel').toBeDefined();
-    await openChannel(other!.login);
+    live = other!.login;
+    await openChannel(live);
   }
   await front().getByRole('button', { name: browse.channel.watchNow, exact: true }).click();
   await expect(page.locator('.player-page')).toBeVisible();
-  await playing(page, 0);
+  await playing(page, twitch, live, 0);
   await page.getByRole('button', { name: shell.back, exact: true }).click();
 });
 

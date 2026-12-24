@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { Platform } from '@shared/ipc';
 import { languages, pickLanguage } from '@shared/language';
 import { resolveInside } from '../src/main/files';
 
@@ -60,5 +61,27 @@ describe('language', () => {
       'shell.json',
     ]);
     for (const language of languages) expect(read(language), language).toEqual(english);
+  });
+
+  it('writes the English apostrophe in one way, the straight one', () => {
+    for (const file of readdirSync(path.join('locales', 'en')))
+      expect(readFileSync(path.join('locales', 'en', file), 'utf8'), file).not.toContain('’');
+  });
+
+  it('names each system’s own file manager', () => {
+    const label = (language: string) =>
+      (JSON.parse(readFileSync(path.join('locales', language, 'common.json'), 'utf8')) as Record<string, unknown>)[
+        'showInFolder'
+      ];
+    expect(label('de')).toEqual({
+      darwin: 'Im Finder zeigen',
+      win32: 'Im Explorer zeigen',
+      linux: 'Im Dateimanager zeigen',
+    } satisfies Record<Platform, string>);
+    expect(label('en')).toEqual({
+      darwin: 'Show in Finder',
+      win32: 'Show in File Explorer',
+      linux: 'Show in file manager',
+    } satisfies Record<Platform, string>);
   });
 });

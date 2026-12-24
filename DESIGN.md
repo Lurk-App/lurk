@@ -68,6 +68,30 @@ decorative (hidden from screen readers) unless they are the only label of a cont
 - **Window:** sidebar | content. The sidebar is 260 px wide at first and can be dragged between
   230 and 340 px (also with the arrow keys on its edge). Window at most 1360 × 860 at first,
   never larger than the screen, at least 980 × 620.
+  - At the next start, and when it is opened again, the window comes back where it was left, in its
+    size, as on macOS; so does the settings window to its place, as on macOS (part 9b, `window.json`,
+    `@shared/windowFrame.ts`). The import window always opens centred.
+  - Closed while the settings or the import window stays open, the main window comes back when Lurk is
+    started once more, and on macOS also with a click on the Dock icon.
+  - Lurk's own rules for a place that no longer fits (the macOS app leaves this to the system): also
+    partly off the screen the window stays where somebody put it, as long as its title bar can be
+    reached – 100 px of its width and half of its top 32 px. Otherwise, when its display is gone, say,
+    it opens centred on the main display, in its size. Larger than its display, it gets 40 px less
+    than that in the direction that does not fit, and opens centred there.
+  - Windows and Linux: a maximised window opens maximised on the display it filled, and goes back to the
+    size and place it had before. Taken to another display while it was maximised, or maximised there
+    within half a second, it goes back to the middle of that one after the next start, smaller where it
+    does not fit. A window across two displays counts as on the one that holds most of it, as Windows
+    maximises it there (tested as a unit; not checked by hand there). On macOS a zoomed window is a size
+    like any other. Fullscreen and minimised do not come back: Lurk then opens as the window was before
+    (measured on macOS for fullscreen).
+  - Linux under Wayland does not say where a window is, and lets no program place it: there only the
+    size comes back. Under X11 the place comes back too, but that has not been checked: the window could
+    move by its title bar, which the window manager adds.
+- **Window titles** (part 9b): the window is called like the page in front, as on macOS: the section,
+  the search's term ("Suche" without one), the category, the channel as Twitch writes it, the player's
+  channel or "Kanal – Titel" of a video. The system's lists of windows use it, on Windows and Linux
+  also the title bar; on macOS the window itself shows no title.
 - **Title bar:**
   - **macOS:** no title. The traffic lights sit inset in a 52 px row; the sidebar toggle sits
     beside them, the back button at the start of the content column.
@@ -75,8 +99,16 @@ decorative (hidden from screen readers) unless they are the only label of a cont
     sidebar toggle and the back button. The menu bar is hidden and shows with Alt.
 - **Sidebar:** the search field at the top, then the navigation, then "Live aus deinen Abos",
   "Einstellungen" at the bottom above a hairline.
-- **Page header:** title, one line of context and controls on the right (`PageHeader`). No
-  toolbar items per page, so nothing collides with the search.
+- **Page header:** title, one line of context and controls on the right (`PageHeader`). No toolbar
+  items per page, so nothing collides with the search.
+  - Where the controls would leave the title less than 180 px (`--header-text-min`), they stand on the
+    right in a line of their own below it (part 9b): on Entdecken and a category's page in a small window.
+    In the window's first size everything stands in one line on every page. Lurk's own rule: the macOS
+    app keeps the line, and here the smallest window with the widest sidebar left the title of a
+    category 1 px.
+  - The context line keeps no such room: beside the controls it can end in "…", as on Entdecken in the
+    smallest window with the narrowest sidebar (213 of 265 px, measured on macOS, in German). The
+    content type, the sort and the language it names stand in the controls as well.
 - **Spacing:** page edge 24 px (8 px above the header), 22 px between sections, grids of 14 px.
   The macOS app has no single spacing base; these are its named measures (`tokens.css`).
 - **Radii:** 8 px rows and fields, 10 px cards and stages, 12 px floating panels, 16 px sheets,
@@ -91,18 +123,61 @@ Built (stage 1, part 2):
   selected), label 13 px (semibold when selected). Selected: `--accent-selected`; hover:
   `--field-fill`, 0.15 s. A second click on the selected row returns to its root.
 - **Search field** (`SearchInput`, decided 2026-11-23: one shared piece): the sidebar search, the
-  tag search of Entdecken and the history filter. `--field-fill`, hairline border, accent 80 % and
-  an accent symbol while focused, radius 8, height 30 (in a page header 26 and radius 6, as the
-  header's buttons); a mini spinner or a clear button at the end.
+  tag and genre search of the list pages and the history filter. `--field-fill`, hairline border,
+  accent 80 % and an accent symbol while focused, radius 8, height 30 (in a page header 26 and
+  radius 6, as the header's buttons); a mini spinner or a clear button at the end.
 - **Suggestion panel** (`SuggestionPanel`, decided 2026-11-23: one shared piece): the floating
   panel under the sidebar search and the tag search; it fades in and out (0.18 s) and, faded out,
   leaves the accessibility tree.
 - **Search:** a combobox in the sidebar on the shared search field. Suggestions open in a floating panel as a listbox:
   - The order is a pasted twitch.tv link first, then channels (exact match, subscribed, live by
-    viewers, viewing time, followers), up to three categories, then "Alle Ergebnisse für „…“".
-  - Twitch is asked after a 220 ms pause in typing; answers are cached per term.
+    viewers, viewing time, followers), up to three categories, then "Alle Ergebnisse für „…“". Each of
+    these counts for a channel, as on macOS, so a live one that many watch can stand before a
+    subscription that is offline.
+  - Twitch is asked for one channel, the one called exactly like the text (part 9b, decided 2026-12-24):
+    since December 2026 it refuses the channel search without an integrity token, and Lurk does not get
+    around that. A space around the name, a leading "@" and capitals do not matter; a text that can be no
+    channel's name is asked for the categories alone. Nothing guesses similar names.
+  - The exact match counts 1000 for a subscription, as on macOS, but only 450 for any other channel – a
+    deliberate deviation: there Twitch's search ranked the names, here every beginning that is typed is
+    looked up, and most short ones are some unknown channel's. At "gro" the subscribed Gronkh stands above
+    a channel "gro" with some hundred followers, also before his live status is known. A name typed out in
+    full still brings its channel to the top: a subscription always, any other channel unless a
+    subscription that begins alike is clearly nearer. The channel found is never cut off by the limit of
+    six: if need be, it takes the last place.
+  - Subscriptions whose name holds the text are there at once (part 9b), as on macOS: with the last
+    live status – "Live · viewers · category", else the followers, "Offline" while Lurk has no status
+    yet. Twitch is asked after a 220 ms pause in typing; its answer joins them. A channel that is both
+    stands there once, with the newer of the two, also after a refresh of the live status that failed.
+    An answer is kept for its term while Lurk runs; one in which Twitch left the channels or the
+    categories unanswered only for 30 s. After that Lurk asks again once the term stands in the field
+    anew or the field gets the focus – not at every key stroke, and never by itself. (The macOS app keeps
+    such an answer like any other.)
+  - A line below the list, in the place of "Suche …", says what came of the lookup (part 9b). It is no
+    suggestion: the arrow keys do not reach it; it is a live region (`role="status"`). It stays while
+    Lurk waits for an answer, also for the next term – most beginnings of a name are no channel's, and it
+    would go and come back with every letter –, and while the panel fades out; it goes when the answer
+    leaves nothing to say, for an empty field and for a pasted link. The macOS app's suggestions say
+    nothing.
+    - "Kein Kanal heißt genau so." when Twitch answered and no listed channel has the name – not beside a
+      subscription called so that Twitch no longer knows (a banned channel). It is no failure and has no
+      symbol. "Alle Ergebnisse" has the room to say which name is meant.
+    - "Twitch beantwortet die Kanalsuche gerade nicht." when it did not answer for the channel; the
+      subscriptions and the categories stay. With nothing for the categories either – no connection, a
+      timeout –, the line says what every list page says: "Twitch hat nicht geantwortet. Prüfe die
+      Internetverbindung und versuche es noch einmal." Both have the warning symbol, but the colour of
+      "Suche …", not `--warning`. That only the categories are missing is told on "Alle Ergebnisse", not
+      here.
+  - A subscribed channel carries a small filled heart in the accent after its name, also when only
+    Twitch listed it, as on macOS; here it has a name for screen readers ("abonniert").
   - ↑/↓ move the highlight with wrap-around, Return opens it (or "Alle Ergebnisse"), Esc clears,
     then leaves. ⌘F / Ctrl+F shows the sidebar and focuses the field.
+  - The highlight stays on its suggestion when the open list re-orders, and goes with it when it
+    leaves the list. A deliberate deviation: the macOS app keeps the row, whoever stands there then.
+    It re-orders the list only when Twitch answers; here the live status and the watch time (every
+    30 s) do so too, and Return must open what was marked. For the same reason the pointer marks a row
+    only when it moves, not when the list changes under it (measured on macOS); so it is in the tag
+    search.
 - **Page pieces** (`src/renderer/src/components/`): `Page`, `PageHeader` (title as `<h1>`),
   `HeaderIconButton`, `SectionTitle` (`<h2>`), `EmptyState` (with an optional slot between its
   text and its buttons; its text breaks anywhere, as it may carry Twitch's own message), `Intro`
@@ -111,20 +186,35 @@ Built (stage 1, part 2):
   `FloatingPanel`, `Popover` (a floating panel at its button: below it, right edges aligned, 8
   apart, inside the window; a named `dialog`; Esc, a click outside or Tab past its edge close it),
   `Toast` (a short notice: a capsule on the floating surface with a symbol and the text, at most
-  two lines, maybe one action; it rises in, goes after 6 s – 7 for an error – and is read out
-  through a live region), `Spinner`, `Icon`. `.fade-toggle` fades a panel in and out (shown with `.is-visible`; hidden, it
+  two lines, maybe one action that stays on one line; it rises in, goes after 6 s – 7 for an error –
+  and is read out through a live region), `Spinner`, `Icon`. `.fade-toggle` fades a panel in and out (shown with `.is-visible`; hidden, it
   leaves the Tab order and takes no clicks): the suggestion panel, the player's control bar, the
   popover, the toast. `.message-area` centres a message in an area (the player's stage message, the import
   window's phases). `.switch` is the one switch (settings rows, the shield's popover).
-- **Pages not built yet** show their header and an `EmptyState` ("Noch nicht da"). Channels,
-  videos and clips offer "Auf twitch.tv öffnen" meanwhile.
+- **The window's notices** (part 9b, `shell/windowToasts.ts`): one `Toast` for the whole main window,
+  centred on it, 24 px above its bottom edge, over every page and the sidebar, under popovers, in the
+  window's light or dark colours, as on macOS. Every source has its own place and its own time; one
+  notice shows at a time, in the order hiding, downloads, multiview (as on macOS), data files, and a
+  lower one follows while its time still runs. So far only the data files have something to say (see
+  "Data files"). Nothing shows, and no time runs, before the window is on the screen. An error stays
+  7 s here too, as everywhere in Lurk (the macOS app's window notices stay 6 s).
+  - With the player on top, its own notices stay on its stage, 74 px above the stage's bottom, as on
+    macOS. The window's notice lies below them, over the info strip, so both can show at once and
+    neither covers the other. In fullscreen, where the stage ends at the window's edge, the window's
+    notice moves down to 16 px, so that two lines of it still end below the stage's notice and the
+    banners, whatever the system's font (the macOS app keeps 24 px, where the two can touch); for its
+    few seconds it lies over the middle of the video's own controls, as on macOS.
+- **Clips are not built yet:** a clip's link shows a header and an `EmptyState` ("Noch nicht da") that
+  offers "Auf twitch.tv öffnen".
 - **Settings window** (decided 2026-11-23: its own window on all three systems): 600 × 560, tabs
   on top (`tablist`), one grouped form per tab: sections on `--surface`, radius 10, hairlines
   between rows, titles 13 px semibold in `--text-secondary`, explanations 11 px below their control.
   Rows (`settings/form.tsx`): `ToggleRow` (label left, switch right) and `PickerRow` (the macOS menu
   Picker: label left, on the right the list pages' picker button with the chosen value and ⌃⌄ that
   opens a system menu, the choice checked – the button is `MenuPickerButton`, shared with
-  `MenuButton`), each with its note below; the label belongs to its control.
+  `MenuButton`), each with its note below; the label belongs to its control; `ValueRow` (label left,
+  value right in `--text-secondary`). At this width the six tabs stand in one line each, in German and
+  English (measured on macOS, in German also with Verdana, a wider font).
   - **Anpassen:** appearance as a segmented radio group; seven round accent swatches (24 px, the
     selected with a ring and a check); "Eigene Farbe"; three tone previews (left light, right
     dark); "Auf Standard zurücksetzen …" with a system confirmation dialog. Every change applies
@@ -145,12 +235,36 @@ Built (stage 1, part 2):
     number), "Protokoll" (the newest 50 entries: a symbol, the detail and the rule in one line
     each, shortened in the middle, the time on the right; requests, removed segments, skipped
     breaks and breaks avoided through the second source).
-  - Other tabs (Daten) arrive with their parts.
+  - **Daten** (part 9b, `HardDrive`, the last tab), in the macOS app's order:
+    - "Abos (12)", the number of subscriptions in the section's title: "Abos importieren …", "Als JSON
+      exportieren …" and "Als Textliste exportieren …" (the words of the Abos page's "Import/Export";
+      the exports are off without a subscription), and what an import takes. A file that begins like
+      JSON and is none is refused ("Import fehlgeschlagen …"): it can be the broken library.json Lurk put
+      aside (see "Data files"). The macOS app reads such a file as a text list and takes every word in it
+      for a channel's name, those of the history's titles too. The result comes as a
+      system message, as on the Abos page; the macOS app writes it as a line into the form. A message
+      whose window was closed meanwhile (a text list waits for Twitch) stands over the main window, and
+      on its own only without that one. A second click while an import runs does nothing in that window,
+      nor does one on any other action whose question or file dialog is still open.
+    - "Speicherort": the folder's path to copy, whole and over as many lines as it needs (the macOS app:
+      at most two, shortened in the middle), and "Im Finder zeigen", which shows library.json.
+    - "Alle Abos entfernen …" (destructive, off without a subscription), with a system confirmation that
+      names the number and the tip to export first. History, positions and watch time stay, as on macOS.
+      For a single one it asks "1 Abo entfernen?" (the macOS app: "Alle 1 Abos entfernen?").
+    - While library.json cannot be read, a `.warning-line` with `role="status"` stays at the top and says
+      so, and that "Abos importieren …" and "Alle Abos entfernen …" are off (see "Data files").
 - **Menus:** translated. macOS: Lurk (Über, Einstellungen ⌘,, Lurk anpassen ⌥⌘,), Bearbeiten
-  (Suchen ⌘F), Darstellung (Seitenleiste ⌃⌘S, Zurück ⌘[, Vollbild), Fenster. Windows and Linux:
-  Datei (Einstellungen Ctrl+,, Lurk anpassen Ctrl+Alt+,, Beenden), Bearbeiten, Darstellung
-  (Seitenleiste Ctrl+Shift+S, Zurück Alt+←, Aktualisieren, Vollbild), Hilfe. "Aktualisieren"
+  (Suchen ⌘F), Darstellung (Seitenleiste ⌃⌘S, Zurück ⌘[, Aktualisieren, Vollbild), Wiedergabe (Chat
+  anzeigen ⇧⌘K), Fenster. Windows and Linux: Datei (Einstellungen Ctrl+,, Lurk anpassen Ctrl+Alt+,,
+  Fenster schließen, Beenden), Bearbeiten, Darstellung (Seitenleiste Ctrl+Shift+S, Zurück Alt+←,
+  Aktualisieren, Vollbild), Wiedergabe (Chat anzeigen Ctrl+Shift+K), Hilfe. "Aktualisieren"
   (⌘R / Ctrl+R) reloads the list of the page in front, not the window; no developer tools.
+  - "Über Lurk" (part 9b; macOS: the Lurk menu; Windows and Linux: Hilfe) opens the system's own panel:
+    the name, the version and "Lurk ist ein unabhängiges, inoffizielles Projekt, nicht mit Twitch, Kick
+    oder YouTube verbunden.", in the interface's language: the sentence of Lurk's releases, where the
+    macOS app says "Nicht mit Twitch verbunden." only. It stands in the copyright line, the one free text
+    Electron documents for the panels of all three systems (the panel itself has not been checked by
+    hand).
 
 - **Player** (stage 1, part 3): a black stage over the info strip; it stays dark in light mode
   (`.dark-scope`: every role takes its dark version; the stage's own values are the `--stage-*`
@@ -275,8 +389,7 @@ Built (stage 1, part 2):
     "Erneut versuchen" and the shield's switch, while hiding and the second source go on; the error
     toast „Werbeblocker konnte diesen Stream nicht filtern – er läuft ungefiltert.“ says so (bottom
     centre like the second source's, the warning symbol in `--warning`, 7 s, once per player and
-    channel, not in the blocker's log – as on macOS; it stays on the stage's own toast when the
-    window gets a toast host of its own); on another channel of the ad-break switch, back to the
+    channel, not in the blocker's log – as on macOS; on the stage, not among the window's notices); on another channel of the ad-break switch, back to the
     stream; otherwise the error screen. At most four new starts after failures in 60 s, then the
     error screen. A filtered playlist with nothing but ads (a fresh filter at a break) is asked
     again every 1.5 s for up to 12 s before hls.js gets it, as the macOS app's gateway waits. A live
@@ -294,6 +407,22 @@ Built (stage 1, part 2):
     stopped; the macOS app stays hidden for ever); a channel of the switch that failed is left out
     for the rest of that break (the macOS app may pick it again), and while another channel shows,
     its failure never blames the second source.
+  - No endless spinner (E33): a stream or a video that gets nothing to play for 45 s has failed, too,
+    and goes the same way (a video, which has no ladder, straight to the error screen): no playlist
+    since it was attached, or segments that were asked for and have not come – counted from the first of
+    them, whether they fail, get no answer or one that never ends –, once the picture has stood for 20 s
+    as well. hls.js would go on asking for ever: it leaves a failing live segment out and takes the
+    next, it breaks off an answer that does not end and asks anew at the live edge, and its fatal errors
+    come too far apart to use up the two restarts. Only segments that were asked for count, never the
+    time without one: after a pause a full buffer plays for more than a minute before the next is asked
+    for, and none is asked for in a break the filter removes, in a window that was never shown or once
+    the stream is over – nothing is wrong there, and an error screen would be worse than a spinner. The
+    time counts anew after a pause, a hidden break, a break the filter removes (the last segment before
+    it may never have come), sleep and a seek in a video. 45 s, because near the live edge hls.js gets
+    over one bad segment or one quality's missing playlist by itself after 32 to 34 s. The 20 s, because
+    after a pause the picture runs far behind the live edge with up to 100 s loaded: hls.js then gives
+    up an answer that never ends only when all of that has played, and plays on up to 6 s later (both
+    measured 2026-12-24 with hls.js 1.7.4).
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
     seit" (VODs: length, date, views); the avatar's ring follows the stream. While a stream plays,
     title, category, viewers and uptime are asked again every 60 s, as on macOS, without restarting
@@ -371,7 +500,7 @@ Built (stage 1, part 2):
   playlist the filter pruned – B while it shows, as on macOS.
 - **Watch time**: 5 s for every 5 s the picture actually plays (the channel on screen; never a clip,
   a hidden break, a pause, a stall or a preview), live and videos; kept in library.json.
-- **Settings "Wiedergabe"**: sections "Video", "Entdecken & Kategorien" (live preview), "Raids",
+- **Settings "Wiedergabe"**: sections "Video", "Entdecken & Kategorien" (language, live preview), "Raids",
   "Chat" and "Mitteilungen", as on macOS – whose "Anbieter" section before "Video" arrives with Kick
   and YouTube. Switches: label left, switch right, note below. An off switch has an edge in
   `--text-tertiary`, so its track stands out from the group.
@@ -384,13 +513,48 @@ Built (stage 1, part 2):
     player's buffering stays as it is (as on macOS). Both apply from the next stream. Its note is
     only the first sentence of the macOS caption („Weniger Verzögerung zum Streamer, puffert bei
     schwacher Verbindung aber eher.“) – the sentence about Kick and YouTube follows with them.
+  - "Entdecken & Kategorien": "Sprache der Streams" as a `PickerRow` (part 9b; "Alle Sprachen" and
+    twelve languages), the same choice as "Sprache" in the headers of Entdecken and a category: changed
+    in one place, the others follow at once, and the open list loads anew. It changes which streams Lurk
+    asks Twitch for on Entdecken (every content type, with a tag as well) and on a category's page. It
+    changes neither the categories' list, the search, the subscriptions nor the player, and not the
+    language of Lurk itself. (In the macOS app it also chooses clips, schedules, recommendations and
+    YouTube's topics; they take it when they arrive here.)
 - **List pages** (part 5a: Entdecken, Kategorien, a category, the search's "Alle Ergebnisse"):
   - Header controls: sort and language as a name with a button that opens a system menu (the
     macOS menu picker: "⇅ Sortierung [Viele Zuschauer ⌃⌄]"), then refresh. Filters are kept in
-    settings.json; the language is shared by Entdecken and every category.
-  - Filter bar under the header: the content type as a segmented radio group on the left; on
-    Entdecken the tag search on the right (a combobox like the sidebar search, 210 px, suggestions
-    from Twitch after 250 ms); a chosen tag becomes a capsule in `--accent-selected` with ×.
+    settings.json; the language is shared by Entdecken, every category and the settings ("Sprache der
+    Streams").
+  - Filter bar under the header: the content type as a segmented radio group on the left (not on a
+    category's page), the tag search on the right (`TagSearchField`: a combobox like the sidebar
+    search, 236 px, suggestions after 250 ms, at most eight, the first one marked); what is chosen
+    becomes a capsule in `--accent-selected` with × and ends the context line ("… · #Deutsch"). One at
+    a time; it stays with another sort, language or content type and while other pages cover this one,
+    and is gone with the page, as on macOS. The macOS app's field is 210 px wide; here that cut the
+    example "Shooter" in both languages, and 236 px hold it whole, also in a font as wide as Verdana
+    (measured on macOS). Where the bar is too narrow for both, the field or the capsule gives way.
+    The macOS app shows the field only while Twitch is the chosen provider; Lurk has no other yet.
+    - The field and the capsule take each other's place. When a tag is chosen or removed without the
+      mouse, the focus goes along: to the capsule's ×, and back to the field. The Return that chose it
+      does not remove it again while it is still held.
+    - **Entdecken and a category's page** (there since part 9b): the tags streamers give. Twitch
+      suggests them, and any text can be one, up to 50 characters. The limit is Lurk's own, the macOS
+      app has none: the main process passes on no longer text from the interface, so the field takes
+      no more. On a category's page the viewers in the context line stay the whole category's.
+    - **Kategorien** (part 9b): the genres of the 100 most watched categories, as Twitch names them in
+      the interface language, without IRL and Creative, which are content types. The list then holds
+      the genre's categories, also those beyond the 100; with "E-Sport" all of the genre's, as Twitch
+      does not say which are played as esports (as on macOS). An unknown genre is refused with the
+      system's beep, and the text stays. The genre called exactly like the text is the first
+      suggestion, the others follow by name – deliberately not as on macOS, where "Shooter", the
+      field's own example, with Return chooses "Egoshooter" once the suggestions are there. When
+      Twitch did not answer for the genres, Lurk asks again after every further list, also after
+      "Aktualisieren", so that a refresh is enough to make the search work; the macOS app waits for
+      another filter. For screen readers and in the tooltip the field, its list and the × are called
+      after what works there: "Genre-Filter", "Genre-Vorschläge", "Genre-Filter „Shooter“ entfernen",
+      elsewhere "Tag-Filter" and so on. In the macOS app the × says "Tag-Filter entfernen" there too.
+  - Twitch is asked in the interface language (part 9b): some categories have a German name there
+    ("Kunst", "Musik"), shown wherever a category is named, as on macOS.
   - Stream grid: columns from 270 px, 14 px apart, rows 22 px apart. Category grid: from 140 px,
     rows 20 px apart. Channels in the search: from 300 px, 10 / 4 px apart.
   - Stream tile (a button, no card frame): 16 : 9 picture, radius 10; under the pointer the picture
@@ -408,6 +572,23 @@ Built (stage 1, part 2):
     channel and opens an offline one's page.
   - Loading: a spinner in a 240 px area; failure: the empty state "Laden fehlgeschlagen" with
     "Erneut versuchen"; empty: "Niemand live" / "Keine Kategorie passt zu dieser Auswahl.".
+  - "Alle Ergebnisse" (part 9b): its channels are the one called exactly like the term, first, and all
+    own subscriptions whose name holds it, live ones first, then by followers – so the page never shows
+    fewer than the suggestions it came from. The subscriptions are there before Twitch answers and when it
+    does not, below the spinner or the failure, and follow the live status while the page is open. The
+    numbers count what the page shows. (The macOS app lists Twitch's answer alone.) When no channel shown
+    has the name, "Kein Kanal heißt genau „…“. Gib den Namen so ein, wie er in der Adresse
+    twitch.tv/name steht." stands above them, secondary, and not when Twitch owes the answer.
+  - "Alle Ergebnisse" when Twitch answers only for the channel or only the categories (part 9b): what is
+    missing says so in its place, under its section's title, in the failure view, as the channel page's
+    videos do, and the rest stays. It has no number, neither there nor in the header; the channels have
+    one only when subscriptions are shown. "Erneut versuchen" asks for both again. When Twitch answered
+    neither, one failure view stands for both, with "Prüfe die Internetverbindung …" when nothing came –
+    also for a term that is asked for the categories alone. Before the first answer the header counts
+    only the subscriptions shown; the macOS app says "0 Kanäle · 0 Kategorien" while it searches.
+    Twitch's own message is not shown, as on every list page. Deliberately not as in the macOS app:
+    asking several providers, it puts one line with Twitch's English message above the results; missing
+    categories it does not mention.
   - Live preview: after 0.65 s on a stream tile it plays the stream muted in a small variant
     (360p or the next above) under the badges and fades in once frames arrive; one at a time,
     stopped by leaving the tile or any page change. Off with the setting or reduced motion.
@@ -430,23 +611,87 @@ Built (stage 1, part 2):
   (9 px heavy) or a film symbol with the time (11 px); "×" under the pointer or keyboard focus. The
   header has the filter field (200 wide) and the trash button with a system confirmation.
 - **Subscriptions** (part 6a, no account): "Abonnieren" with a heart, prominent in the accent;
-  "Abonniert" with a filled heart as a plain button (channel page head, the player's info strip);
-  the heart alone at the end of a search result row; "Abonnieren / Abo beenden" in the right-click
-  menus. The Abos page: live subscriptions as stream tiles, then "Offline" as channel rows (last
-  live first), "Import/Export" as a system menu and the refresh button in the header; empty, two
-  ways on ("Streams entdecken" and "Von Twitch übernehmen …" – decided 2026-11-24, the Mac has it
-  only in the menu; without Lurk's Twitch client "Abos importieren …"). Import and export use the
-  system's file dialogs and tell the result in a system message.
+  "Abonniert" with a filled heart as a plain button (channel page head, the player's info strip); the
+  heart alone at the end of a search result row; "Abonnieren / Abo beenden" in the right-click menus. The
+  Abos page: live subscriptions as stream tiles, then "Offline" as channel rows (last live first),
+  "Import/Export" as a system menu and the refresh button in the header; empty, two ways on ("Streams
+  entdecken" and "Von Twitch übernehmen …" – decided 2026-11-24, the Mac has it only in the menu; without
+  Lurk's Twitch client "Abos importieren …"); its text names the channel's exact name and its
+  twitch.tv link for the field at the top left, where the macOS app sends people to the search that
+  Twitch refuses (part 9b). Import and export use the system's file dialogs and tell the result in a
+  system message.
 - **Sidebar live section:** "Live aus deinen Abos" (caption semibold, tertiary) with at most 20
   rows: avatar 26, name, category, a red dot and the viewers; the row that plays in
   `--accent-selected`. "Abos" carries the number of live subscriptions as a red capsule.
-- **Warnings** in a page use `--warning` (orange; readable on canvas and surface).
+- **Warnings** in a page or a settings tab use `--warning` (orange; readable on canvas and surface), as
+  a line with a symbol: `.warning-line`.
 - **Notifications** (off by default): "… ist jetzt live", with title and category, when a
   subscribed channel goes live; Lurk asks every two minutes while it runs.
+- **Data files** (part 9b; library.json, settings.json, eigene-filter.txt and werbeblocker.json in the
+  data folder, read once at the start): what the user collected is not lost because a file cannot be
+  used once.
+  - Content nobody can make sense of (half a file, an empty one, no JSON): the file is set aside in
+    the same folder, byte for byte, as `library-unlesbar-<Unix time>.json`, and Lurk begins without
+    it. So does the macOS app with its library; its other files it writes over. Where it can be neither
+    renamed nor copied (a full disk, a folder without write permission), it is left alone like one that
+    cannot be read.
+  - Readable, with single entries Lurk does not know or cannot use (library.json, settings.json), or
+    with characters that are no UTF-8 (any of the files, such as own filters saved in Windows-1252):
+    the rest stays, and the first write first copies the original to
+    `library-sicherung-<Unix time>.json`; without the copy, nothing is written. Deliberately not as on
+    macOS, where one broken entry sets the whole library aside: it must not cost all subscriptions.
+  - There, but not readable (no permission, in use by another program for longer than 0.1 s, or a link
+    whose target is not there, as on a drive that is not mounted): Lurk begins without it and writes
+    nothing to it until the next start. A deliberate deviation: the macOS app takes the file for missing
+    and writes over it.
+  - While library.json is blocked like this, what would be undone at the next start does not claim to
+    be done: instead of an import (from a file or from Twitch), "Alle Abos entfernen",
+    "Wiedergabeverlauf löschen", "Gemerkte Videopositionen löschen" and "Sehzeit zurücksetzen", a system
+    message says why not, and nothing changes. Single changes – subscribing, unsubscribing, removing one
+    entry of the history – still work without a word, but only until Lurk quits, as the notice at the
+    start has said. The exports still write what this session subscribed to into a file of its own.
+  - "Verlauf löschen" (settings tab "Datenschutz" and the page Verlauf) also deletes the copies of
+    library.json that Lurk put aside (`library-unlesbar-…`, `library-sicherung-…`): an old history can
+    still stand in them, and whoever deletes the history does not want it there. The macOS app leaves
+    them. The question says so before, only when there are copies: how many – the one the session's first
+    write would still make counts too –, and that subscriptions that are only there are gone as well.
+    - library.json is written first, and only when that succeeded the copies go. A system message says
+      when it could not be written (then nothing is deleted), or which copy could not be deleted and that
+      old history can still stand in it. Where Lurk may write into its folder but not list it, it says
+      that old copies may still be there.
+    - Only names Lurk itself gives count, and only files directly in the data folder; copies of the other
+      data files stay. A link under such a name stays too, as what it leads to is the user's (a broken
+      library.json that was a link is set aside as one): the question does not count it, and the system
+      message names it like a copy that could not be deleted.
+    - Removing single entries, "Gemerkte Videopositionen löschen", "Sehzeit zurücksetzen" and "Alle Abos
+      entfernen …" leave the copies alone.
+  - A write that fails leaves the old file as it was, and is tried again with the next change and when
+    Lurk quits; for the own filters the tab says that nothing was saved, and "Verlauf löschen" says so
+    for the history. Nothing else does yet: while library.json can be read but not replaced (locked in
+    the Finder, measured on macOS), what a session changes, an import too, is gone at the next start
+    without a word. When Windows shuts down,
+    restarts or logs off, Lurk saves what is pending before its windows go (tested as a unit; not
+    checked on Windows by hand).
+  - When a file was set aside or cannot be read, the window says so at the start – the macOS app says
+    nothing, but a limitation is stated openly here: one notice for all files (an error: the warning
+    symbol, 7 s from the moment the window is visible) with which data it is, the file's name when it
+    is one, that Lurk begins without it, and whether it was kept under a new name or nothing is saved
+    to it until the next start. For the settings it says first that they are back to their defaults and
+    to check "Datenschutz": "Wiedergabeverlauf speichern" is on again then. "Im Finder zeigen" ("Im
+    Explorer zeigen", "Im Dateimanager zeigen") shows the file – with several the one that matters
+    most, those that cannot be read first – and closes the notice.
+  - Several files at once can be more than the notice's two lines hold; then its end is cut, and only
+    screen readers get the whole text. Measured on macOS, in German: one file always fits, and so does
+    every two at 1200 px; at 980 px, the smallest width, some pairs of a file that cannot be read and
+    one set aside lose words of the last sentences (the old file was kept under a new name), and most
+    texts about three or four files are cut, some of them still at 1200 px. The sentence about the
+    settings comes first, so it always shows.
 - **Dates** read in numbers, as the macOS app writes them: "vor 1 Tag", not "gestern".
 - **Settings "Datenschutz"** (part 5b, a raised hand as its tab symbol): the intro row "Kein Konto, keine Cookies", "Speichern"
   (Wiedergabeverlauf speichern, Position in Videos merken) and "Löschen" (both destructive, off while
-  there is nothing to delete).
+  there is nothing to delete). For "Wiedergabeverlauf löschen …" and the page Verlauf's button a copy of
+  library.json that Lurk put aside is something to delete, too: both are on with an empty history then
+  (see "Data files").
 - **Menus in pages** are the system's own (opened by the main process at the button), like the
   macOS app's.
 - **"Von Twitch übernehmen"** (part 6b; first in the Abos page's "Import/Export" and on the
@@ -468,11 +713,10 @@ Built (stage 1, part 2):
   (Werbepausen, Ausgeblendet, Gesperrte Anfragen); "Filter und Protokoll …" opens the tab. The
   switch restarts the stream in place – bar and popover stay.
 
-Planned (follow the macOS app until built): provider switcher and marks, hiding, scheduled tiles, the genre search on Kategorien and the
-tag search on a category's page, the rest of the player bar (replay, clip, recording),
-replay, logo and launch splash, onboarding, first-steps card, clip
-tiles and player, "Für dich" and "Clip-Feed", multiview, "Dein Geschmack", sidebar
-recommendations, clip download.
+Planned (follow the macOS app until built): provider switcher and marks, hiding, scheduled tiles,
+the rest of the player bar (replay, clip, recording), logo and launch splash, onboarding,
+first-steps card, clip tiles and player, "Für dich" and "Clip-Feed", multiview, "Dein Geschmack",
+sidebar recommendations, clip download.
 
 ## Motion
 

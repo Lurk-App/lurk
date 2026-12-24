@@ -41,12 +41,15 @@
   --channel-column: 300px;
   --channel-column-gap: 10px;
   --channel-row-gap: 4px;
+  /* A page header keeps its title at least this wide: "Just Chatting" and "Kategorien" stand in it whole. */
+  --header-text-min: 180px;
   /* A category's page: the box art beside the header. */
   --category-head-gap: 18px;
   /* The search's categories scroll sideways at this width. */
   --game-strip-width: 136px;
-  /* The tag search beside the filter bar; the height a loading list keeps. */
-  --tag-field-width: 210px;
+  /* The tag search beside the filter bar: its longest placeholder, "Search a genre, e.g. Shooter",
+     stands in it whole, also in a font as wide as Verdana. The height a loading list keeps. */
+  --tag-field-width: 236px;
   --filter-field-width: 200px;
   --load-height: 240px;
 

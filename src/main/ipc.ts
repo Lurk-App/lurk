@@ -2,21 +2,24 @@ import {
   app,
   BrowserWindow,
   clipboard,
-  dialog,
   ipcMain,
   Menu,
+  shell,
   type IpcMainInvokeEvent,
   type MenuItemConstructorOptions,
 } from 'electron';
 import { Channel, settingsTabs, type AppInfo, type MenuEntry, type Platform, type SettingsTab } from '@shared/ipc';
 import type { PlayTarget } from '@shared/models';
+import { parseFolderTarget, type DataState } from '@shared/dataFiles';
 import { defaultAppearance } from '@shared/theme';
-import { currentLanguage, menuText } from './i18n';
+import { formatNumber } from '@shared/format';
+import { currentLanguage, menuFormat, menuPlural, menuText } from './i18n';
+import { confirmed, onceAtATime, tell } from './messages';
 import { isTrustedSender, openExternal } from './security';
 import { settingsStore } from './settingsStore';
-import { isContentType, isStreamLanguage, isStreamSort } from '@shared/browse';
+import { isContentType, isStreamLanguage, isStreamSort, maxTagLength } from '@shared/browse';
 import { thirdPartyEmotes } from './emotes';
-import { browseStreams, categories, categoryPage, searchTags } from './lists';
+import { browseStreams, categories, categoryPage, genres, searchTags } from './lists';
 import { adSwitchCandidates, normalizeRecord } from '@shared/library';
 import { videoKinds, type VideoKind } from '@shared/models';
 import { normalizeLogin } from '@shared/subscriptions';
@@ -37,8 +40,10 @@ import {
 } from './twitch';
 import { isSocketAddress, parseBlockerEvent } from '@shared/blocker';
 import { blocker } from './blocker';
+import { dataNotices } from './dataNotices';
+import { showInFolder } from './showInFolder';
 import { followsClientId, followsImport } from './followsImport';
-import { closeFollowsWindow, isFollowsPage, openFollowsWindow, openSettingsWindow } from './windows';
+import { closeFollowsWindow, isFollowsPage, openFollowsWindow, openSettingsWindow, whenVisible } from './windows';
 
 /** Registers a handler that refuses every caller except the app's own top frames. */
 function handle<T>(channel: Channel, listener: (event: IpcMainInvokeEvent, ...args: unknown[]) => T): void {
@@ -46,6 +51,31 @@ function handle<T>(channel: Channel, listener: (event: IpcMainInvokeEvent, ...ar
     if (!isTrustedSender(event)) throw new Error(`Refused ${channel} from ${event.senderFrame?.url ?? 'unknown'}`);
     return listener(event, ...args);
   });
+}
+
+const windowOf = (event: IpcMainInvokeEvent) => BrowserWindow.fromWebContents(event.sender);
+
+/** Registers an action with a question or a file dialog of its own, over the window it comes from. */
+function handleAsking(
+  channel: Channel,
+  action: (owner: BrowserWindow | null, ...args: unknown[]) => Promise<unknown>,
+): void {
+  const once = onceAtATime(action);
+  handle(channel, (event, ...args) => once(windowOf(event), ...args));
+}
+
+/**
+ * Whether an import, a deletion or a reset in the library would last. While library.json is blocked
+ * (dataFile.ts) it would be undone at the next start: a system message says so, and nothing happens.
+ */
+async function libraryLasts(owner: BrowserWindow | null): Promise<boolean> {
+  if (!libraryStore.blocked) return true;
+  await tell(owner, {
+    type: 'warning',
+    message: menuText('libraryBlockedTitle'),
+    detail: menuText('libraryBlockedDetail'),
+  });
+  return false;
 }
 
 /** Only twitch.tv pages leave the app through this bridge. */
@@ -84,18 +114,13 @@ export function registerIpc(): void {
 
   handle(Channel.settingsGet, () => settingsStore.get());
   handle(Channel.settingsUpdate, (_event, patch) => settingsStore.update(patch));
-  handle(Channel.settingsReset, async (event) => {
-    const owner = BrowserWindow.fromWebContents(event.sender);
-    const options = {
-      type: 'warning' as const,
-      buttons: [menuText('resetConfirm'), menuText('cancel')],
-      defaultId: 1,
-      cancelId: 1,
+  handleAsking(Channel.settingsReset, async (owner) => {
+    const question = {
       message: menuText('resetTitle'),
       detail: menuText('resetDetail'),
+      confirm: menuText('resetConfirm'),
     };
-    const { response } = owner ? await dialog.showMessageBox(owner, options) : await dialog.showMessageBox(options);
-    if (response !== 0) return false;
+    if (!(await confirmed(owner, question))) return false;
     settingsStore.update({ appearance: defaultAppearance });
     return true;
   });
@@ -123,14 +148,33 @@ export function registerIpc(): void {
     libraryStore.unsubscribe(id);
     liveMonitor.forget(id);
   });
+  handleAsking(Channel.unsubscribeAll, async (owner) => {
+    const count = libraryStore.get().subscriptions.length;
+    if (!count || !(await libraryLasts(owner))) return false;
+    const question = {
+      message:
+        count === 1
+          ? menuText('removeAllTitleOne')
+          : menuFormat('removeAllTitle', { count: formatNumber(count, currentLanguage()) }),
+      detail: menuText('removeAllDetail'),
+      confirm: menuText('removeAllConfirm'),
+    };
+    if (!(await confirmed(owner, question))) return false;
+    libraryStore.removeAllSubscriptions();
+    liveMonitor.forgetAll();
+    return true;
+  });
   handle(Channel.liveGet, () => liveMonitor.get());
   handle(Channel.liveRefresh, () => void liveMonitor.refresh());
-  handle(Channel.subscriptionsImport, (event) => importSubscriptions(BrowserWindow.fromWebContents(event.sender)));
-  handle(Channel.subscriptionsExport, (event, format) =>
-    exportSubscriptions(BrowserWindow.fromWebContents(event.sender), format === 'text' ? 'text' : 'json'),
+  handleAsking(Channel.subscriptionsImport, async (owner) => {
+    if (await libraryLasts(owner)) await importSubscriptions(owner);
+  });
+  handleAsking(Channel.subscriptionsExport, (owner, format) =>
+    exportSubscriptions(owner, format === 'text' ? 'text' : 'json'),
   );
-  handle(Channel.subscriptionsImportTwitch, () => {
-    if (followsClientId()) openFollowsWindow();
+  handle(Channel.subscriptionsImportTwitch, async (event) => {
+    // Asked before the sign-in, not after it.
+    if (followsClientId() && (await libraryLasts(windowOf(event)))) openFollowsWindow();
   });
   handleFollows(Channel.followsPhase, () => followsImport.get());
   handleFollows(Channel.followsOpenActivation, () => followsImport.openActivation());
@@ -148,18 +192,13 @@ export function registerIpc(): void {
     if (!isSocketAddress(url)) throw new Error('Not a WebSocket address');
     return blocker.checkSocket(url);
   });
-  handle(Channel.blockerReset, async (event) => {
-    const owner = BrowserWindow.fromWebContents(event.sender);
-    const options = {
-      type: 'warning' as const,
-      buttons: [menuText('blockerResetConfirm'), menuText('cancel')],
-      defaultId: 1,
-      cancelId: 1,
+  handleAsking(Channel.blockerReset, async (owner) => {
+    const question = {
       message: menuText('blockerResetTitle'),
       detail: menuText('blockerResetDetail'),
+      confirm: menuText('blockerResetConfirm'),
     };
-    const { response } = owner ? await dialog.showMessageBox(owner, options) : await dialog.showMessageBox(options);
-    if (response !== 0) return false;
+    if (!(await confirmed(owner, question))) return false;
     blocker.reset();
     return true;
   });
@@ -171,22 +210,35 @@ export function registerIpc(): void {
   handle(Channel.libraryRemove, (_event, id) => {
     if (typeof id === 'string') libraryStore.remove(id);
   });
-  handle(Channel.libraryClearHistory, async (event) => {
-    const owner = BrowserWindow.fromWebContents(event.sender);
-    const options = {
-      type: 'warning' as const,
-      buttons: [menuText('clearHistoryConfirm'), menuText('cancel')],
-      defaultId: 1,
-      cancelId: 1,
+  handleAsking(Channel.libraryClearHistory, async (owner) => {
+    if (!(await libraryLasts(owner))) return false;
+    const { names, count, listed } = libraryStore.copies();
+    const undone = menuText('clearHistoryDetail');
+    const question = {
       message: menuText('clearHistoryTitle'),
-      detail: menuText('clearHistoryDetail'),
+      detail: count ? `${menuPlural('clearHistoryCopies', count)} ${undone}` : undone,
+      confirm: menuText('clearHistoryConfirm'),
     };
-    const { response } = owner ? await dialog.showMessageBox(owner, options) : await dialog.showMessageBox(options);
-    if (response !== 0) return false;
-    libraryStore.clearHistory();
-    return true;
+    if (!(await confirmed(owner, question))) return false;
+    const { written, left } = await libraryStore.clearHistory(names);
+    if (written && listed && !left.length) return true;
+    const warn = (message: string, detail: string) => tell(owner, { type: 'warning', message, detail });
+    if (!written) {
+      const copiesStay = count || !listed ? [menuText('clearHistoryCopiesStay')] : [];
+      await warn(menuText('clearHistoryUnsavedTitle'), [menuText('clearHistoryUnsaved'), ...copiesStay].join(' '));
+    } else if (!listed) {
+      // Lurk may write in its folder, but not look into it: a copy that lies there is still there.
+      await warn(menuText('clearHistoryCopiesUnknownTitle'), menuText('clearHistoryCopiesUnknown'));
+    } else {
+      // Not deleted, or a link, which Lurk leaves alone.
+      const files = new Intl.ListFormat(currentLanguage()).format(left);
+      await warn(menuText('clearHistoryCopiesLeftTitle'), menuFormat('clearHistoryCopiesLeft', { files }));
+    }
+    return false;
   });
-  handle(Channel.libraryClearProgress, () => libraryStore.clearProgress());
+  handle(Channel.libraryClearProgress, async (event) => {
+    if (await libraryLasts(windowOf(event))) libraryStore.clearProgress();
+  });
   handle(Channel.librarySaveProgress, (_event, id, seconds, duration) => {
     if (typeof seconds !== 'number') return;
     libraryStore.saveProgress(requireId(id), seconds, typeof duration === 'number' && duration > 0 ? duration : null);
@@ -196,18 +248,13 @@ export function registerIpc(): void {
     if (typeof id === 'string' && /^\d{1,20}$/.test(id) && typeof seconds === 'number' && seconds > 0 && seconds <= 10)
       libraryStore.addWatchTime(id, seconds);
   });
-  handle(Channel.libraryResetWatchTime, async (event) => {
-    const owner = BrowserWindow.fromWebContents(event.sender);
-    const options = {
-      type: 'warning' as const,
-      buttons: [menuText('watchTimeResetConfirm'), menuText('cancel')],
-      defaultId: 1,
-      cancelId: 1,
+  handleAsking(Channel.libraryResetWatchTime, async (owner) => {
+    const question = {
       message: menuText('watchTimeResetTitle'),
       detail: menuText('watchTimeResetDetail'),
+      confirm: menuText('watchTimeResetConfirm'),
     };
-    const { response } = owner ? await dialog.showMessageBox(owner, options) : await dialog.showMessageBox(options);
-    if (response !== 0) return false;
+    if (!(await libraryLasts(owner)) || !(await confirmed(owner, question))) return false;
     libraryStore.resetWatchTime();
     return true;
   });
@@ -223,6 +270,17 @@ export function registerIpc(): void {
   handle(Channel.libraryResume, (_event, id, duration) =>
     libraryStore.resumePosition(requireId(id), typeof duration === 'number' && duration > 0 ? duration : null),
   );
+  handle(Channel.dataNotices, () => dataNotices.take());
+  handle(Channel.dataState, (): DataState => ({
+    libraryBlocked: libraryStore.blocked,
+    libraryCopies: libraryStore.copies().count > 0,
+    folder: app.getPath('userData'),
+  }));
+  handle(Channel.dataShowInFolder, (_event, value) => {
+    const target = parseFolderTarget(value);
+    if (!target) throw new Error('Invalid folder target');
+    return showInFolder(target);
+  });
   handle(Channel.twitchVideos, (_event, login, kind) =>
     videos(requireLogin(login), videoKinds.includes(kind as VideoKind) ? (kind as VideoKind) : 'ARCHIVE'),
   );
@@ -265,13 +323,21 @@ export function registerIpc(): void {
       isContentType(content) ? content : 'all',
       isStreamLanguage(language) ? language : '',
       isStreamSort(sort) ? sort : 'VIEWER_COUNT',
-      typeof tag === 'string' && tag.length <= 50 ? tag : null,
+      tagOrNull(tag),
     ),
   );
-  handle(Channel.browseCategories, (_event, content) => categories(isContentType(content) ? content : 'all'));
-  handle(Channel.browseCategoryStreams, (_event, name, language, sort) => {
+  handle(Channel.browseCategories, (_event, content, genreId) =>
+    categories(isContentType(content) ? content : 'all', requireGenre(genreId)),
+  );
+  handle(Channel.browseGenres, () => genres());
+  handle(Channel.browseCategoryStreams, (_event, name, language, sort, tag) => {
     if (typeof name !== 'string' || name.length === 0 || name.length > 200) throw new Error('Invalid category');
-    return categoryPage(name, isStreamLanguage(language) ? language : '', isStreamSort(sort) ? sort : 'VIEWER_COUNT');
+    return categoryPage(
+      name,
+      isStreamLanguage(language) ? language : '',
+      isStreamSort(sort) ? sort : 'VIEWER_COUNT',
+      tagOrNull(tag),
+    );
   });
   handle(Channel.browseTags, (_event, query) =>
     typeof query === 'string' && query.trim() ? searchTags(query.trim()) : [],
@@ -279,10 +345,12 @@ export function registerIpc(): void {
   handle(Channel.copyLink, (_event, url) => {
     if (isTwitchPage(url)) clipboard.writeText(url);
   });
+  handle(Channel.beep, () => shell.beep());
   handle(Channel.menuPopup, (event, entries, at) => popupMenu(event, entries, at));
   handle(Channel.setFullScreen, (event, on) => {
-    BrowserWindow.fromWebContents(event.sender)?.setFullScreen(on === true);
+    windowOf(event)?.setFullScreen(on === true);
   });
+  handle(Channel.windowVisible, (event) => whenVisible(windowOf(event)));
 }
 
 function requireLogin(value: unknown): string {
@@ -295,6 +363,18 @@ function requireId(value: unknown): string {
   throw new Error('Invalid video id');
 }
 
+/** A tag streamers give, as the field takes it; anything else is none. */
+function tagOrNull(value: unknown): string | null {
+  return typeof value === 'string' && value.length <= maxTagLength ? value : null;
+}
+
+/** A genre's id (a content tag of Twitch's), or null for every genre. */
+function requireGenre(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string' && /^[0-9a-f-]{36}$/.test(value)) return value;
+  throw new Error('Invalid genre');
+}
+
 function requireTarget(value: unknown): PlayTarget {
   const raw = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
   if (raw['kind'] === 'live') return { kind: 'live', login: requireLogin(raw['login']) };
@@ -304,7 +384,7 @@ function requireTarget(value: unknown): PlayTarget {
 
 /** A native menu at a point of the sender's window; resolves with the chosen id or null. */
 function popupMenu(event: IpcMainInvokeEvent, entries: unknown, at: unknown): Promise<string | null> {
-  const window = BrowserWindow.fromWebContents(event.sender);
+  const window = windowOf(event);
   const list = Array.isArray(entries) ? (entries.slice(0, 40) as MenuEntry[]) : [];
   const point = (typeof at === 'object' && at !== null ? at : {}) as { x?: unknown; y?: unknown };
   return new Promise((resolve) => {

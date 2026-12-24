@@ -1,11 +1,12 @@
 // The settings window: tabs on top, one grouped form per tab. Follows SettingsView and
 // AppearanceSettings of the macOS app (lurk-macos, Sources/Lurk/Views/SettingsView.swift and
-// Appearance.swift). "Anpassen", "Wiedergabe", "Replay & Werbung" (its ad part), "Werbeblocker" and
-// "Datenschutz" exist; "Daten" arrives with its part.
+// Appearance.swift), with the same six tabs; replay, proxy, search history, taste and others join
+// theirs with their parts.
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, Hand, Palette, RotateCcw, ShieldCheck, ShieldHalf, SquarePlay } from 'lucide-react';
+import { Check, Hand, HardDrive, Palette, RotateCcw, ShieldCheck, ShieldHalf, SquarePlay } from 'lucide-react';
+import { streamLanguages, type StreamLanguage } from '@shared/browse';
 import type { SettingsTab } from '@shared/ipc';
 import { qualityPreferences } from '@shared/quality';
 import type { PlayerSettings, PrivacySettings as PrivacyChoices, Settings } from '@shared/settings';
@@ -21,11 +22,13 @@ import {
   type BackgroundTone,
 } from '@shared/theme';
 import { Icon, Intro, Segmented } from '../components';
+import { languageName } from '../components/filters';
 import { BlockerSettings } from './BlockerSettings';
+import { DataSettings } from './DataSettings';
 import { FormSection, PickerRow, ToggleRow } from './form';
 import { ReplaySettings } from './ReplaySettings';
 import { useRadioGroup } from '../components/useRadioGroup';
-import { useLibrary } from '../useLibrary';
+import { useHistoryToClear, useLibrary } from '../useLibrary';
 import './settings.css';
 
 const lastTabKey = 'lurk.settingsTab';
@@ -46,6 +49,8 @@ const tabs: { id: SettingsTab; icon: typeof Palette }[] = [
   { id: 'blocker', icon: ShieldHalf },
   // The reference's hand.raised; its shield is the intro's.
   { id: 'privacy', icon: Hand },
+  // The reference's externaldrive.
+  { id: 'data', icon: HardDrive },
 ];
 
 export function SettingsApp({ initialSettings, initialTab }: { initialSettings: Settings; initialTab: SettingsTab }) {
@@ -106,10 +111,11 @@ export function SettingsApp({ initialSettings, initialTab }: { initialSettings: 
       </div>
       <div className="settings-panel" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
         {tab === 'appearance' ? <AppearanceSettings appearance={settings.appearance} /> : null}
-        {tab === 'playback' ? <PlaybackSettings player={settings.player} /> : null}
+        {tab === 'playback' ? <PlaybackSettings player={settings.player} language={settings.browse.language} /> : null}
         {tab === 'replay' ? <ReplaySettings player={settings.player} /> : null}
         {tab === 'blocker' ? <BlockerSettings blocker={settings.blocker} /> : null}
         {tab === 'privacy' ? <PrivacySettings privacy={settings.privacy} /> : null}
+        {tab === 'data' ? <DataSettings /> : null}
       </div>
     </div>
   );
@@ -223,10 +229,11 @@ function AppearanceSettings({ appearance }: { appearance: Appearance }) {
 }
 
 /**
- * "Wiedergabe", as the macOS app's playback settings: Video (preferred quality, low latency), live
+ * "Wiedergabe", as the macOS app's playback settings: Video (preferred quality, low latency), the
+ * stream language (the same choice as in the headers of Entdecken and a category) and the live
  * preview, raids, chat and notifications. Its "Anbieter" section arrives with Kick and YouTube.
  */
-function PlaybackSettings({ player }: { player: PlayerSettings }) {
+function PlaybackSettings({ player, language }: { player: PlayerSettings; language: StreamLanguage }) {
   const { t } = useTranslation('settings');
   const set = (patch: Partial<PlayerSettings>) => void window.lurk.settings.update({ player: patch });
   return (
@@ -252,6 +259,13 @@ function PlaybackSettings({ player }: { player: PlayerSettings }) {
         />
       </FormSection>
       <FormSection title={t('playback.browseSection')}>
+        <PickerRow
+          label={t('playback.languageLabel')}
+          options={streamLanguages}
+          value={language}
+          title={languageName((key) => t(`browse:${key}`))}
+          onChange={(language) => void window.lurk.settings.update({ browse: { language } })}
+        />
         <ToggleRow
           label={t('playback.hoverPreview')}
           note={t('playback.hoverPreviewNote')}
@@ -303,6 +317,7 @@ function PlaybackSettings({ player }: { player: PlayerSettings }) {
 function PrivacySettings({ privacy }: { privacy: PrivacyChoices }) {
   const { t } = useTranslation('settings');
   const library = useLibrary();
+  const historyToClear = useHistoryToClear();
   const set = (patch: Partial<PrivacyChoices>) => void window.lurk.settings.update({ privacy: patch });
   return (
     <div className="form">
@@ -330,7 +345,7 @@ function PrivacySettings({ privacy }: { privacy: PrivacyChoices }) {
           <button
             type="button"
             className="button button-destructive"
-            disabled={!library?.history.length}
+            disabled={!historyToClear}
             onClick={() => void window.lurk.library.clearHistory()}
           >
             {t('privacy.clearHistory')}

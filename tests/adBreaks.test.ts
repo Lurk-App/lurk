@@ -250,6 +250,7 @@ describe('watch time', () => {
     ).toEqual(['3', '2']);
     const live = (id: string, viewers: number) => ({
       ref: { id, login: id, displayName: id, profileImageURL: null },
+      followers: null,
       stream: { id: `s${id}`, title: `Stream ${id}`, viewersCount: viewers, game: null } as never,
       lastLiveAt: null,
     });

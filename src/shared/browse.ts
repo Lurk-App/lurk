@@ -30,9 +30,18 @@ export interface BrowseStream {
   broadcaster: ChannelRef;
 }
 
-export interface CategoryWithTags extends Game {
-  tagIds: string[];
+/** A content tag of categories: a genre such as "Shooter", in the interface language. */
+export interface GameTag {
+  id: string;
+  name: string;
 }
+
+export interface CategoryWithTags extends Game {
+  tags: GameTag[];
+}
+
+/** The longest tag Lurk asks Twitch for: the field takes no more, and the main process refuses it. */
+export const maxTagLength = 50;
 
 export function isMusic(game: { name: string }): boolean {
   const name = game.name.toLowerCase();
@@ -57,6 +66,25 @@ export function mergeStreams(lists: BrowseStream[][], sort: StreamSort): BrowseS
   return sortStreams(unique, sort).slice(0, 100);
 }
 
+const hasTag = (game: CategoryWithTags, id: string): boolean => game.tags.some((tag) => tag.id === id);
+
+/** Whether a category belongs to a content type (esports cannot be told from a category). */
+export function matchesContent(content: ContentType, game: CategoryWithTags): boolean {
+  switch (content) {
+    case 'all':
+    case 'esports':
+      return true;
+    case 'irl':
+      return hasTag(game, irlTag);
+    case 'creative':
+      return hasTag(game, creativeTag) && !isMusic(game);
+    case 'music':
+      return hasTag(game, creativeTag) && isMusic(game);
+    case 'games':
+      return !hasTag(game, irlTag) && !hasTag(game, creativeTag);
+  }
+}
+
 /** The categories of a content type, from the top categories (as the macOS app filters them). */
 export function categoriesOfType<T extends CategoryWithTags>(
   content: ContentType,
@@ -73,7 +101,7 @@ export function categoriesOfType<T extends CategoryWithTags>(
     case 'music':
       return tagged(creativeTag).filter(isMusic);
     case 'games':
-      return all.filter((game) => !game.tagIds.includes(irlTag) && !game.tagIds.includes(creativeTag));
+      return all.filter((game) => matchesContent('games', game));
     case 'esports':
       return all;
   }
@@ -94,7 +122,51 @@ export function rankByStreams<T extends CategoryWithTags>(
   const byId = new Map(known.map((game) => [game.id, game]));
   return [...viewers.entries()]
     .sort((a, b) => b[1] - a[1])
-    .map(([id, count]) => byId.get(id) ?? { ...games.get(id)!, boxArtURL: null, viewersCount: count, tagIds: [] });
+    .map(([id, count]) => byId.get(id) ?? { ...games.get(id)!, boxArtURL: null, viewersCount: count, tags: [] });
+}
+
+/** The genres of these categories, once each, by name; without IRL and Creative, the content types. */
+export function genresOf(games: CategoryWithTags[], language: string): GameTag[] {
+  const byId = new Map(games.flatMap((game) => game.tags).map((tag) => [tag.id, tag]));
+  byId.delete(irlTag);
+  byId.delete(creativeTag);
+  return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name, language));
+}
+
+/** A genre's name for comparing: without its case, and "ä" one character, also when pasted as two. */
+const folded = (name: string): string => name.normalize('NFC').toLowerCase();
+
+/** The genre called so, whatever the case; null for an unknown one. */
+export function findGenre(genres: readonly GameTag[], input: string): GameTag | null {
+  const name = folded(input.trim());
+  return genres.find((genre) => folded(genre.name) === name) ?? null;
+}
+
+/**
+ * The genres whose name holds `query`, in their order. The one called exactly so comes first: the
+ * first suggestion is marked, and "Shooter" with Return must not choose "Egoshooter" (the macOS app
+ * does).
+ */
+export function suggestGenres(genres: readonly GameTag[], query: string): GameTag[] {
+  const text = folded(query.trim());
+  const exact = findGenre(genres, query);
+  const others = genres.filter((genre) => genre !== exact && folded(genre.name).includes(text));
+  return exact ? [exact, ...others] : others;
+}
+
+/**
+ * A content type's categories of one genre: those already listed, then the genre's own (Twitch lists
+ * up to 100) that belong to the content type.
+ */
+export function ofGenre(
+  content: ContentType,
+  listed: CategoryWithTags[],
+  tagged: CategoryWithTags[],
+  genreId: string,
+): CategoryWithTags[] {
+  const kept = listed.filter((game) => hasTag(game, genreId));
+  const known = new Set(kept.map((game) => game.id));
+  return [...kept, ...tagged.filter((game) => !known.has(game.id) && matchesContent(content, game))];
 }
 
 export function isStreamSort(value: unknown): value is StreamSort {

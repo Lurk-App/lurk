@@ -64,6 +64,12 @@
   },
   "categories": {
     "allTopics": "Games and topics",
+    "genreLabel": "Genre filter",
+    "genrePlaceholder": "Search a genre, e.g. Shooter",
+    "genreRemove": "Remove genre filter",
+    "genreRemoveNamed": "Remove genre filter “{{tag}}”",
+    "genreSearching": "Searching genres …",
+    "genreSuggestions": "Genre suggestions",
     "emptyText": "No category matches this selection."
   },
   "search": {
@@ -74,8 +80,10 @@
     "categories_other": "{{count, number}} categories",
     "categoriesSection": "Categories",
     "channelsSection": "Channels",
-    "noChannels": "No channels found for “{{term}}”.",
+    "noChannels": "No channel is called exactly “{{term}}”. Enter the name as it appears in the address twitch.tv/name.",
     "failedTitle": "Search failed",
+    "channelsFailed": "Twitch is not answering the channel search right now.",
+    "categoriesFailed": "Twitch is not answering the category search right now.",
     "live": "Live",
     "offline": "Offline",
     "followers": "{{value}} followers"
@@ -144,7 +152,7 @@
     "offline": "Offline",
     "lastLive": "Last live {{when}}",
     "emptyTitle": "No subscriptions yet",
-    "emptyText": "Subscribe to channels with “Subscribe” – no account needed. Or search for your favourite channels at the top left.",
+    "emptyText": "Subscribe to channels with “Subscribe” – no account needed. Or enter a channel's exact name or twitch.tv link at the top left.",
     "discover": "Discover streams"
   }
 }

@@ -14,10 +14,12 @@
   "back": "Zurück",
   "resizeSidebar": "Breite der Seitenleiste",
   "search": {
-    "placeholder": "Kanal oder Kategorie suchen",
+    "placeholder": "Kanalname oder Kategorie",
     "label": "Suche",
     "clear": "Suche leeren",
     "searching": "Suche …",
+    "noChannels": "Kein Kanal heißt genau so.",
+    "channelsFailed": "Twitch beantwortet die Kanalsuche gerade nicht.",
     "suggestions": "Vorschläge",
     "live": "Live",
     "offline": "Offline",
@@ -38,6 +40,19 @@
     "categories": "Kategorien",
     "history": "Verlauf",
     "clip": "Clip"
+  },
+  "dataFile": {
+    "setAside": "Lurk konnte {{data, list}} nicht lesen und beginnt ohne sie.",
+    "blocked": "Lurk kann {{data, list}} nicht lesen, beginnt ohne sie und speichert dort bis zum nächsten Start nichts.",
+    "settingsReset": "Die Einstellungen stehen wieder auf Standard – bitte prüfe „{{tab}}“.",
+    "kept_one": "Die alte Datei ist unter neuem Namen aufbewahrt.",
+    "kept_other": "Die alten Dateien sind unter neuen Namen aufbewahrt.",
+    "data": {
+      "library": "Abos, Verlauf, Videopositionen und Sehzeit",
+      "settings": "die Einstellungen",
+      "userFilters": "deine eigenen Filter",
+      "blockerTotals": "die Statistik des Werbeblockers"
+    }
   },
   "placeholder": {
     "title": "Noch nicht da",

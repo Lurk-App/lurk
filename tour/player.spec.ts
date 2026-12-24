@@ -1,6 +1,6 @@
 // Tour, part "player": plays the most watched live Twitch stream, opened through the search like a
-// user would, then the next one with the Video settings changed, an offline channel from the
-// search's results, and picture-in-picture last; watches Lurk's real raid connection (Twitch's
+// user would, then the next one with the Video settings changed, an offline channel that the search
+// finds by its "@name", and picture-in-picture last; watches Lurk's real raid connection (Twitch's
 // Hermes) on the way – tour/raids.spec.ts plays Hermes itself. Needs network (as the GitHub runners
 // have). Screenshots in tour/out/<platform>/.
 
@@ -30,18 +30,24 @@ import {
   channelShown,
   chooseQuality,
   enterPictureInPicture,
+  filterFailedOnly,
   front,
   leavePictureInPicture,
+  noteTwitch,
+  offlineChannel,
   pictureInPicture,
   playFromSearch,
   searchableLiveStreams,
   shown,
+  type TourTwitch,
+  type TwitchNotes,
 } from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 let app: ElectronApplication;
 let page: Page;
 let dataDir: string;
+let twitch: TwitchNotes;
 let player: typeof enPlayer;
 let shell: typeof enShell;
 let browse: typeof enBrowse;
@@ -108,11 +114,14 @@ test.beforeAll(async () => {
   // The file's one https handler (D19), everything passed through to Twitch: it notes usher's playlist
   // requests and the reads of their audio-only playlists, and rewrites Twitch's answers to the
   // minute's question about the playing channel while a step switches that on.
-  await app.evaluate(({ net, session }) => {
+  twitch = await noteTwitch(app);
+  await app.evaluate(({ session }) => {
+    const { tourTwitch } = globalThis as unknown as { tourTwitch: TourTwitch };
     const state: TourHttps = { ushers: [], refresh: null };
     (globalThis as unknown as { tourHttps: TourHttps }).tourHttps = state;
     session.defaultSession.protocol.handle('https', async (request) => {
       const url = new URL(request.url);
+      tourTwitch.asked(request.url);
       const usher: Usher | null =
         url.host === 'usher.ttvnw.net'
           ? {
@@ -127,7 +136,7 @@ test.beforeAll(async () => {
       if (usher) state.ushers.push(usher);
       const address = `${url.origin}${url.pathname}`;
       for (const noted of state.ushers) if (noted.audio === address) noted.audioReads += 1;
-      const response = await net.fetch(request, { bypassCustomProtocolHandlers: true });
+      const response = await tourTwitch.fetch(request);
       if (usher && response.ok) {
         const lines = (await response.clone().text()).split('\n').map((line) => line.trim());
         usher.variants = lines
@@ -153,7 +162,8 @@ test.beforeAll(async () => {
         .json()
         .catch(() => null)) as { data?: { user?: User & { lastBroadcast?: unknown } } } | null;
       const user = body?.data?.user;
-      // Only the player's question about a channel asks for the stream's preview and the last broadcast.
+      // Only the player's question about a channel asks for the stream's preview and the last broadcast,
+      // not the search's for the same channel.
       if (user?.login !== refresh.login || !user.stream?.previewImageURL || !('lastBroadcast' in user)) return response;
       if (refresh.mode === 'ended') user.stream = null;
       else user.stream.title = refresh.title;
@@ -166,6 +176,8 @@ test.beforeAll(async () => {
   });
   mkdirSync(screenshots, { recursive: true });
 });
+
+test.afterEach(() => filterFailedOnly(page, 0));
 
 test.afterAll(async () => {
   if (app) {
@@ -213,18 +225,20 @@ const ushers = () =>
   app.evaluate(() => (globalThis as unknown as { tourHttps: TourHttps }).tourHttps.ushers) as Promise<Usher[]>;
 
 test('a live channel from the search opens the player and plays', async () => {
-  await playFromSearch(page, login);
+  await playFromSearch(page, twitch, login);
   await expect(page.getByRole('region', { name: player.player })).toBeVisible();
   // The picture runs: the playhead moves.
   await expect
     .poll(() => video().evaluate((element: HTMLVideoElement) => element.currentTime), { timeout: 60_000 })
     .toBeGreaterThan(2);
   await expect(page.locator('.info-strip')).toContainText(shell.search.viewers.split(' ')[1]!);
-  expect(await page.title()).not.toBe('Lurk');
+  // The player names the window: the channel, as Twitch writes it.
+  const name = (await page.locator('.info-strip .link').first().textContent())!.trim();
+  await expect.poll(() => page.title()).toBe(name);
   // Low latency is on by default, as on macOS: the player's own session ("embed" while the blocker
   // is on) asks usher for fast_bread=true.
   const own = (await ushers()).filter((usher) => usher.login === login && usher.type === 'embed');
-  expect(own.length, `usher requests of ${login}'s own session`).toBeGreaterThan(0);
+  expect(own.length, "usher requests of the channel's own session").toBeGreaterThan(0);
   expect([...new Set(own.map((usher) => usher.fastBread))]).toEqual(['true']);
   // Raids, as the macOS app's self-test "Raid-Ereignisse": once the stream plays, Lurk subscribes to
   // the channel's raids, and Twitch confirms it.
@@ -256,7 +270,7 @@ test('the chat connects, shows messages and emotes as images', async () => {
     .then(() => true)
     .catch(() => false);
   if (!shown) {
-    await playFromSearch(page, second);
+    await playFromSearch(page, twitch, second);
     await expect(panel.getByRole('img', { name: chat.connected })).toBeVisible({ timeout: 20_000 });
   }
   await expect(emote).toBeVisible({ timeout: 60_000 });
@@ -348,7 +362,7 @@ test('a stream started now plays the preferred quality, its own session without 
   const playing = ((await page.locator('.chat-channel').textContent()) ?? '').trim().replace(/^#/, '');
   const next = playing === second ? login : second;
   const before = (await ushers()).length;
-  await playFromSearch(page, next);
+  await playFromSearch(page, twitch, next);
   // As on macOS, only the player's own session follows the switch ("embed" while the blocker is on);
   // its second source ("popout") still asks for low latency.
   await expect
@@ -383,7 +397,7 @@ test('a stream started now plays the preferred quality, its own session without 
     null,
   );
   const expected = (widest(variants.filter((entry) => entry.height <= 480)) ?? smallest)?.height;
-  expect(expected, `the variants of ${next}'s session`).toBeGreaterThan(0);
+  expect(expected, "the variants of the channel's session").toBeGreaterThan(0);
   expect(Number(/(\d{3,4})p/.exec((await quality.textContent()) ?? '')?.[1])).toBe(expected);
   await expect
     .poll(() => video().evaluate((element: HTMLVideoElement) => element.videoHeight), { timeout: 20_000 })
@@ -441,7 +455,7 @@ async function expectAudioOnly(who: string, from = 0): Promise<void> {
   await page.getByRole('region', { name: player.player }).hover();
   await expect(quality).toHaveText(player.audioOnly);
   const session = await ownSession(who, from);
-  expect(session?.audio, `the audio-only variant of ${who}'s session`).toBeTruthy();
+  expect(session?.audio, "the audio-only variant of the channel's session").toBeTruthy();
   const reads = session!.audioReads;
   await expect
     .poll(async () => (await ownSession(who, from))?.audioReads ?? 0, {
@@ -464,7 +478,7 @@ test('"Nur Audio" from the bar plays the audio-only playlist without a picture, 
   expect(listed[0]).toBe(player.auto);
   expect(listed.at(-1)).toBe(player.audioOnly);
   const levels = listed.slice(1, -1);
-  expect(levels.length, `the video levels of ${who}'s stream`).toBeGreaterThan(0);
+  expect(levels.length, "the stream's video levels").toBeGreaterThan(0);
   for (const level of levels) expect(level).toMatch(/^\d{3,4}p/);
   const heights = levels.map((level) => Number(/^(\d{3,4})p/.exec(level)?.[1]));
   expect(heights, 'the video levels, tallest first').toEqual([...heights].sort((a, b) => b - a));
@@ -500,7 +514,7 @@ test('with "Nur Audio" preferred, a stream starts with sound alone; a level brin
   const playing = ((await page.locator('.chat-channel').textContent()) ?? '').trim().replace(/^#/, '');
   const next = playing === second ? login : second;
   const before = (await ushers()).length;
-  await playFromSearch(page, next);
+  await playFromSearch(page, twitch, next);
   await expectAudioOnly(next, before);
   // A level from the bar brings the picture back in that very variant: the smallest, the last video
   // level ("Nur Audio" again changes nothing and answers with the menu).
@@ -860,12 +874,16 @@ test('the info strip leads to the channel page, Back returns to the player', asy
   // The channel page asks Twitch for the channel again; "Erneut versuchen" asks once more when
   // Twitch answers "service error" (as the player's did, CI 2026-11-24), up to three times.
   test.setTimeout(180_000);
+  const name = (await page.locator('.info-strip .link').first().textContent())!.trim();
   await page.locator('.info-strip .link').first().click();
   // The channel page (part 5b): avatar beside the header.
   await channelShown(page);
+  // The player has gone and its title with it; the window is called like the channel's page.
+  await expect.poll(() => page.title()).toBe(name);
   // Exact: the live title ("WE'RE BACK") or a video's title may contain the word too.
   await page.getByRole('button', { name: shell.back, exact: true }).click();
   await expect(page.getByRole('region', { name: player.player })).toBeVisible();
+  await expect.poll(() => page.title()).toBe(name);
 });
 
 test('the stage stays dark in light mode', async () => {
@@ -883,32 +901,27 @@ test('the stage stays dark in light mode', async () => {
 });
 
 test('beside an offline channel the chat shows too, also in fullscreen', async () => {
-  // Two terms; a search Twitch fails is asked again (shown). Within the file's 120 s per test (D19):
-  // when Twitch fails again and again, the step fails and the tour is run again.
+  // A search Twitch fails is asked again (shown). Within the file's 120 s per test (D19): when Twitch
+  // fails again and again, the step fails and the tour is run again.
+  const { login: offline, displayName: name } = await offlineChannel(page);
+  // Typed as a mention: no channel's name has the "@", so the window's title at the end can only be the
+  // term's.
+  const term = `@${offline}`;
   const search = page.getByRole('combobox', { name: shell.search.label, exact: true });
   const row = front(page)
     .locator('.channel-row')
     .filter({ hasNot: page.locator('.live-badge') })
     .first();
-  for (const term of ['zzzlurktour', 'lurk']) {
-    await search.fill(term);
-    await search.press('Enter');
-    await expect(
-      front(page).getByRole('heading', {
-        level: 1,
-        name: browse.search.title.replace('{{term}}', term),
-        exact: true,
-      }),
-    ).toBeVisible();
-    await shown(
-      page,
-      front(page).getByRole('heading', { level: 2, name: new RegExp(browse.search.channelsSection) }),
-      10_000,
-    );
-    if (await row.isVisible()) break;
-  }
-  await expect(row).toBeVisible({ timeout: 10_000 });
-  const name = ((await row.locator('.tile-title').textContent()) ?? '').trim();
+  const results = front(page).getByRole('heading', {
+    level: 1,
+    name: browse.search.title.replace('{{term}}', term),
+    exact: true,
+  });
+  await search.fill(term);
+  await search.press('Enter');
+  await expect(results).toBeVisible();
+  await shown(page, row, 10_000);
+  await expect(row.locator('.tile-title')).toHaveText(name);
   // The system menu: the tour picks "Ansehen" (Playwright cannot click it). Only the row's menu is
   // answered; the app menu, rebuilt on a settings change meanwhile, passes through.
   await app.evaluate(({ Menu }, label) => {
@@ -928,6 +941,7 @@ test('beside an offline channel the chat shows too, also in fullscreen', async (
   await row.click({ button: 'right' });
   // The offline view; "Erneut versuchen" when Twitch fails the channel's question (a person asks again).
   await shown(page, page.getByRole('heading', { name: player.offline.replace('{{name}}', name), exact: true }), 10_000);
+  await expect.poll(() => page.title()).toBe(name);
   // As the macOS app: the chat stands beside every live channel, offline too; no bar without a stream.
   const panel = page.getByRole('complementary', { name: chat.title });
   await expect(panel).toBeVisible();
@@ -935,6 +949,7 @@ test('beside an offline channel the chat shows too, also in fullscreen', async (
   await expect(page.locator('.control-bar')).toHaveCount(0);
   // It is that channel's chat.
   const chatLogin = ((await panel.locator('.chat-channel').textContent()) ?? '').trim().replace(/^#/, '');
+  expect(chatLogin).toBe(offline);
   const details = await askAgain(() => page.evaluate((who) => window.lurk.twitch.channel(who), chatLogin));
   expect(details?.ref.displayName).toBe(name);
   await page.screenshot({ path: path.join(screenshots, 'player-offline-chat.png') });
@@ -955,6 +970,9 @@ test('beside an offline channel the chat shows too, also in fullscreen', async (
   expect(hermes).toHaveLength(hermesBefore);
   await expect.poll(() => openHermes().length).toBe(0);
   await page.getByRole('button', { name: shell.back, exact: true }).click();
+  // The search again, and the window is called like its term.
+  await expect(results).toBeVisible();
+  await expect.poll(() => page.title()).toBe(term);
 });
 
 test('picture-in-picture from the video: the shield keeps it, another channel and "Zurück" end it', async () => {
@@ -965,7 +983,7 @@ test('picture-in-picture from the video: the shield keeps it, another channel an
   const source = () => video().evaluate((element: HTMLVideoElement) => element.currentSrc);
   const time = () => video().evaluate((element: HTMLVideoElement) => element.currentTime);
   try {
-    await playFromSearch(page, login);
+    await playFromSearch(page, twitch, login);
     await enterPictureInPicture(page);
     // The shield's switch attaches the stream anew to the same video, off and on: the window stays,
     // without leaving it for a moment, and the stream plays on in it. Timed from the new attach's
@@ -992,7 +1010,7 @@ test('picture-in-picture from the video: the shield keeps it, another channel an
     await page.keyboard.press('Escape');
     await expect(popover).toBeHidden();
     // Another channel takes the player's place: the window closes with the stream it showed.
-    await playFromSearch(page, second);
+    await playFromSearch(page, twitch, second);
     await expect.poll(() => pictureInPicture(page)).toEqual({ stream: false, open: false, left: 1 });
     // "Zurück" leaves the player: the window closes too.
     await enterPictureInPicture(page);
