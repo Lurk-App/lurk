@@ -6,6 +6,7 @@
 // replaces the first without a word.
 
 import { app, session, type Session } from 'electron';
+import { disabledFeatures } from '@shared/network';
 import { blocker } from './blocker';
 import { devPolicyFor, restrictPermissions } from './security';
 
@@ -13,6 +14,13 @@ const web = { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] };
 
 /** Must run before the app is ready: from then on no session exists without the rules. */
 export function guardNetwork(): void {
+  // Chromium reports failed requests to an address the service names (Network Error Logging), past the
+  // network filter. The refused permissions stop that too, each alone.
+  const { commandLine } = app;
+  commandLine.appendSwitch(
+    'disable-features',
+    disabledFeatures(commandLine.getSwitchValue('disable-features'), ['Reporting', 'NetworkErrorLogging']),
+  );
   app.on('session-created', guard);
 }
 

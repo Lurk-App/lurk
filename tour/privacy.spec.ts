@@ -24,8 +24,19 @@ const subscribed = () =>
     JSON.stringify({ subscriptions: [{ ...channel, addedAt: '2026-01-01T00:00:00Z' }] }),
   );
 
+/** Asks for a report about every answer, also the good ones (Network Error Logging). */
+const reportAll = {
+  'Report-To': JSON.stringify({
+    group: 'tour',
+    max_age: 3600,
+    endpoints: [{ url: 'https://reports.lurk.invalid/tour' }],
+  }),
+  NEL: JSON.stringify({ report_to: 'tour', max_age: 3600, success_fraction: 1, failure_fraction: 1 }),
+};
+
 function answer({ host }: Asked): Answer {
   if (host === 'gql.twitch.tv') return json({ data: { users: [{ ...channel, stream: null, lastBroadcast: null }] } });
+  if (host.endsWith('reporting.lurk.invalid')) return { headers: reportAll };
   return json({});
 }
 
@@ -94,4 +105,22 @@ test('every session has the network filter and no spell checker, a later one too
   const rules = { spellChecker: false, free: 200, listed: 'Error: net::ERR_BLOCKED_BY_CLIENT' };
   expect(sessions).toEqual({ default: rules, follows: rules, later: rules, kept: rules });
   expect(server.asked.map(({ host }) => host)).not.toContain('ad.doubleclick.net');
+});
+
+test('Chromium reports no request to an address a service names', async () => {
+  await start('--short-reporting-delay');
+  await app.evaluate(async ({ net, session }) => {
+    await net.fetch('https://default.reporting.lurk.invalid/');
+    // The refused permissions stop the reports as well: without them, only the switch does.
+    const bare = session.fromPartition('tour-bare');
+    bare.setPermissionRequestHandler(null);
+    bare.setPermissionCheckHandler(null);
+    await bare.fetch('https://bare.reporting.lurk.invalid/');
+  });
+  // Without the switch the report came within a second.
+  await page.waitForTimeout(4000);
+  expect(server.asked.map(({ host }) => host)).toEqual([
+    'default.reporting.lurk.invalid',
+    'bare.reporting.lurk.invalid',
+  ]);
 });
