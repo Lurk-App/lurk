@@ -80,6 +80,8 @@ type Usher = {
   audio: string | null;
   audioReads: number;
 };
+/** Every request that left Lurk since the file's start, and the hosts of those that carried a cookie. */
+type Sent = { requests: number; withCookie: string[] };
 /** The state of the file's one https handler (D19), switched through app.evaluate. */
 type TourHttps = { ushers: Usher[]; refresh: Refresh | null };
 
@@ -117,6 +119,14 @@ test.beforeAll(async () => {
   // minute's question about the playing channel while a step switches that on.
   twitch = await noteTwitch(app);
   await app.evaluate(({ session }) => {
+    const sent: Sent = { requests: 0, withCookie: [] };
+    (globalThis as unknown as { tourSent: Sent }).tourSent = sent;
+    // Only watches; the events that can change a request belong to Lurk (src/main/network.ts).
+    session.defaultSession.webRequest.onSendHeaders(({ url, requestHeaders }) => {
+      sent.requests += 1;
+      const cookie = Object.keys(requestHeaders).some((name) => name.toLowerCase() === 'cookie');
+      if (cookie) sent.withCookie.push(new URL(url).host);
+    });
     const { tourTwitch } = globalThis as unknown as { tourTwitch: TourTwitch };
     const state: TourHttps = { ushers: [], refresh: null };
     (globalThis as unknown as { tourHttps: TourHttps }).tourHttps = state;
@@ -974,6 +984,16 @@ test('beside an offline channel the chat shows too, also in fullscreen', async (
   // The search again, and the window is called like its term.
   await expect(results).toBeVisible();
   await expect.poll(() => page.title()).toBe(term);
+});
+
+test('no request of all this carried a cookie, and none was kept', async () => {
+  const { sent, kept } = await app.evaluate(async ({ session }) => ({
+    sent: (globalThis as unknown as { tourSent: Sent }).tourSent,
+    kept: (await session.defaultSession.cookies.get({})).map(({ domain }) => domain),
+  }));
+  // A stream, its chat and its pictures are hundreds of requests.
+  expect(sent.requests).toBeGreaterThan(50);
+  expect({ withCookie: sent.withCookie, kept }).toEqual({ withCookie: [], kept: [] });
 });
 
 test('picture-in-picture from the video: the shield keeps it, another channel and "Zurück" end it', async () => {
