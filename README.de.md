@@ -23,7 +23,7 @@ und wird von ihnen nicht unterstützt.
 
 ## Entwicklung
 
-Nötig ist [Node.js](https://nodejs.org/) 22.12 oder neuer.
+Nötig ist [Node.js](https://nodejs.org/) 22.13 oder neuer.
 
 ```bash
 npm ci

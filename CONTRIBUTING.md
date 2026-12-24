@@ -5,7 +5,7 @@ change gets merged.
 
 ## Set up
 
-You need Node.js 22.12 or newer (`.nvmrc` names the version CI uses).
+You need Node.js 22.13 or newer (`.nvmrc` names the version CI uses).
 
 ```bash
 npm ci
