@@ -127,6 +127,8 @@ export interface EngineCallbacks {
    * viewer is in a video (s), also when that place never came; null for a live stream.
    */
   onFatal(cause: string, place: number | null): void;
+  /** The live stream has ended, and what is left of it can no longer be loaded: everything has stopped. */
+  onOver?(): void;
   /**
    * The filter failed: what plays restarts unfiltered, and stays so for this player (the macOS app's
    * blockerFailed). The page hands it to the next player of the same target ("Erneut versuchen").
@@ -1449,6 +1451,7 @@ export class PlayerEngine {
       onBackup: this.source === 'backup',
       showing: showing !== null,
       primaryEdgeHasAd: primary !== null && edgeHasAd(primary),
+      ended: this.raw?.ended === true,
       rebuildsLeft: this.rebuilds.available,
     });
     switch (step) {
@@ -1486,6 +1489,9 @@ export class PlayerEngine {
         if (showing) this.failedCandidates.add(showing.ref.id);
         this.returnToPrimary();
         break;
+      case 'over':
+        this.fail(true);
+        break;
       case 'fatal':
         this.fail();
         break;
@@ -1513,8 +1519,8 @@ export class PlayerEngine {
     this.failureWatcher = variant ? new PlaylistWatcher(variant.url).start() : null;
   }
 
-  /** The ladder's last rung: everything stops, and the page shows the error. */
-  private fail(): void {
+  /** The ladder's last rung, or the stream is over: everything stops, and the page says so. */
+  private fail(over = false): void {
     if (this.stopped) return;
     this.failed = true;
     window.clearInterval(this.adTimer);
@@ -1542,7 +1548,8 @@ export class PlayerEngine {
       this.showing = null;
       this.callbacks.onDetourEnd?.();
     }
-    this.callbacks.onFatal(this.failure, this.isVideo ? this.startPosition : null);
+    if (over) this.callbacks.onOver?.();
+    else this.callbacks.onFatal(this.failure, this.isVideo ? this.startPosition : null);
   }
 
   private stopListening(): void {

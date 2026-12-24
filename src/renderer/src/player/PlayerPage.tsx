@@ -254,6 +254,7 @@ export function PlayerPage({
         setFailure(null);
         setPhase('failed');
       },
+      onOver: () => !cancelled && setPhase('offline'),
       // As the macOS app: once per player and channel, as a warning; the stream restarts unfiltered.
       onFilterFailed: () => {
         if (cancelled) return;

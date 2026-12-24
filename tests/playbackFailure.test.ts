@@ -377,6 +377,7 @@ describe('the failure ladder (the macOS app order)', () => {
     onBackup: false,
     showing: false,
     primaryEdgeHasAd: false,
+    ended: false,
     rebuildsLeft: true,
   };
 
@@ -424,8 +425,19 @@ describe('the failure ladder (the macOS app order)', () => {
     expect(fallbackStep({ ...base, rebuildsLeft: false, showing: true })).toBe('fatal');
   });
 
+  it('ends without blaming anyone once the stream is over', () => {
+    expect(fallbackStep({ ...base, ended: true })).toBe('over');
+    expect(fallbackStep({ ...base, ended: true, onBackup: true })).toBe('over');
+    expect(fallbackStep({ ...base, ended: true, primaryEdgeHasAd: true, rebuildsLeft: false })).toBe('over');
+    // A hidden break first runs out; the end of another channel is not the stream's.
+    expect(fallbackStep({ ...base, ended: true, hiding: true })).toBe('hideAfterFailure');
+    expect(fallbackStep({ ...base, ended: true, showing: true, filtering: false })).toBe('leaveDetour');
+  });
+
   it('has no ladder for a video or a preview', () => {
     expect(fallbackStep({ ...base, livePlayer: false })).toBe('fatal');
+    // A video's playlist always has its end tag.
+    expect(fallbackStep({ ...base, livePlayer: false, ended: true })).toBe('fatal');
     expect(fallbackStep({ ...base, livePlayer: false, hiding: true, primaryEdgeHasAd: true })).toBe('fatal');
   });
 });

@@ -221,6 +221,7 @@ async function play(
     onSourceSwitch: () => tell('second source'),
     onDetour: () => tell('other channel'),
     onDetourEnd: () => tell('back'),
+    onOver: () => tell('over'),
   };
   const engine = new PlayerEngine(video as unknown as HTMLVideoElement, callbacks);
   const target: PlayTarget = kind === 'live' ? { kind, login: 'channel' } : { kind, id: '1' };
@@ -1323,5 +1324,26 @@ describe('a stream nobody can see', () => {
     at(40, hide);
     at(630, show);
     expect(await play('live', 800)).toEqual([]);
+  });
+
+  it('plays the last seconds of a stream that ended meanwhile, as in a window that can be seen', async () => {
+    endsAt = 300;
+    at(30, hide);
+    at(900, show);
+    expect(await play('live', 902)).toEqual([]);
+    // Its last segment ends at 330 on the picture's clock, which began with 30 s of stream.
+    expect(seenVideo.currentTime).toBeGreaterThan(320);
+    expect(seenVideo.currentTime).toBeLessThan(332);
+  });
+
+  it('says that the stream is over when it ended meanwhile and its segments are gone', async () => {
+    endsAt = 300;
+    segment = (seconds) => {
+      seenVideo.loaded = { length: 1, start: () => 0, end: () => 200 };
+      return seconds > 300 ? 404 : 200;
+    };
+    at(30, hide);
+    at(900, show);
+    expect(causes(await play('live', 1100))).toEqual(['over']);
   });
 });

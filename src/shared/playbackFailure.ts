@@ -280,6 +280,8 @@ export function retryUnanswered(
 export type FallbackStep =
   /** A failure while the break is already hidden: it stays hidden, its end read in the background. */
   | 'hideAfterFailure'
+  /** The stream is over: the offline panel. */
+  | 'over'
   /** Rung 1: the break at the live edge is hidden. */
   | 'hide'
   /** Rung 2: back to the first source, without the second from then on. */
@@ -307,11 +309,15 @@ export function fallbackStep(input: {
   showing: boolean;
   /** The stream's first source has an ad at its live edge. */
   primaryEdgeHasAd: boolean;
+  /** The playlist of what plays has its end tag. */
+  ended: boolean;
   /** Another rebuild after a failure is allowed (failureRebuilds). */
   rebuildsLeft: boolean;
 }): FallbackStep {
   if (!input.livePlayer) return 'fatal';
   if (input.hiding) return 'hideAfterFailure';
+  // Its last segments go soon after it ends: nothing failed, and nobody is to blame.
+  if (input.ended && !input.showing) return 'over';
   if (!input.rebuildsLeft) return 'fatal';
   if (input.blockerOn && !input.showing && input.primaryEdgeHasAd) return 'hide';
   // While another channel shows, the second source is not what failed.

@@ -396,7 +396,8 @@ Built (stage 1, part 2):
     toast „Werbeblocker konnte diesen Stream nicht filtern – er läuft ungefiltert.“ says so (bottom
     centre like the second source's, the warning symbol in `--warning`, 7 s, once per player and
     channel, not in the blocker's log – as on macOS; on the stage, not among the window's notices); on another channel of the ad-break switch, back to the
-    stream; otherwise the error screen. At most four new starts after failures in 60 s, then the
+    stream; otherwise the error screen (for a stream that is over, the offline panel instead of all this,
+    see below). At most four new starts after failures in 60 s, then the
     error screen. A filtered playlist with nothing but ads (a fresh filter at a break) is asked
     again every 1.5 s for up to 12 s before hls.js gets it, as the macOS app's gateway waits. A live
     playlist whose last segment does not change for 30 s while the picture should move counts as a
@@ -512,7 +513,9 @@ Built (stage 1, part 2):
     title, category, viewers and uptime are asked again every 60 s, as on macOS, without restarting
     the stream; a failed answer changes nothing and shows nothing. Offline: avatar 80, "ist gerade
     offline", "Vergangene Übertragungen ansehen" – also for a live channel whose playlist Twitch no
-    longer has (404: the stream ended since the channel was asked), as on macOS. Failures: the
+    longer has (404: the stream ended since the channel was asked), as on macOS, and, unlike macOS, for a
+    stream that ended while it was on and whose last segments can no longer be loaded, as after a window
+    nobody could see for long; while they can, it plays to its end and the last picture stands. Failures: the
     shared empty state, „Der Stream ließ sich nicht laden“ with "Erneut versuchen"; under the title
     what Twitch answered, in the macOS app's words: „Dieser Inhalt ist nur für Abonnenten oder in
     deiner Region nicht verfügbar.“ (403), „Twitch antwortete mit HTTP 500.“ (another status),

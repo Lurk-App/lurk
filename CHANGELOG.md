@@ -159,6 +159,8 @@ All notable changes to Lurk are listed here. The format follows
   been away, beside a chat that was live, and ad breaks it never showed were counted meanwhile, with wrong
   times. It now goes on at the live edge, and nothing is counted. It still pauses meanwhile, unlike in the
   macOS app: playing on unseen would take about a third of a processor core and keep the display awake.
+- When a stream had ended and its last seconds could no longer be loaded, as after a long time in a hidden
+  window, the player blamed the ad blocker. It now says that the channel is offline.
 - The last changes and up to 30 seconds of watch time were lost when Windows shut down, restarted or
   logged off with Lurk open; Lurk now saves them first (not checked on Windows by hand). A change that
   could not be saved is tried again when Lurk quits.
