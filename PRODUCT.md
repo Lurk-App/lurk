@@ -4,7 +4,7 @@
 
 ## Platform
 
-desktop (Electron app for macOS, Windows and Linux)
+desktop (Electron app for macOS on Apple chips, Windows and Linux)
 
 ## Users
 
@@ -24,17 +24,21 @@ independent, unofficial project, not affiliated with Twitch, Kick or YouTube.
 
 ## Positioning
 
-- **Private by design:** no login, no cookies, no analytics. Everything stays local.
+- **Private by design:** no login, no cookies, no analytics. Everything stays local. The one sign-in
+  there is, for "Von Twitch übernehmen", is optional: it happens in the user's own browser, and Lurk ends
+  it once it has read whom the user follows.
 - **One app, three systems:** the same features on macOS, Windows and Linux.
-- **Planned, as in the macOS app:** instant replay and local clips without re-encoding; ad-break
-  switching to another subscribed channel; "Für dich" and "Clip-Feed"; schedules; Kick and YouTube
-  in the same window; multiview; a built-in blocker that reads uBlock Origin filter syntax.
+- **Ads:** a built-in blocker that reads uBlock Origin filter syntax, and ad-break switching to
+  another subscribed channel.
+- **Planned, as in the macOS app:** instant replay and local clips without re-encoding; "Für dich" and
+  "Clip-Feed"; schedules; Kick and YouTube in the same window; multiview.
 
 ## Operating Context
 
 - Mostly in the evening, often in fullscreen.
 - Chat is read-only beside the stream.
-- Switching channels happens through subscriptions, search and the live list.
+- Switching channels happens through the subscriptions, the lists of live streams, pasted links and the
+  search, as far as Twitch answers it (see "Search").
 - Clips will land as MP4 in the system's videos folder, subfolder `Lurk`.
 
 ## Capabilities and Constraints
@@ -52,12 +56,16 @@ independent, unofficial project, not affiliated with Twitch, Kick or YouTube.
   interface. Lurk plays only playlists it fetched itself (Twitch starts a new session, with its own
   ad schedule, on every fresh request).
 - **No paging:** Twitch allows anonymous paging only with an integrity token. Lurk does not get
-  around that.
+  around that: a list ends with what Twitch sends first, at most 100 streams, videos or categories, and
+  the genre search knows the genres of the 100 most watched categories.
 - **Search:** suggestions come from the subscriptions, at once, and from Twitch's public search; a
-  pasted twitch.tv link (channel, video, clip) opens directly. Since December 2026 Twitch refuses the
-  search for channels without an integrity token, and Lurk does not get around that: by name it finds the
-  subscribed channels and the categories, every other channel opens by its twitch.tv link. The suggestions
-  and "Alle Ergebnisse" say so instead of claiming that there is no such channel.
+  pasted twitch.tv link to a channel or a video opens directly, one to a clip offers twitch.tv until
+  clips are built. Since December 2026 Twitch refuses the search for channels without an integrity
+  token, and Lurk does not get around that: by name the suggestions find the subscribed channels and the
+  categories, "Alle Ergebnisse" only the categories; every other channel opens by its twitch.tv link.
+  Both say so instead of claiming that there is no such channel.
+- **Window place:** the window opens where it was left. On Linux under Wayland only its size comes back,
+  because the system lets no program place its windows.
 - **Appearance:** dark by default; light and "like the system" are optional, as are the background
   tone and the accent. Contrast is tested for every tone in both modes.
 - **Security:** text from outside (chat, titles, names) is only ever inserted as text. The

@@ -110,12 +110,12 @@ All notable changes to Lurk are listed here. The format follows
 - The search said "Keine Kanäle zu „…“ gefunden" and "0 Kanäle" when Twitch had not answered the channel
   search at all – since December 2026 Twitch refuses it, and Lurk does not get around that. The
   suggestions and "Alle Ergebnisse" now say that Twitch does not answer it and name the way that works:
-  the channel's twitch.tv link in the search field. Subscribed channels and categories are still found.
-  "Alle Ergebnisse" offers "Erneut versuchen", also when only the categories are missing, and the
-  suggestions ask again later instead of keeping the refusal until Lurk quits. Without a connection both
-  ask to check it, and the page counts nothing before Twitch has answered. The empty Abos page names the
-  link too, instead of the search. The macOS app's suggestions say nothing, and its page shows Twitch's
-  English message.
+  the channel's twitch.tv link in the search field. The suggestions still find subscribed channels and
+  categories. "Alle Ergebnisse" offers "Erneut versuchen", also when only the categories are missing, and
+  the suggestions ask again later instead of keeping the refusal until Lurk quits. Without a connection
+  both ask to check it, and the page counts nothing before Twitch has answered. The empty Abos page names
+  the link too, instead of the search. The macOS app's suggestions say nothing, and its page shows
+  Twitch's English message.
 - In a small window, sort and language left little or nothing of the title of Entdecken and of a
   category's page; they now go below it.
 - A data file that could not be used was taken for missing and written over, and the subscriptions and
@@ -124,8 +124,8 @@ All notable changes to Lurk are listed here. The format follows
   library; before library.json or settings.json with single unknown or broken entries, or a file that is
   not in UTF-8, is written for the first time, Lurk keeps a copy; and a file that is there but cannot be
   read is left alone until the next start (the macOS app writes over it). While that is library.json,
-  Lurk says so instead of importing subscriptions or deleting history, positions or watch time, which
-  would be back at the next start.
+  Lurk says so instead of importing subscriptions, removing them all or deleting history, positions or
+  watch time, which the next start would undo.
 - When suggestions appeared under a resting pointer, the highlight jumped to the row below it, and
   Return opened that one; now the pointer marks a row only when it moves.
 - A tag longer than 50 characters stood in the context line of Entdecken, but did not filter; the field

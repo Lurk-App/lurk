@@ -97,8 +97,8 @@ decorative (hidden from screen readers) unless they are the only label of a cont
     sidebar toggle and the back button. The menu bar is hidden and shows with Alt.
 - **Sidebar:** the search field at the top, then the navigation, then "Live aus deinen Abos",
   "Einstellungen" at the bottom above a hairline.
-- **Page header:** title, one line of context and controls on the right (`PageHeader`). No
-  toolbar items per page, so nothing collides with the search.
+- **Page header:** title, one line of context and controls on the right (`PageHeader`). No toolbar
+  items per page, so nothing collides with the search.
   - Where the controls would leave the title less than 180 px (`--header-text-min`), they stand on the
     right in a line of their own below it (part 9b): on Entdecken and a category's page in a small window.
     In the window's first size everything stands in one line on every page. Lurk's own rule: the macOS
@@ -137,18 +137,18 @@ Built (stage 1, part 2):
     stands in the field anew or the field gets the focus – not at every key stroke, and never by itself.
     (The macOS app keeps such an answer like any other.)
   - When Twitch does not answer the channel search (part 9b), the subscriptions and the categories stay,
-    and a line below the list, in the place of "Suche …", says so and names the way that works:
-    "Twitch beantwortet die Kanalsuche gerade nicht. Ein Link wie twitch.tv/name öffnet den Kanal." It is
-    no suggestion: the arrow keys do not reach it; it is a live region (`role="status"`). It stays while
-    Lurk waits for an answer, also for the next term – else it would go and come back with every letter –,
-    and while the panel fades out; it goes when Twitch answers the channel search, for an empty field and
-    for a pasted link. When nothing came for the categories
-    either – no connection, a timeout –, the link would not open, and the line says what every list page
-    says: "Twitch hat nicht geantwortet. Prüfe die Internetverbindung und versuche es noch einmal." The
-    line has the warning symbol, but the colour of "Suche …", not `--warning`: since December 2026 Twitch
-    refuses every channel search without an integrity token, so for now the line stands below every list.
-    Lurk does not get around that. The macOS app's suggestions say nothing. That only the categories are
-    missing is told on "Alle Ergebnisse", not here.
+    and a line below the list, in the place of "Suche …", says so and names the way that works: "Twitch
+    beantwortet die Kanalsuche gerade nicht. Ein Link wie twitch.tv/name öffnet den Kanal." It is no
+    suggestion: the arrow keys do not reach it; it is a live region (`role="status"`). It stays while
+    Lurk waits for an answer, also for the next term – else it would go and come back with every letter
+    –, and while the panel fades out; it goes when Twitch answers the channel search, for an empty field
+    and for a pasted link. When nothing came for the categories either – no connection, a timeout –, the
+    link would not open, and the line says what every list page says: "Twitch hat nicht geantwortet.
+    Prüfe die Internetverbindung und versuche es noch einmal." The line has the warning symbol, but the
+    colour of "Suche …", not `--warning`: since December 2026 Twitch refuses every channel search without
+    an integrity token, so for now the line stands below every list. Lurk does not get around that. The
+    macOS app's suggestions say nothing. That only the categories are missing is told on "Alle
+    Ergebnisse", not here.
   - A subscribed channel carries a small filled heart in the accent after its name, also when only
     Twitch listed it, as on macOS; here it has a name for screen readers ("abonniert").
   - ↑/↓ move the highlight with wrap-around, Return opens it (or "Alle Ergebnisse"), Esc clears,
@@ -185,8 +185,8 @@ Built (stage 1, part 2):
     notice moves down to 16 px, so that two lines of it still end below the stage's notice and the
     banners, whatever the system's font (the macOS app keeps 24 px, where the two can touch); for its
     few seconds it lies over the middle of the video's own controls, as on macOS.
-- **Pages not built yet** show their header and an `EmptyState` ("Noch nicht da"). Channels,
-  videos and clips offer "Auf twitch.tv öffnen" meanwhile.
+- **Clips are not built yet:** a clip's link shows a header and an `EmptyState` ("Noch nicht da") that
+  offers "Auf twitch.tv öffnen".
 - **Settings window** (decided 2026-11-23: its own window on all three systems): 600 × 560, tabs
   on top (`tablist`), one grouped form per tab: sections on `--surface`, radius 10, hairlines
   between rows, titles 13 px semibold in `--text-secondary`, explanations 11 px below their control.
@@ -232,9 +232,10 @@ Built (stage 1, part 2):
     - While library.json cannot be read, a `.warning-line` with `role="status"` stays at the top and says
       so, and that "Abos importieren …" and "Alle Abos entfernen …" are off (see "Data files").
 - **Menus:** translated. macOS: Lurk (Über, Einstellungen ⌘,, Lurk anpassen ⌥⌘,), Bearbeiten
-  (Suchen ⌘F), Darstellung (Seitenleiste ⌃⌘S, Zurück ⌘[, Vollbild), Fenster. Windows and Linux:
-  Datei (Einstellungen Ctrl+,, Lurk anpassen Ctrl+Alt+,, Beenden), Bearbeiten, Darstellung
-  (Seitenleiste Ctrl+Shift+S, Zurück Alt+←, Aktualisieren, Vollbild), Hilfe. "Aktualisieren"
+  (Suchen ⌘F), Darstellung (Seitenleiste ⌃⌘S, Zurück ⌘[, Aktualisieren, Vollbild), Wiedergabe (Chat
+  anzeigen ⇧⌘K), Fenster. Windows and Linux: Datei (Einstellungen Ctrl+,, Lurk anpassen Ctrl+Alt+,,
+  Fenster schließen, Beenden), Bearbeiten, Darstellung (Seitenleiste Ctrl+Shift+S, Zurück Alt+←,
+  Aktualisieren, Vollbild), Wiedergabe (Chat anzeigen Ctrl+Shift+K), Hilfe. "Aktualisieren"
   (⌘R / Ctrl+R) reloads the list of the page in front, not the window; no developer tools.
   - "Über Lurk" (part 9b; macOS: the Lurk menu; Windows and Linux: Hilfe) opens the system's own panel:
     the name, the version and "Lurk ist ein unabhängiges, inoffizielles Projekt, nicht mit Twitch, Kick
@@ -560,15 +561,14 @@ Built (stage 1, part 2):
   (9 px heavy) or a film symbol with the time (11 px); "×" under the pointer or keyboard focus. The
   header has the filter field (200 wide) and the trash button with a system confirmation.
 - **Subscriptions** (part 6a, no account): "Abonnieren" with a heart, prominent in the accent;
-  "Abonniert" with a filled heart as a plain button (channel page head, the player's info strip);
-  the heart alone at the end of a search result row; "Abonnieren / Abo beenden" in the right-click
-  menus. The Abos page: live subscriptions as stream tiles, then "Offline" as channel rows (last
-  live first), "Import/Export" as a system menu and the refresh button in the header; empty, two
-  ways on ("Streams entdecken" and "Von Twitch übernehmen …" – decided 2026-11-24, the Mac has it
-  only in the menu; without Lurk's Twitch client "Abos importieren …"); its text names a channel's
-  twitch.tv link for the field at the top left, where the macOS app sends people to the search that
-  Twitch refuses (part 9b). Import and export use the
-  system's file dialogs and tell the result in a system message.
+  "Abonniert" with a filled heart as a plain button (channel page head, the player's info strip); the
+  heart alone at the end of a search result row; "Abonnieren / Abo beenden" in the right-click menus. The
+  Abos page: live subscriptions as stream tiles, then "Offline" as channel rows (last live first),
+  "Import/Export" as a system menu and the refresh button in the header; empty, two ways on ("Streams
+  entdecken" and "Von Twitch übernehmen …" – decided 2026-11-24, the Mac has it only in the menu; without
+  Lurk's Twitch client "Abos importieren …"); its text names a channel's twitch.tv link for the field at
+  the top left, where the macOS app sends people to the search that Twitch refuses (part 9b). Import and
+  export use the system's file dialogs and tell the result in a system message.
 - **Sidebar live section:** "Live aus deinen Abos" (caption semibold, tertiary) with at most 20
   rows: avatar 26, name, category, a red dot and the viewers; the row that plays in
   `--accent-selected`. "Abos" carries the number of live subscriptions as a red capsule.
@@ -657,7 +657,7 @@ Built (stage 1, part 2):
   switch restarts the stream in place – bar and popover stay.
 
 Planned (follow the macOS app until built): provider switcher and marks, hiding, scheduled tiles,
-the rest of the player bar (replay, clip, recording), replay, logo and launch splash, onboarding,
+the rest of the player bar (replay, clip, recording), logo and launch splash, onboarding,
 first-steps card, clip tiles and player, "Für dich" and "Clip-Feed", multiview, "Dein Geschmack",
 sidebar recommendations, clip download.
 
