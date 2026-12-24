@@ -2,7 +2,7 @@
 // per window and shared by every component that shows them: one listener each, however many tiles,
 // rows and buttons ask.
 
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { LibraryState } from '@shared/library';
 import type { LiveState } from '@shared/subscriptions';
 
@@ -56,6 +56,25 @@ const live = sharedStore<LiveState>(
 /** History, video positions and subscriptions, updated when any window or the player changes them. Null until read. */
 export function useLibrary(): LibraryState | null {
   return useSyncExternalStore(library.subscribe, library.snapshot);
+}
+
+/**
+ * Whether "Verlauf löschen" has something to delete: the history, or – when a broken library.json was set
+ * aside, say, and the history begins anew – a copy an old one can still stand in.
+ */
+export function useHistoryToClear(): boolean {
+  const library = useLibrary();
+  const [copies, setCopies] = useState(false);
+  useEffect(() => {
+    if (!library || library.history.length) return;
+    let alive = true;
+    // With every change: the main process also tells of one when it has deleted the copies.
+    void window.lurk.data.state().then((state) => alive && setCopies(state.libraryCopies));
+    return () => {
+      alive = false;
+    };
+  }, [library]);
+  return library !== null && (library.history.length > 0 || copies);
 }
 
 /** Seconds watched per channel, as they are counted. Null until read. */

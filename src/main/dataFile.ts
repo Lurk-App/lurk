@@ -5,15 +5,25 @@
 // - Readable, but Lurk would leave something out: the first write copies the original first.
 // - The file is there and cannot be read: nothing is written to it in this session. (The macOS app
 //   begins empty there and writes over it.)
+// The copies stay until the user deletes the history, which can still stand in those of library.json.
 
 import { app } from 'electron';
 import { isUtf8 } from 'node:buffer';
-import { existsSync, readFileSync, renameSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, renameSync } from 'node:fs';
 import path from 'node:path';
-import { dataFileNames, type DataFileId, type FileContent } from '@shared/dataFiles';
+import {
+  copyName,
+  dataFileNames,
+  isCopyName,
+  type CopyReason,
+  type DataFileId,
+  type FileContent,
+} from '@shared/dataFiles';
 import { dataNotices } from './dataNotices';
 import {
+  deleteFile,
   errorCode,
+  leftoversOf,
   removeLeftovers,
   removeQuietly,
   whileLockedSync,
@@ -22,10 +32,20 @@ import {
   writeFlushedSync,
 } from './files';
 
+/** What became of a file's copies. */
+export interface CopiesDeleted {
+  /** False: the file itself could not be written, so no copy was touched. */
+  written: boolean;
+  /** The names of files that could not be deleted: older content can still stand in them. */
+  left: string[];
+}
+
 export class DataFile {
   private isBlocked = false;
   /** The original holds something the next write would drop: copy it first. */
   private copyFirst = false;
+  /** The name of the copy that write made. */
+  private ownCopy: string | null = null;
   /** One write at a time. */
   private queue: Promise<void> = Promise.resolve();
   /** The newest text of save() that is not in the file yet, also after a failed write. */
@@ -90,14 +110,45 @@ export class DataFile {
     if (this.isBlocked) return;
     this.unsaved = text;
     const turn = ++this.turn;
-    this.enqueue(async () => {
-      if (turn !== this.turn) return;
-      this.copyOriginal();
-      await writeFileAtomic(this.path, text, () => turn > this.overtaken);
-      if (turn === this.turn) this.unsaved = null;
-    }).catch((error: unknown) => {
-      // What saveSync() overtook has nothing left to save.
-      if (turn > this.overtaken) console.error(`Could not save ${this.name}`, error);
+    void this.enqueue(async () => {
+      if (turn === this.turn) await this.put(text, turn);
+    });
+  }
+
+  /**
+   * The copies of this file that Lurk put aside, now or in an earlier session: their names, and how many
+   * there are once the next write has made its own (copyFirst). Only names Lurk gives, and only regular
+   * files directly in the data folder: no folder, no link.
+   */
+  copies(): { names: string[]; count: number } {
+    let names: string[] = [];
+    try {
+      names = readdirSync(path.dirname(this.path), { withFileTypes: true })
+        .filter((entry) => entry.isFile() && isCopyName(this.id, entry.name))
+        .map((entry) => entry.name)
+        .sort();
+    } catch (error) {
+      console.error('Could not list the data folder', error);
+    }
+    const due = this.copyFirst && existsSync(this.path);
+    return { names, count: names.length + (due ? 1 : 0) };
+  }
+
+  /**
+   * Saves the text like save(), and then, only once it is in the file, deletes the copies with these names,
+   * the one the write itself had to make, and what a crash left of an older write. All of it is one
+   * entry of the queue: nothing writes the file meanwhile, and quitting waits for it. Never rejects.
+   */
+  saveAndDeleteCopies(text: string, names: readonly string[]): Promise<CopiesDeleted> {
+    if (this.isBlocked) return Promise.resolve({ written: false, left: [] });
+    this.unsaved = text;
+    const turn = ++this.turn;
+    return this.enqueue(async () => {
+      // Also with a newer save() behind it: this one's answer is waited for.
+      if (!(await this.put(text, turn))) return { written: false, left: [] };
+      const copies = new Set(this.ownCopy ? [...names, this.ownCopy] : names);
+      const files = [...leftoversOf(this.path), ...[...copies].map((name) => path.join(path.dirname(this.path), name))];
+      return { written: true, left: files.filter((file) => !deleteFile(file)).map((file) => path.basename(file)) };
     });
   }
 
@@ -132,10 +183,28 @@ export class DataFile {
   }
 
   /** After the writes before it, whether they succeeded or not. */
-  private enqueue(run: () => Promise<void>): Promise<void> {
+  private enqueue<T>(run: () => Promise<T>): Promise<T> {
     const done = this.queue.then(run);
-    this.queue = done.catch(() => undefined);
+    this.queue = done.then(
+      () => undefined,
+      () => undefined,
+    );
     return done;
+  }
+
+  /** The write of save(). False, and logged, when neither this text nor a newer one is in the file. */
+  private async put(text: string, turn: number): Promise<boolean> {
+    try {
+      this.copyOriginal();
+      await writeFileAtomic(this.path, text, () => turn > this.overtaken);
+      if (turn === this.turn) this.unsaved = null;
+      return true;
+    } catch (error) {
+      // What saveSync() overtook has nothing left to save.
+      if (turn <= this.overtaken) return true;
+      console.error(`Could not save ${this.name}`, error);
+      return false;
+    }
   }
 
   private block(reason: unknown): void {
@@ -173,17 +242,21 @@ export class DataFile {
       // Somebody removed the file meanwhile: nothing left to write over.
       if (errorCode(error) !== 'ENOENT') throw error;
     }
-    if (bytes) writeNew(this.freeName('sicherung'), bytes);
+    if (bytes) {
+      const copy = this.freeName('sicherung');
+      writeNew(copy, bytes);
+      this.ownCopy = path.basename(copy);
+    }
     this.copyFirst = false;
   }
 
-  /** "library-unlesbar-1765933200.json" beside the file (the macOS app's pattern), "…-2" if taken. */
-  private freeName(word: 'unlesbar' | 'sicherung'): string {
-    const { dir, name, ext } = path.parse(this.path);
-    const stem = path.join(dir, `${name}-${word}-${Math.floor(Date.now() / 1000)}`);
-    let free = `${stem}${ext}`;
-    for (let number = 2; existsSync(free); number++) free = `${stem}-${number}${ext}`;
-    return free;
+  /** A path beside the file for a copy of it, by a name no other file has. */
+  private freeName(reason: CopyReason): string {
+    const seconds = Math.floor(Date.now() / 1000);
+    for (let number = 1; ; number++) {
+      const free = path.join(path.dirname(this.path), copyName(this.id, reason, seconds, number));
+      if (!existsSync(free)) return free;
+    }
   }
 }
 

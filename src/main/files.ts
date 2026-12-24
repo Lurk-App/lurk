@@ -1,4 +1,4 @@
-import { renameSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -119,10 +119,29 @@ export function writeFileAtomicSync(file: string, text: string): void {
   }
 }
 
-/** What a crash in the middle of a write left beside the file. Only while nothing writes it. */
+/** What a crash in the middle of a write can leave beside the file. */
+export const leftoversOf = (file: string): string[] => [temporaryOf(file), lastTemporaryOf(file)];
+
+/** Removes them. Only while nothing writes the file. */
 export function removeLeftovers(file: string): void {
-  removeQuietly(temporaryOf(file));
-  removeQuietly(lastTemporaryOf(file));
+  for (const leftover of leftoversOf(file)) removeQuietly(leftover);
+}
+
+/**
+ * Deletes a file the user wants gone; false when it is still there. That somebody else took it away is as
+ * good, and a folder or a link in its place is not that file: it stays.
+ */
+export function deleteFile(file: string): boolean {
+  try {
+    whileLockedSync(() => {
+      if (lstatSync(file).isFile()) unlinkSync(file);
+    });
+    return true;
+  } catch (error) {
+    if (errorCode(error) === 'ENOENT') return true;
+    console.error(`Could not delete ${path.basename(file)}`, error);
+    return false;
+  }
 }
 
 /** Removes a file Lurk began and does not need; that it stays is no failure of its own. */

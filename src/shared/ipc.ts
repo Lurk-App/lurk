@@ -191,7 +191,10 @@ export interface LurkApi {
     /** The player: playback runs. Kept only while "Wiedergabeverlauf speichern" is on. */
     record(entry: HistoryRecord): void;
     remove(id: string): void;
-    /** Asks in a system dialog first; true when it was cleared. */
+    /**
+     * Asks in a system dialog first; true when it was cleared, in library.json and with the copies of it
+     * that Lurk put aside. What could not be deleted, a system message says.
+     */
     clearHistory(): Promise<boolean>;
     clearProgress(): void;
     saveProgress(videoId: string, seconds: number, duration: number | null): void;

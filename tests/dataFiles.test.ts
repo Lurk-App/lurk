@@ -8,7 +8,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyTotals, maxUserFiltersLength, readTotals, readUserFilters } from '../src/shared/blocker';
-import { dataFileNames, parseFolderTarget, wouldLose, type DataFileId } from '../src/shared/dataFiles';
+import {
+  copyName,
+  dataFileNames,
+  isCopyName,
+  parseFolderTarget,
+  wouldLose,
+  type DataFileId,
+} from '../src/shared/dataFiles';
 import { readLibrary, watchTimeLimit, type LibraryState } from '../src/shared/library';
 import { defaultSettings, normalizeSettings, readSettings } from '../src/shared/settings';
 
@@ -26,8 +33,10 @@ vi.mock('node:fs', async (original) => {
   const fs = await original<typeof Fs>();
   return {
     ...fs,
+    readdirSync: vi.fn(fs.readdirSync),
     readFileSync: vi.fn(fs.readFileSync),
     renameSync: vi.fn(fs.renameSync),
+    unlinkSync: vi.fn(fs.unlinkSync),
     writeFileSync: vi.fn(fs.writeFileSync),
   };
 });
@@ -99,7 +108,15 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
-  for (const mocked of [lurk.readFileSync, lurk.renameSync, lurk.writeFileSync, lurk.rename, lurk.writeFile])
+  for (const mocked of [
+    lurk.readdirSync,
+    lurk.readFileSync,
+    lurk.renameSync,
+    lurk.unlinkSync,
+    lurk.writeFileSync,
+    lurk.rename,
+    lurk.writeFile,
+  ])
     vi.mocked(mocked as typeof lurk.rename).mockReset();
   vi.mocked(console.warn).mockRestore();
   vi.mocked(console.error).mockRestore();
@@ -355,7 +372,7 @@ describe('a file that cannot be read', () => {
     expect(blocker.state().user.text).toBe('');
 
     await Promise.all([libraryStore.flush(), settingsStore.flush(), blocker.flush()]);
-    libraryStore.clearHistory();
+    void libraryStore.clearHistory();
     libraryStore.flushSync();
     settingsStore.flushSync();
     blocker.flushSync();
@@ -924,6 +941,395 @@ describe('writes that meet', () => {
   });
 });
 
+describe('the names Lurk gives its copies', () => {
+  it('are recognised, whichever file they are of', () => {
+    expect(copyName('library', 'unlesbar', 1_766_000_000)).toBe('library-unlesbar-1766000000.json');
+    expect(copyName('userFilters', 'sicherung', 1_766_000_000, 2)).toBe('eigene-filter-sicherung-1766000000-2.txt');
+    for (const id of Object.keys(dataFileNames) as DataFileId[])
+      for (const reason of ['unlesbar', 'sicherung'] as const)
+        for (const number of [1, 2, 9, 10, 23]) {
+          const name = copyName(id, reason, 1_766_000_000, number);
+          for (const other of Object.keys(dataFileNames) as DataFileId[])
+            expect(isCopyName(other, name), `${name} of ${other}`).toBe(other === id);
+        }
+  });
+
+  it.each([
+    'library.json',
+    'library.json.tmp',
+    'library.json.last.tmp',
+    'library-unlesbar-1766000000.json.tmp',
+    'library-unlesbar-1766000000.jso',
+    'library-unlesbar-1766000000.json\n',
+    'library-unlesbar-1766000000',
+    'library-unlesbar-.json',
+    'library-unlesbar.json',
+    'library-.json',
+    // What somebody writes by hand, or a file manager's own copy.
+    'library-sicherung-2026.json',
+    'library-sicherung-20261224.json',
+    'library-sicherung-20261224101500.json',
+    'library-sicherung-0766000000.json',
+    'library-sicherung-1766000000 2.json',
+    'library-sicherung-1766000000 Kopie.json',
+    'library-sicherung-1766000000 - Kopie.json',
+    'library-sicherung-1766000000 (copy).json',
+    // Lurk counts from 2.
+    'library-sicherung-1766000000-.json',
+    'library-sicherung-1766000000-1.json',
+    'library-sicherung-1766000000-02.json',
+    'library-sicherung-1766000000-2-3.json',
+    'library-kopie-1766000000.json',
+    'Library-unlesbar-1766000000.json',
+    'library-Unlesbar-1766000000.json',
+    'library-unlesbar-1766000000.JSON',
+    'meine-library-unlesbar-1766000000.json',
+    'library-library-unlesbar-1766000000.json',
+    'library-unlesbar-١٧٦٦٠٠٠٠٠٠.json',
+    'settings-unlesbar-1766000000.json',
+    'window-unlesbar-1766000000.json',
+    '',
+  ])('and no other: %j', (name) => {
+    expect(isCopyName('library', name)).toBe(false);
+  });
+});
+
+describe('"Verlauf löschen"', () => {
+  const [old, second, saved] = [
+    'library-unlesbar-1766000000.json',
+    'library-unlesbar-1766000000-2.json',
+    'library-sicherung-1766000500.json',
+  ];
+  const cleared = { ...library, history: [] };
+  /** Readable, with an entry Lurk does not know: the first write copies it. */
+  const damaged = fileText({ ...library, history: [...library.history, { id: 'x' }] });
+  /** Holds the next write until `release` is called. */
+  const holdWrite = () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(lurk.writeFile).mockImplementationOnce(async (file, content) => {
+      await held;
+      fs.writeFileSync(file as string, content as string);
+    });
+    return release;
+  };
+
+  it('deletes the copies of library.json too, once it is written, and nothing else', async () => {
+    const others = [
+      'eigene-filter-sicherung-1766000000.txt',
+      'library-sicherung-20261224.json',
+      'library-unlesbar-1766000000 Kopie.json',
+      'settings-unlesbar-1766000000.json',
+      'werbeblocker-unlesbar-1766000000.json',
+      'window.json',
+    ];
+    for (const name of [old, second, saved, ...others]) put(name, name);
+    put('library.json', fileText(library));
+    const { libraryStore } = await start();
+    const { names, count } = libraryStore.copies();
+    expect(names).toEqual([saved, second, old]);
+    expect(count).toBe(3);
+    // Asking changes nothing.
+    expect(files()).toEqual([...others, old, second, saved, 'library.json'].sort());
+
+    const beforeRename: string[][] = [];
+    vi.mocked(lurk.rename).mockImplementationOnce(async (from, to) => {
+      beforeRename.push(files());
+      fs.renameSync(from, to);
+    });
+    expect(await libraryStore.clearHistory(names)).toEqual({ written: true, left: [] });
+    expect(beforeRename[0]).toEqual(expect.arrayContaining([old, second, saved]));
+    expect(files()).toEqual([...others, 'library.json'].sort());
+    for (const name of others) expect(text(name)).toBe(name);
+    expect(stored()).toEqual(cleared);
+    expect(libraryStore.get()).toEqual(cleared);
+    expect(libraryStore.copies()).toEqual({ names: [], count: 0 });
+  });
+
+  it('without copies: written at once, and only once', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    put('library.json', fileText(library));
+    const { libraryStore } = await start();
+    expect(libraryStore.copies()).toEqual({ names: [], count: 0 });
+    expect(await libraryStore.clearHistory()).toEqual({ written: true, left: [] });
+    expect(stored()).toEqual(cleared);
+    vi.advanceTimersByTime(5000);
+    await libraryStore.flush();
+    expect(lurk.writeFile).toHaveBeenCalledOnce();
+    expect(files()).toEqual(['library.json']);
+  });
+
+  it('takes no folder and no link for a copy, also when one takes a copy’s place meanwhile', async () => {
+    put('library.json', fileText(library));
+    fs.mkdirSync(inFolder(old));
+    put(path.join(old, 'inside'), 'the user’s');
+    const links = process.platform !== 'win32';
+    if (links) {
+      put('elsewhere.txt', 'the user’s');
+      fs.symlinkSync(inFolder('elsewhere.txt'), inFolder(saved));
+    }
+    put(second, 'a copy');
+    const { libraryStore } = await start();
+    const { names } = libraryStore.copies();
+    expect(names).toEqual([second]);
+    // Replaced while the question was open.
+    fs.rmSync(inFolder(second));
+    fs.mkdirSync(inFolder(second));
+    expect(await libraryStore.clearHistory(names)).toEqual({ written: true, left: [] });
+    expect(fs.statSync(inFolder(second)).isDirectory()).toBe(true);
+    expect(text(path.join(old, 'inside'))).toBe('the user’s');
+    if (links) expect(text(saved)).toBe('the user’s');
+  });
+
+  it('while library.json is blocked: nothing is written, no copy is touched', async () => {
+    fs.mkdirSync(inFolder('library.json'));
+    put(old, 'a copy');
+    const { libraryStore } = await start();
+    const { names, count } = libraryStore.copies();
+    expect([names, count]).toEqual([[old], 1]);
+    expect(await libraryStore.clearHistory(names)).toEqual({ written: false, left: [] });
+    await libraryStore.flush();
+    expect(files()).toEqual(['library.json', old].sort());
+    expect(text(old)).toBe('a copy');
+  });
+
+  it('touches no copy when library.json cannot be written; the next try deletes them', async () => {
+    put('library.json', fileText(library));
+    put(old, 'a copy');
+    const { libraryStore } = await start();
+    const { names } = libraryStore.copies();
+    vi.mocked(lurk.writeFile).mockRejectedValueOnce(failure('ENOSPC'));
+    expect(await libraryStore.clearHistory(names)).toEqual({ written: false, left: [] });
+    expect(files()).toEqual(['library.json', old].sort());
+    expect(text('library.json')).toBe(fileText(library));
+    expect(lurk.unlinkSync).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledOnce();
+
+    // Lurk quits: the history goes, as with any change that could not be saved. The copies stay.
+    await libraryStore.flush();
+    expect(stored()).toEqual(cleared);
+    expect(text(old)).toBe('a copy');
+    expect(await libraryStore.clearHistory(libraryStore.copies().names)).toEqual({ written: true, left: [] });
+    expect(files()).toEqual(['library.json']);
+  });
+
+  it('names a copy that cannot be deleted, and deletes the others', async () => {
+    put('library.json', fileText(library));
+    for (const name of [old, second, saved]) put(name, 'a copy');
+    const { libraryStore } = await start();
+    vi.mocked(lurk.unlinkSync).mockImplementation((file) => {
+      if (path.basename(file as string) === second) throw failure('EPERM');
+      fs.unlinkSync(file);
+    });
+    expect(await libraryStore.clearHistory(libraryStore.copies().names)).toEqual({ written: true, left: [second] });
+    expect(files()).toEqual(['library.json', second].sort());
+    expect(stored()).toEqual(cleared);
+    expect(libraryStore.copies()).toEqual({ names: [second], count: 1 });
+    // Another program lets go of it: the next try works, and a short hold is waited for.
+    vi.mocked(lurk.unlinkSync).mockReset();
+    vi.mocked(lurk.unlinkSync).mockImplementationOnce(() => {
+      throw failure('EBUSY');
+    });
+    expect(await libraryStore.clearHistory(libraryStore.copies().names)).toEqual({ written: true, left: [] });
+    expect(files()).toEqual(['library.json']);
+  });
+
+  it('is content with a copy that disappears meanwhile', async () => {
+    put('library.json', fileText(library));
+    for (const name of [old, saved]) put(name, 'a copy');
+    const { libraryStore } = await start();
+    const { names } = libraryStore.copies();
+    fs.rmSync(inFolder(old));
+    vi.mocked(lurk.unlinkSync).mockImplementationOnce((file) => {
+      fs.unlinkSync(file);
+      throw failure('ENOENT');
+    });
+    expect(await libraryStore.clearHistory(names)).toEqual({ written: true, left: [] });
+    expect(files()).toEqual(['library.json']);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it('counts and deletes the copy its own write has to make first', async () => {
+    put('library.json', damaged);
+    put(old, 'a copy');
+    const { libraryStore } = await start();
+    const { names, count } = libraryStore.copies();
+    expect([names, count]).toEqual([[old], 2]);
+    const written: string[] = [];
+    vi.mocked(lurk.rename).mockImplementationOnce(async (from, to) => {
+      written.push(text(kept('sicherung')[0]!));
+      fs.renameSync(from, to);
+    });
+    expect(await libraryStore.clearHistory(names)).toEqual({ written: true, left: [] });
+    // It was there as long as the write could fail.
+    expect(written).toEqual([damaged]);
+    expect(files()).toEqual(['library.json']);
+    expect(stored()).toEqual(cleared);
+  });
+
+  it('keeps that copy when the write then fails', async () => {
+    put('library.json', damaged);
+    const { libraryStore } = await start();
+    vi.mocked(lurk.rename).mockRejectedValueOnce(failure('EIO'));
+    expect(await libraryStore.clearHistory(libraryStore.copies().names)).toEqual({ written: false, left: [] });
+    expect(text('library.json')).toBe(damaged);
+    expect(text(kept('sicherung')[0]!)).toBe(damaged);
+    expect(libraryStore.copies()).toEqual({ names: kept('sicherung'), count: 1 });
+  });
+
+  it('counts it as one when another write makes it while the question is open', async () => {
+    put('library.json', damaged);
+    const { libraryStore } = await start();
+    const { names, count } = libraryStore.copies();
+    expect([names, count]).toEqual([[], 1]);
+    libraryStore.unsubscribe('2');
+    await libraryStore.flush();
+    expect(kept('sicherung')).toHaveLength(1);
+    expect(libraryStore.copies().count).toBe(1);
+    expect(await libraryStore.clearHistory(names)).toEqual({ written: true, left: [] });
+    expect(files()).toEqual(['library.json']);
+    expect(stored()).toEqual({ ...cleared, subscriptions: [subscription('1', 'anna')] });
+  });
+
+  it('comes after a write on its way, which holds the history still', async () => {
+    put('library.json', damaged);
+    const { libraryStore } = await start();
+    const release = holdWrite();
+    libraryStore.unsubscribe('2');
+    const flushing = libraryStore.flush();
+    await vi.waitFor(() => expect(lurk.writeFile).toHaveBeenCalledOnce());
+    const { names } = libraryStore.copies();
+    expect(names).toEqual(kept('sicherung'));
+    const clearing = libraryStore.clearHistory(names);
+    release();
+    expect(await clearing).toEqual({ written: true, left: [] });
+    await flushing;
+    expect(stored()).toEqual({ ...cleared, subscriptions: [subscription('1', 'anna')] });
+    expect(files()).toEqual(['library.json']);
+  });
+
+  it('takes along what waited to be saved, and a change behind it does not make it a failure', async () => {
+    put('library.json', fileText(library));
+    put(old, 'a copy');
+    const { libraryStore } = await start();
+    const release = holdWrite();
+    libraryStore.unsubscribe('2');
+    const flushing = libraryStore.flush();
+    await vi.waitFor(() => expect(lurk.writeFile).toHaveBeenCalledOnce());
+    // Waits its 1.5 s when the history is deleted.
+    libraryStore.saveProgress('11', 600, 3600);
+    const clearing = libraryStore.clearHistory(libraryStore.copies().names);
+    libraryStore.subscribe([channel('7', 'carla')]);
+    const later = libraryStore.flush();
+    release();
+    expect(await clearing).toEqual({ written: true, left: [] });
+    expect(files()).toEqual(['library.json']);
+    await Promise.all([flushing, later]);
+    expect(stored()).toMatchObject({ history: [], progress: { '10': 120.5, '11': 600 } });
+    expect(logins(stored())).toEqual(['anna', 'carla']);
+  });
+
+  it('is not undone by an older save that had failed', async () => {
+    put('library.json', fileText(library));
+    const { libraryStore } = await start();
+    vi.mocked(lurk.writeFile).mockRejectedValueOnce(failure('ENOSPC')).mockRejectedValueOnce(failure('ENOSPC'));
+    libraryStore.unsubscribe('2');
+    await libraryStore.flush();
+    expect(text('library.json')).toBe(fileText(library));
+    expect(await libraryStore.clearHistory()).toEqual({ written: true, left: [] });
+    await libraryStore.flush();
+    libraryStore.flushSync();
+    expect(stored()).toEqual({ ...cleared, subscriptions: [subscription('1', 'anna')] });
+  });
+
+  it('also deletes what a crash left of an older write, and says when it cannot', async () => {
+    const whole = fileText(library);
+    // Beside a broken library.json both stay at the start: one may be all there is.
+    put('library.json', whole.slice(0, 40));
+    put('library.json.tmp', whole);
+    put('library.json.last.tmp', whole);
+    const { libraryStore } = await start();
+    const { names, count } = libraryStore.copies();
+    expect([names, count]).toEqual([kept('unlesbar'), 1]);
+    vi.mocked(lurk.unlinkSync).mockImplementationOnce(() => {
+      throw failure('EIO');
+    });
+    expect(await libraryStore.clearHistory(names)).toEqual({ written: true, left: ['library.json.last.tmp'] });
+    expect(files()).toEqual(['library.json', 'library.json.last.tmp']);
+    expect(await libraryStore.clearHistory()).toEqual({ written: true, left: [] });
+    expect(files()).toEqual(['library.json']);
+    expect(stored().history).toEqual([]);
+  });
+
+  it('is finished before Lurk quits, and at the end of a Windows session at least the history is gone', async () => {
+    put('library.json', fileText(library));
+    put(old, 'a copy');
+    const { libraryStore } = await start();
+    void libraryStore.clearHistory([old]);
+    await libraryStore.flush();
+    expect(files()).toEqual(['library.json']);
+    expect(stored()).toEqual(cleared);
+
+    put('library.json', fileText(library));
+    put(old, 'a copy');
+    const next = (await start()).libraryStore;
+    next.get();
+    const release = holdWrite();
+    const clearing = next.clearHistory([old]);
+    await vi.waitFor(() => expect(lurk.writeFile).toHaveBeenCalledTimes(2));
+    next.flushSync();
+    expect(stored()).toEqual(cleared);
+    // Where the session goes on after all, the write on its way does not count as failed.
+    release();
+    expect(await clearing).toEqual({ written: true, left: [] });
+    expect(files()).toEqual(['library.json']);
+    expect(stored()).toEqual(cleared);
+  });
+
+  it('tells the windows once the history is empty, and again once the copies are gone', async () => {
+    put('library.json', fileText(library));
+    put(old, 'a copy');
+    const { libraryStore } = await start();
+    libraryStore.get();
+    const heard: [number, number][] = [];
+    libraryStore.onChange((state) => heard.push([state.history.length, libraryStore.copies().count]));
+    await libraryStore.clearHistory([old]);
+    expect(heard).toEqual([
+      [0, 1],
+      [0, 0],
+    ]);
+  });
+
+  it('is the only one: every other deletion leaves the copies alone', async () => {
+    put('library.json', fileText(library));
+    put(old, 'a copy');
+    const { libraryStore } = await start();
+    for (const { id } of library.history) libraryStore.remove(id);
+    libraryStore.clearProgress();
+    libraryStore.resetWatchTime();
+    libraryStore.removeAllSubscriptions();
+    await libraryStore.flush();
+    expect(stored()).toEqual({ subscriptions: [], history: [], progress: {}, watchTime: {} });
+    expect(files()).toEqual(['library.json', old].sort());
+  });
+
+  it('asks and works without copies when the data folder cannot be listed', async () => {
+    put('library.json', fileText(library));
+    put(old, 'a copy');
+    const { libraryStore } = await start();
+    libraryStore.get();
+    vi.mocked(lurk.readdirSync).mockImplementationOnce(() => {
+      throw failure('EACCES');
+    });
+    const { names, count } = libraryStore.copies();
+    expect([names, count]).toEqual([[], 0]);
+    expect(await libraryStore.clearHistory(names)).toEqual({ written: true, left: [] });
+    // Not announced, so not deleted.
+    expect(text(old)).toBe('a copy');
+    expect(console.error).toHaveBeenCalledOnce();
+  });
+});
+
 describe('"Im Finder zeigen"', () => {
   it('writes what is pending and shows library.json, also before anything was ever saved', async () => {
     const { libraryStore, showInFolder } = await start();
@@ -973,6 +1379,16 @@ describe('"Im Finder zeigen"', () => {
     fs.rmdirSync(inFolder('eigene-filter.txt'));
     await showInFolder({ kind: 'notice' });
     expect(electron.openPath).toHaveBeenLastCalledWith(electron.folder);
+  });
+
+  it('shows the folder once "Verlauf löschen" has deleted the file of the notice', async () => {
+    put('library.json', 'broken');
+    const { libraryStore, showInFolder } = await start();
+    await libraryStore.clearHistory(libraryStore.copies().names);
+    expect(files()).toEqual(['library.json']);
+    await showInFolder({ kind: 'notice' });
+    expect(electron.showItemInFolder).not.toHaveBeenCalled();
+    expect(electron.openPath.mock.calls).toEqual([[electron.folder]]);
   });
 
   it('takes no path from a page', () => {

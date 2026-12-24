@@ -9,13 +9,14 @@ import { Avatar, EmptyState, HeaderIconButton, Icon, Page, PageHeader, SectionTi
 import { useOpenRoute } from '../components/navigation';
 import { SearchInput } from '../components/SearchInput';
 import { ProgressStrip, showTargetMenu } from '../components/tiles';
-import { useLibrary } from '../useLibrary';
+import { useHistoryToClear, useLibrary } from '../useLibrary';
 import { useSettings } from '../useSettings';
 import './browse.css';
 
 export function HistoryPage() {
   const { t, i18n } = useTranslation('browse');
   const library = useLibrary();
+  const historyToClear = useHistoryToClear();
   const saving = useSettings()?.privacy.saveHistory ?? true;
   const [filter, setFilter] = useState('');
   const history = useMemo(() => library?.history ?? [], [library]);
@@ -55,7 +56,7 @@ export function HistoryPage() {
         <HeaderIconButton
           title={t('history.clear')}
           icon={Trash2}
-          disabled={!history.length}
+          disabled={!historyToClear}
           onClick={() => void window.lurk.library.clearHistory()}
         />
       </PageHeader>

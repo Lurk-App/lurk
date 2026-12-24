@@ -562,6 +562,18 @@ Built (stage 1, part 2):
     message says why not, and nothing changes. Single changes – subscribing, unsubscribing, removing one
     entry of the history – still work without a word, but only until Lurk quits, as the notice at the
     start has said. The exports still write what this session subscribed to into a file of its own.
+  - "Verlauf löschen" (settings tab "Datenschutz" and the page Verlauf) also deletes the copies of
+    library.json that Lurk put aside (`library-unlesbar-…`, `library-sicherung-…`): an old history can
+    still stand in them, and whoever deletes the history does not want it there. The macOS app leaves
+    them. The question says so before, only when there are copies: how many – the one the session's first
+    write would still make counts too –, and that subscriptions that are only there are gone as well.
+    - library.json is written first, and only when that succeeded the copies go. A system message says
+      when it could not be written (then nothing is deleted), or which copy could not be deleted and that
+      old history can still stand in it.
+    - Only names Lurk itself gives count, and only files directly in the data folder; copies of the other
+      data files stay.
+    - Removing single entries, "Gemerkte Videopositionen löschen", "Sehzeit zurücksetzen" and "Alle Abos
+      entfernen …" leave the copies alone.
   - A write that fails leaves the old file as it was, and is tried again with the next change and when
     Lurk quits; for the own filters the tab says that nothing was saved. When Windows shuts down,
     restarts or logs off, Lurk saves what is pending before its windows go (tested as a unit; not
@@ -583,7 +595,9 @@ Built (stage 1, part 2):
 - **Dates** read in numbers, as the macOS app writes them: "vor 1 Tag", not "gestern".
 - **Settings "Datenschutz"** (part 5b, a raised hand as its tab symbol): the intro row "Kein Konto, keine Cookies", "Speichern"
   (Wiedergabeverlauf speichern, Position in Videos merken) and "Löschen" (both destructive, off while
-  there is nothing to delete).
+  there is nothing to delete). For "Wiedergabeverlauf löschen …" and the page Verlauf's button a copy of
+  library.json that Lurk put aside is something to delete, too: both are on with an empty history then
+  (see "Data files").
 - **Menus in pages** are the system's own (opened by the main process at the button), like the
   macOS app's.
 - **"Von Twitch übernehmen"** (part 6b; first in the Abos page's "Import/Export" and on the

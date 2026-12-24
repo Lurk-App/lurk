@@ -13,7 +13,7 @@ import type { PlayTarget } from '@shared/models';
 import { parseFolderTarget, type DataState } from '@shared/dataFiles';
 import { defaultAppearance } from '@shared/theme';
 import { formatNumber } from '@shared/format';
-import { currentLanguage, menuFormat, menuText } from './i18n';
+import { currentLanguage, menuFormat, menuPlural, menuText } from './i18n';
 import { confirmed, tell } from './messages';
 import { isTrustedSender, openExternal } from './security';
 import { settingsStore } from './settingsStore';
@@ -207,14 +207,25 @@ export function registerIpc(): void {
   });
   handle(Channel.libraryClearHistory, async (event) => {
     const owner = windowOf(event);
+    if (!(await libraryLasts(owner))) return false;
+    const { names, count } = libraryStore.copies();
+    const undone = menuText('clearHistoryDetail');
     const question = {
       message: menuText('clearHistoryTitle'),
-      detail: menuText('clearHistoryDetail'),
+      detail: count ? `${menuPlural('clearHistoryCopies', count)} ${undone}` : undone,
       confirm: menuText('clearHistoryConfirm'),
     };
-    if (!(await libraryLasts(owner)) || !(await confirmed(owner, question))) return false;
-    libraryStore.clearHistory();
-    return true;
+    if (!(await confirmed(owner, question))) return false;
+    const { written, left } = await libraryStore.clearHistory(names);
+    if (written && !left.length) return true;
+    await tell(owner, {
+      type: 'warning',
+      message: menuText(written ? 'clearHistoryCopiesLeftTitle' : 'clearHistoryUnsavedTitle'),
+      detail: written
+        ? menuFormat('clearHistoryCopiesLeft', { files: new Intl.ListFormat(currentLanguage()).format(left) })
+        : [menuText('clearHistoryUnsaved'), ...(count ? [menuText('clearHistoryCopiesStay')] : [])].join(' '),
+    });
+    return false;
   });
   handle(Channel.libraryClearProgress, async (event) => {
     if (await libraryLasts(windowOf(event))) libraryStore.clearProgress();
@@ -254,6 +265,7 @@ export function registerIpc(): void {
   handle(Channel.dataNotices, () => dataNotices.take());
   handle(Channel.dataState, (): DataState => ({
     libraryBlocked: libraryStore.blocked,
+    libraryCopies: libraryStore.copies().count > 0,
     folder: app.getPath('userData'),
   }));
   handle(Channel.dataShowInFolder, (_event, value) => {

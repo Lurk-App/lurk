@@ -58,6 +58,10 @@ All notable changes to Lurk are listed here. The format follows
 
 ### Changed
 
+- "Verlauf löschen" also deletes the copies of library.json that Lurk put aside, because an old history
+  can still stand in them. The question says so before, with their number, and that subscriptions that
+  are only there are gone too; a system message says when something could not be deleted. The macOS app
+  leaves the copies.
 - Lurk for macOS is built for Macs with an Apple chip only; Intel Macs are not supported.
 - Categories are named as Twitch names them in Lurk's language, as in the macOS app: in German "Kunst"
   instead of "Art", for some of them.

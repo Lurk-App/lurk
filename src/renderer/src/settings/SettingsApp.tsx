@@ -28,7 +28,7 @@ import { DataSettings } from './DataSettings';
 import { FormSection, PickerRow, ToggleRow } from './form';
 import { ReplaySettings } from './ReplaySettings';
 import { useRadioGroup } from '../components/useRadioGroup';
-import { useLibrary } from '../useLibrary';
+import { useHistoryToClear, useLibrary } from '../useLibrary';
 import './settings.css';
 
 const lastTabKey = 'lurk.settingsTab';
@@ -317,6 +317,7 @@ function PlaybackSettings({ player, language }: { player: PlayerSettings; langua
 function PrivacySettings({ privacy }: { privacy: PrivacyChoices }) {
   const { t } = useTranslation('settings');
   const library = useLibrary();
+  const historyToClear = useHistoryToClear();
   const set = (patch: Partial<PrivacyChoices>) => void window.lurk.settings.update({ privacy: patch });
   return (
     <div className="form">
@@ -344,7 +345,7 @@ function PrivacySettings({ privacy }: { privacy: PrivacyChoices }) {
           <button
             type="button"
             className="button button-destructive"
-            disabled={!library?.history.length}
+            disabled={!historyToClear}
             onClick={() => void window.lurk.library.clearHistory()}
           >
             {t('privacy.clearHistory')}

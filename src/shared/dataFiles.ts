@@ -12,6 +12,33 @@ export const dataFileNames = {
 
 export type DataFileId = keyof typeof dataFileNames;
 
+/** Why Lurk put a copy aside: nobody can make sense of the file, or its first write would lose something. */
+export type CopyReason = 'unlesbar' | 'sicherung';
+
+const stemAndExtension = (id: DataFileId): [stem: string, extension: string] => {
+  const name = dataFileNames[id];
+  const dot = name.lastIndexOf('.');
+  return [name.slice(0, dot), name.slice(dot)];
+};
+
+/** "library-unlesbar-1765933200.json" (the macOS app's pattern); `number`: from the second in one second on, "…-2". */
+export function copyName(id: DataFileId, reason: CopyReason, unixSeconds: number, number = 1): string {
+  const [stem, extension] = stemAndExtension(id);
+  return `${stem}-${reason}-${unixSeconds}${number > 1 ? `-${number}` : ''}${extension}`;
+}
+
+/**
+ * Whether a file's name is one copyName() gives for this data file. What it accepts may be deleted
+ * ("Verlauf löschen"), so it is strict: ten digits are the seconds of the years 2001 to 2286, and a date
+ * somebody wrote there by hand ("library-sicherung-20261224.json") has another length.
+ */
+export function isCopyName(id: DataFileId, name: string): boolean {
+  const [stem, extension] = stemAndExtension(id);
+  if (!name.startsWith(`${stem}-`) || !name.endsWith(extension)) return false;
+  const middle = name.slice(stem.length + 1, -extension.length);
+  return /^(unlesbar|sicherung)-[1-9]\d{9}(-([2-9]|[1-9]\d+))?$/.test(middle);
+}
+
 /** What happened to a data file when Lurk read it at its start. */
 export interface DataNotice {
   file: DataFileId;
@@ -27,6 +54,8 @@ export interface DataNotice {
 export interface DataState {
   /** library.json is blocked (see DataNotice): subscriptions, history and positions are not saved. */
   libraryBlocked: boolean;
+  /** "Verlauf löschen" would delete copies of library.json: an old history can still stand in them. */
+  libraryCopies: boolean;
   /** Where Lurk keeps its files, to show. */
   folder: string;
 }

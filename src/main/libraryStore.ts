@@ -18,7 +18,7 @@ import {
 } from '@shared/library';
 import type { ChannelRef } from '@shared/models';
 import { addSubscriptions, updateFromStatuses, type ChannelStatus } from '@shared/subscriptions';
-import { DataFile } from './dataFile';
+import { DataFile, type CopiesDeleted } from './dataFile';
 import { settingsStore } from './settingsStore';
 
 type Listener = (state: LibraryState) => void;
@@ -109,8 +109,24 @@ class LibraryStore {
       this.change({ ...state, history: state.history.filter((entry) => entry.id !== id) });
   }
 
-  clearHistory(): void {
+  /** The copies of library.json an old history can still stand in (dataFile.ts). */
+  copies(): { names: string[]; count: number } {
+    this.get();
+    return this.file.copies();
+  }
+
+  /**
+   * "Verlauf löschen": empties the history, writes library.json at once, and only when that succeeded
+   * deletes these copies of it: whoever deletes the history does not want it to stand there.
+   */
+  async clearHistory(copies: readonly string[] = []): Promise<CopiesDeleted> {
     this.change({ ...this.get(), history: [] });
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    const result = await this.file.saveAndDeleteCopies(this.json(), copies);
+    // The windows ask again whether there are copies.
+    this.notify();
+    return result;
   }
 
   saveProgress(videoId: string, seconds: number, duration: number | null): void {
@@ -186,9 +202,13 @@ class LibraryStore {
     await this.file.flush();
   }
 
+  private notify(): void {
+    for (const listener of this.listeners) listener(this.get());
+  }
+
   private change(next: LibraryState) {
     this.current = next;
-    for (const listener of this.listeners) listener(next);
+    this.notify();
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = undefined;

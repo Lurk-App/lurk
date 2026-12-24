@@ -45,7 +45,7 @@ independent, unofficial project, not affiliated with Twitch, Kick or YouTube.
   settings name and show ("Daten"). A file
   Lurk cannot use is never written over: it is kept beside the new one (`…-unlesbar-…`,
   `…-sicherung-…`) or left alone; only `window.json`, which holds nothing to lose, is simply written
-  anew.
+  anew. The copies of `library.json` go when the user deletes the history: it can still stand in them.
   Until 1.0 the app uses its own folder ("Lurk Preview"); on a Mac, 1.0 takes over the folder and
   settings of the native app.
 - **Network:** requests to Twitch, Kick and YouTube run in the main process, never from the
