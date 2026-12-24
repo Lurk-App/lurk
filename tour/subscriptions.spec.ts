@@ -1,9 +1,9 @@
 // Tour, part "subscriptions": the empty Abos page, subscribing on a channel page and with the heart
-// in the search, the sidebar's live section and badge, a subscription among the search's suggestions
-// and what the search says when Twitch refuses its channels (the tour gives Twitch's answers to those
-// searches), export and import (the system's file dialogs answered by the tour), unsubscribing, the
-// notification switch and the settings tab "Daten".
-// Needs network. Screenshots in tour/out/<platform>/.
+// in the search, the sidebar's live section and badge, a subscription among the search's suggestions,
+// what the search says when Twitch does not answer for a channel (the tour gives Twitch's answers to
+// those searches), export and import (the system's file dialogs answered by the tour), unsubscribing,
+// the notification switch and the settings tab "Daten". Needs network. Screenshots in
+// tour/out/<platform>/.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -20,7 +20,7 @@ import enMenu from '../locales/en/menu.json' with { type: 'json' };
 import enSettings from '../locales/en/settings.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
 import type { LiveState } from '../src/shared/subscriptions';
-import { askAgain, channelShown, shown } from './live';
+import { askAgain, channelShown, offlineChannel, shown } from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 let app: ElectronApplication;
@@ -48,9 +48,11 @@ test.beforeAll(async () => {
   settingsText = language === 'de' ? deSettings : enSettings;
   await page.evaluate(() => window.lurk.settings.update({ player: { muted: true } }));
   // Twitch now and then fails the list ("service error", Lurk's 10 s timeout; CI 2026-11-24): the
-  // hook asks again. It only chooses the channel.
+  // hook asks again. It only chooses the channel: one whose name with a letter more is still a name a
+  // channel can have (at most 25 characters), for the step that types it so.
   const top = await askAgain(async () => {
-    const [first] = await page.evaluate(() => window.lurk.twitch.top(1));
+    const streams = await page.evaluate(() => window.lurk.twitch.top(5));
+    const first = streams.find((stream) => stream.login.length < 25);
     if (!first) throw new Error('Twitch listed no live stream');
     return first;
   });
@@ -93,57 +95,142 @@ async function liveAnswer(after: string | null): Promise<LiveState> {
 }
 
 /**
- * What Twitch answers the search with: 'held' – nothing until answer() is called, then one live channel
- * called `name` and no category; 'refused' – its refusal of the channels since December 2026; 'none' –
- * no channel, both with two made-up categories; 'all refused' – the categories too; 'unreachable' – no
- * answer to either.
+ * The Twitch that answers the search in the steps about it. It has one channel, `known`, made up and live,
+ * and like the real one it finds it by exactly this name; categories it finds two, made up as well.
+ * 'held' – nothing until release() is called, then the channel and no category; 'channel fails' – an error
+ * in the channel's place, as Twitch's now and then ("service error"); 'all fails' – in the categories'
+ * too; 'unreachable' – no answer to either.
  */
 type TourSearch = {
-  channels: 'held' | 'refused' | 'none' | 'all refused' | 'unreachable';
+  twitch: 'answers' | 'held' | 'channel fails' | 'all fails' | 'unreachable';
+  known: string;
+  /** The names Lurk asked for, in order. */
   asked: string[];
+  /** Everything Lurk asked Twitch's interface, whoever answered. */
+  queries: string[];
   held: number;
-  answer(): void;
+  release(): void;
 };
 
 /** The file's one handler for https: only the search is the tour's; everything else goes on to Twitch. */
-async function answerSearch(channels: TourSearch['channels'], name: string) {
+async function answerSearch(twitch: TourSearch['twitch'], known = '') {
   await app.evaluate(
-    ({ net, session }, { channels, name }) => {
-      const state: TourSearch = { channels, asked: [], held: 0, answer: () => {} };
+    ({ net, session }, { twitch, known }) => {
+      const state: TourSearch = { twitch, known, asked: [], queries: [], held: 0, release: () => {} };
       (globalThis as unknown as { tourSearch: TourSearch }).tourSearch = state;
-      const gate = new Promise<void>((resolve) => (state.answer = resolve));
-      const ref = { id: '999999999999', login: name, displayName: name, profileImageURL: null };
-      const stream = { id: '1', title: 'Tour', viewersCount: 1_000_000, game: null };
-      const live = { ...ref, followers: { totalCount: 1_000_000 }, stream };
+      const gate = new Promise<void>((resolve) => (state.release = resolve));
       const category = (id: string) => ({
         node: { id, name: `Tour ${id}`, displayName: `Tour ${id}`, boxArtURL: null, viewersCount: 5 },
       });
       session.defaultSession.protocol.handle('https', async (request) => {
         const text = request.url.startsWith('https://gql.twitch.tv/') ? await request.clone().text() : '';
-        const forChannels = text.includes('searchFor(');
-        if (!forChannels && !text.includes('searchCategories('))
+        if (text) state.queries.push(text);
+        // A channel's page and the player ask for a channel by its name too, for more than the search – its
+        // last broadcast –, and so do its videos and clips. Those are Twitch's to answer.
+        const forChannel =
+          text.includes('user(login:') && text.includes('followers') && !text.includes('lastBroadcast');
+        if (!forChannel && !text.includes('searchCategories('))
           return net.fetch(request, { bypassCustomProtocolHandlers: true });
-        if (forChannels) state.asked.push((JSON.parse(text) as { variables: { q: string } }).variables.q);
-        const held = state.channels === 'held';
+        const login = forChannel ? (JSON.parse(text) as { variables: { login: string } }).variables.login : null;
+        if (login !== null) state.asked.push(login);
+        const held = state.twitch === 'held';
         if (held) {
           state.held += 1;
           await gate;
         }
-        if (state.channels === 'unreachable') return Response.error();
-        if (state.channels === 'all refused' || (forChannels && state.channels === 'refused'))
+        if (state.twitch === 'unreachable') return Response.error();
+        if (state.twitch === 'all fails' || (forChannel && state.twitch === 'channel fails'))
           return Response.json({
-            errors: [{ message: 'failed integrity check', extensions: { code: 'IntegrityCheckFailed' } }],
-            data: { [forChannels ? 'searchFor' : 'searchCategories']: null },
+            errors: [{ message: 'service error' }],
+            data: { [forChannel ? 'user' : 'searchCategories']: null },
           });
-        if (!forChannels)
+        if (!forChannel)
           return Response.json({
             data: { searchCategories: { edges: held ? [] : [category('9000001'), category('9000002')] } },
           });
-        return Response.json({ data: { searchFor: { channels: { items: held ? [live] : [] } } } });
+        // More viewers and followers than any channel has: it stands above every subscription.
+        const user = {
+          id: '999999999999',
+          login,
+          displayName: login,
+          profileImageURL: null,
+          followers: { totalCount: 1e12 },
+          stream: { id: '1', title: 'Tour', viewersCount: 1e12, game: null },
+        };
+        return Response.json({ data: { user: login === state.known ? user : null } });
       });
     },
-    { channels, name },
+    { twitch, known },
   );
+}
+
+/** Changes what the tour's Twitch answers from now on, and the channel it has. */
+const answerWith = (twitch: TourSearch['twitch'], known = '') =>
+  app.evaluate(
+    (_, next) => void Object.assign((globalThis as unknown as { tourSearch: TourSearch }).tourSearch, next),
+    { twitch, known },
+  );
+
+const release = () => app.evaluate(() => (globalThis as unknown as { tourSearch: TourSearch }).tourSearch.release());
+
+/** The names the tour's Twitch was asked for since answerSearch(). */
+const asked = () => app.evaluate(() => (globalThis as unknown as { tourSearch: TourSearch }).tourSearch.asked);
+
+/**
+ * Twitch answers the search again. Nothing the step made Lurk ask was Twitch's search for similar names
+ * ("searchFor"): Twitch refuses it, and Lurk does not send it.
+ */
+async function endSearch() {
+  const queries = await app.evaluate(({ session }) => {
+    session.defaultSession.protocol.unhandle('https');
+    return (globalThis as unknown as { tourSearch: TourSearch }).tourSearch.queries;
+  });
+  expect(queries.filter((query) => query.includes('user(login:')).length).toBeGreaterThan(0);
+  expect(queries.filter((query) => query.includes('searchFor'))).toEqual([]);
+}
+
+const searchField = () => page.getByRole('combobox', { name: shell.search.label, exact: true });
+const suggestions = () => page.getByRole('listbox', { name: shell.search.suggestions }).getByRole('option');
+/** The heart of a subscribed channel among the suggestions. */
+const heart = () => page.getByRole('img', { name: shell.search.subscribed, exact: true });
+/** The line below the suggestions that says what came of the search. */
+const line = () => page.locator('.suggestion-panel').getByRole('status');
+/** "Alle Ergebnisse": its channels, the sentence that none is called so, and its context line. */
+const rows = () => front().locator('.channel-row');
+const noneCalled = () => front().locator('.search-empty');
+const counts = () => front().locator('.page-subtitle');
+const count = (text: string, value: number) => text.replace('{{count, number}}', String(value));
+
+/** Return in the search field opens "Alle Ergebnisse" for the term that stands there. */
+async function openResults(term: string) {
+  await searchField().press('Enter');
+  await expect(
+    front().getByRole('heading', { level: 1, name: browse.search.title.replace('{{term}}', term), exact: true }),
+  ).toBeVisible();
+}
+
+/**
+ * Types one more letter, after which no channel that is known holds the term, and waits for the answer.
+ * Meanwhile the line below the suggestions stays: looked for at every change of the list while "Alle
+ * Ergebnisse" stands there alone.
+ */
+async function lineStaysFor(letter: string) {
+  const waiting = await page.evaluateHandle(() => {
+    const panel = document.querySelector('.suggestion-panel')!;
+    const seen = { alone: 0, without: 0 };
+    new MutationObserver(() => {
+      if (panel.querySelectorAll('[role="option"]').length !== 1) return;
+      seen.alone += 1;
+      if (!panel.querySelector('[role="status"]')) seen.without += 1;
+    }).observe(panel, { childList: true, subtree: true });
+    return seen;
+  });
+  await searchField().press('End');
+  await searchField().press(letter);
+  await expect.poll(async () => (await waiting.jsonValue()).alone).toBeGreaterThan(0);
+  // The two categories and "Alle Ergebnisse".
+  await expect(suggestions()).toHaveCount(3);
+  expect((await waiting.jsonValue()).without).toBe(0);
 }
 
 test('without subscriptions, the Abos page offers two ways on', async () => {
@@ -220,12 +307,13 @@ test('a live row in the sidebar opens the player, and so does "Ansehen" in its m
 });
 
 test('the search lists a subscription at once, and its highlight stays on it when Twitch answers', async () => {
-  // Most of its name: the subscription starts with it, and a made-up channel is called exactly so.
+  // Most of its name: the subscription begins with it, and the tour's Twitch has another channel that is
+  // called exactly so.
   const term = live.login.slice(0, -1);
   await answerSearch('held', term);
-  const search = page.getByRole('combobox', { name: shell.search.label, exact: true });
-  const options = page.getByRole('listbox', { name: shell.search.suggestions }).getByRole('option');
-  const subscription = options.filter({ has: page.getByRole('img', { name: shell.search.subscribed, exact: true }) });
+  const search = searchField();
+  const options = suggestions();
+  const subscription = options.filter({ has: heart() });
   await search.fill(term);
   // Twitch is being asked and has not answered (Lurk waits 10 s for it): the subscription is there,
   // with its live status.
@@ -239,9 +327,9 @@ test('the search lists a subscription at once, and its highlight stays on it whe
   await expect(page.getByRole('status', { name: shell.search.searching })).toBeVisible();
   await search.press('ArrowDown');
   await expect(subscription).toHaveAttribute('aria-selected', 'true');
-  // The pointer rests on its row; another channel takes that row with Twitch's answer.
+  // The pointer rests on its row; the other channel takes that row with Twitch's answer.
   await subscription.hover();
-  await app.evaluate(() => (globalThis as unknown as { tourSearch: TourSearch }).tourSearch.answer());
+  await release();
   await expect(options).toHaveCount(3);
   await expect(options.first().locator('.suggestion-name')).toHaveText(term);
   await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
@@ -249,7 +337,7 @@ test('the search lists a subscription at once, and its highlight stays on it whe
   await expect(search).toHaveAttribute('aria-activedescendant', (await subscription.getAttribute('id'))!);
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(screenshots, '18-suche-abo.png') });
-  await app.evaluate(({ session }) => session.defaultSession.protocol.unhandle('https'));
+  await endSearch();
   // Return opens what was marked.
   await search.press('Enter');
   await expect(page.locator('.page-layer:not(.is-covered) .player-page')).toBeVisible({ timeout: 15_000 });
@@ -257,21 +345,16 @@ test('the search lists a subscription at once, and its highlight stays on it whe
   await page.getByRole('button', { name: shell.back, exact: true }).click();
 });
 
-test('when Twitch refuses the channel search, the suggestions and "Alle Ergebnisse" say so and keep the rest', async () => {
+test('when Twitch does not answer for a channel, the suggestions and "Alle Ergebnisse" say so and keep the rest', async () => {
   // The whole name: the step before kept an answer for its beginning.
   const term = live.login;
-  await answerSearch('refused', term);
-  const asked = () => app.evaluate(() => (globalThis as unknown as { tourSearch: TourSearch }).tourSearch.asked);
-  const answerWith = (channels: TourSearch['channels']) =>
-    app.evaluate((_, channels) => {
-      (globalThis as unknown as { tourSearch: TourSearch }).tourSearch.channels = channels;
-    }, channels);
-  const search = page.getByRole('combobox', { name: shell.search.label, exact: true });
-  const options = page.getByRole('listbox', { name: shell.search.suggestions }).getByRole('option');
-  const note = page.locator('.suggestion-panel').getByRole('status');
+  await answerSearch('channel fails');
+  const search = searchField();
+  const options = suggestions();
   await search.fill(term);
-  // The subscription, the two categories and "Alle Ergebnisse" stay; the refusal stands below them.
-  await expect(note).toHaveText(shell.search.channelsFailed);
+  // The subscription, the two categories and "Alle Ergebnisse" stay; the failure stands below them.
+  await expect(line()).toHaveText(shell.search.channelsFailed);
+  await expect(line().locator('svg')).toHaveCount(1);
   await expect(options).toHaveCount(4);
   await expect(options.first().getByRole('img', { name: shell.search.subscribed, exact: true })).toBeVisible();
   // It is no option: the arrow keys go from the last suggestion to the first.
@@ -281,28 +364,12 @@ test('when Twitch refuses the channel search, the suggestions and "Alle Ergebnis
   await search.press('ArrowDown');
   await expect(options.first()).toHaveAttribute('aria-selected', 'true');
   await page.waitForTimeout(300);
-  await page.screenshot({ path: path.join(screenshots, '18-suche-abgelehnt.png') });
+  await page.screenshot({ path: path.join(screenshots, '18-suche-ohne-antwort.png') });
 
-  // A key stroke that leads back to the term does not ask again, and a refusal does not lead to the
+  // A key stroke that leads back to the term does not ask again, and a failure does not lead to the
   // next request: longer than the pause after which Lurk asks, nothing new.
-  // Meanwhile the line stays: looked for at every change while "Alle Ergebnisse" stands there alone.
-  const waiting = await page.evaluateHandle(() => {
-    const panel = document.querySelector('.suggestion-panel')!;
-    const seen = { alone: 0, without: 0 };
-    new MutationObserver(() => {
-      if (panel.querySelectorAll('[role="option"]').length !== 1) return;
-      seen.alone += 1;
-      if (!panel.querySelector('[role="status"]')) seen.without += 1;
-    }).observe(panel, { childList: true, subtree: true });
-    return seen;
-  });
-  await search.press('End');
-  await search.press('x');
-  await expect(options).toHaveCount(3);
-  const { alone, without } = await waiting.jsonValue();
-  expect(alone).toBeGreaterThan(0);
-  expect(without).toBe(0);
-  await expect(note).toHaveText(shell.search.channelsFailed);
+  await lineStaysFor('x');
+  await expect(line()).toHaveText(shell.search.channelsFailed);
   await search.press('Backspace');
   await expect(options).toHaveCount(4);
   await page.waitForTimeout(1_000);
@@ -325,109 +392,98 @@ test('when Twitch refuses the channel search, the suggestions and "Alle Ergebnis
   });
   await search.blur();
   expect(await closing).toBe(1);
-  await expect(note).toHaveCount(0);
+  await expect(line()).toHaveCount(0);
   await search.focus();
   await expect.poll(asked).toEqual([term, `${term}x`, term]);
-  await expect(note).toHaveText(shell.search.channelsFailed);
+  await expect(line()).toHaveText(shell.search.channelsFailed);
   await page.waitForTimeout(1_000);
   expect(await asked()).toHaveLength(3);
   await page.evaluate(() => {
     Date.now = (window as unknown as { tourNow: typeof Date.now }).tourNow;
   });
 
-  // The page: the categories, and in the channels' place the failure instead of "Keine Kanäle … gefunden".
-  const openResults = async (term: string) => {
-    await search.press('Enter');
-    await expect(
-      front().getByRole('heading', { level: 1, name: browse.search.title.replace('{{term}}', term), exact: true }),
-    ).toBeVisible();
-  };
-  await openResults(term);
-  const count = (text: string, value: number) => text.replace('{{count, number}}', String(value));
+  // The page: the categories, and in the channels' place the failure with the subscription below it, the
+  // one channel that is counted – not the sentence that no channel is called so.
   const categories = count(browse.search.categories_other, 2);
+  const failure = front().getByText(browse.search.channelsFailed, { exact: true });
   const retry = front().getByRole('button', { name: common.retry, exact: true });
-  await expect(front().getByText(browse.search.channelsFailed, { exact: true })).toBeVisible();
-  await expect(front().locator('.search-empty')).toHaveCount(0);
+  await openResults(term);
+  await expect(failure).toBeVisible();
+  await expect(noneCalled()).toHaveCount(0);
   await expect(front().locator('.category-tile')).toHaveCount(2);
-  // No number for the channels, neither in the header nor beside the section's title.
-  await expect(front().locator('.page-subtitle')).toHaveText(categories);
+  await expect(rows()).toHaveCount(1);
+  await expect(rows().getByRole('button', { name: browse.subscribe.done, exact: true })).toBeVisible();
+  await expect(counts()).toHaveText(`${count(browse.search.channels_one, 1)} · ${categories}`);
+  // The suggestions have faded out.
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(screenshots, '18-ergebnisse-ohne-antwort.png') });
+  // With no subscription that holds the term, no number for the channels, neither in the header nor
+  // beside the section's title.
+  await search.fill(`${term}x`);
+  await openResults(`${term}x`);
+  await expect(failure).toBeVisible();
+  await expect(noneCalled()).toHaveCount(0);
+  await expect(rows()).toHaveCount(0);
+  await expect(counts()).toHaveText(categories);
   await expect(
     front().getByRole('heading', { level: 2, name: browse.search.channelsSection, exact: true }),
   ).toBeVisible();
-  // The suggestions have faded out.
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: path.join(screenshots, '18-ergebnisse-abgelehnt.png') });
-  // "Erneut versuchen" really asks Twitch, and says the same as long as Twitch refuses.
+  // "Erneut versuchen" really asks Twitch, and says the same as long as Twitch fails.
   const before = (await asked()).length;
   await retry.click();
   await expect.poll(async () => (await asked()).length).toBe(before + 1);
-  await expect(front().getByText(browse.search.channelsFailed, { exact: true })).toBeVisible();
-  // A genuine answer without channels is told as such.
-  await answerWith('none');
+  await expect(failure).toBeVisible();
+  // An answer that there is no such channel is told as such.
+  await answerWith('answers');
   await retry.click();
-  await expect(front().locator('.search-empty')).toHaveText(browse.search.noChannels.replace('{{term}}', term));
+  await expect(noneCalled()).toHaveText(browse.search.noChannels.replace('{{term}}', `${term}x`));
   await expect(retry).toHaveCount(0);
-  await expect(front().locator('.page-subtitle')).toHaveText(
-    `${count(browse.search.channels_other, 0)} · ${categories}`,
-  );
+  await expect(counts()).toHaveText(`${count(browse.search.channels_other, 0)} · ${categories}`);
+  // The suggestions no longer speak of the failure either.
   await search.fill('zzzlurk');
   await expect(options).toHaveCount(3);
-  await expect(note).toHaveCount(0);
+  await expect(line()).toHaveText(shell.search.noChannels);
 
-  // Neither half answered, one failure for the page and no numbers. When Twitch refuses both, the link
-  // still opens the channel; without a connection it would not, and both places say that instead.
-  for (const [answer, inSuggestions, onPage] of [
-    ['all refused', shell.search.channelsFailed, browse.search.channelsFailed],
-    ['unreachable', common.connectionFailed, common.connectionFailed],
+  // Neither half answered: one failure for the page and no numbers. Without a connection both places say
+  // that, instead of Twitch's silence about the channel.
+  for (const [answer, term, inSuggestions, onPage] of [
+    ['all fails', 'zzzlurk1', shell.search.channelsFailed, browse.search.channelsFailed],
+    ['unreachable', 'zzzlurk2', common.connectionFailed, common.connectionFailed],
   ] as const) {
     await answerWith(answer);
-    const term = `zzzlurk ${answer}`;
     await search.fill(term);
-    await expect(note).toHaveText(inSuggestions);
+    await expect(line()).toHaveText(inSuggestions);
     await openResults(term);
     await expect(front().getByText(onPage, { exact: true })).toBeVisible();
     await expect(retry).toHaveCount(1);
-    await expect(front().locator('.page-subtitle')).toHaveCount(0);
+    await expect(counts()).toHaveCount(0);
   }
   // Nor does the header count before Twitch has answered.
-  await answerWith('held');
-  await search.fill('zzzlurk held');
-  await openResults('zzzlurk held');
+  await answerWith('held', 'zzzlurk3');
+  await search.fill('zzzlurk3');
+  await openResults('zzzlurk3');
   await expect(front().getByRole('status', { name: common.loading, exact: true })).toBeVisible();
-  await expect(front().locator('.page-subtitle')).toHaveCount(0);
-  await app.evaluate(() => (globalThis as unknown as { tourSearch: TourSearch }).tourSearch.answer());
-  await expect(front().locator('.page-subtitle')).toHaveText(
+  await expect(counts()).toHaveCount(0);
+  await release();
+  await expect(counts()).toHaveText(
     `${count(browse.search.channels_one, 1)} · ${count(browse.search.categories_other, 0)}`,
   );
   await search.fill('');
-  await app.evaluate(({ session }) => session.defaultSession.protocol.unhandle('https'));
+  await endSearch();
 });
 
 test('the heart in the search subscribes an offline channel too', async () => {
-  // Up to three terms, each search asked again up to three times.
-  test.setTimeout(360_000);
-  const search = page.getByRole('combobox', { name: shell.search.label, exact: true });
-  const row = front()
-    .locator('.channel-row')
+  // Up to seven channels asked for, then the page's search asked again up to three times.
+  test.setTimeout(240_000);
+  const { login, displayName } = await offlineChannel(page);
+  await searchField().fill(login);
+  await openResults(login);
+  const row = rows()
     .filter({ hasNot: page.locator('.live-badge') })
     .first();
-  // Twitch's search now and then answers without channels, or fails both halves (CI, 2026-11-24):
-  // "Erneut versuchen" asks again on Lurk's failure view, and the step takes the first term Twitch
-  // lists an offline channel for.
-  for (const term of ['zzzlurktour', 'lurktour', 'lurk']) {
-    await search.fill(term);
-    await search.press('Enter');
-    await expect(
-      front().getByRole('heading', { level: 1, name: browse.search.title.replace('{{term}}', term), exact: true }),
-    ).toBeVisible();
-    await shown(
-      page,
-      front().getByRole('heading', { level: 2, name: new RegExp(browse.search.channelsSection) }),
-      15_000,
-    );
-    if (await row.isVisible()) break;
-  }
-  await expect(row).toBeVisible({ timeout: 15_000 });
+  // Twitch now and then fails the search (CI, 2026-11-24): "Erneut versuchen" asks again.
+  await shown(page, row, 15_000);
+  await expect(row.locator('.tile-title')).toHaveText(displayName);
   // Exact: a channel's name may hold the word too.
   await row.getByRole('button', { name: browse.subscribe.action, exact: true }).click();
   await expect(row.getByRole('button', { name: browse.subscribe.done, exact: true })).toBeVisible();
