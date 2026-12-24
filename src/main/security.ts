@@ -43,10 +43,13 @@ function serialize(directives: Record<string, string[]>): string {
 export const contentSecurityPolicy = serialize(policy);
 
 /**
- * During `npm run dev` only: Vite's React refresh needs one inline script and a WebSocket to the
- * dev server. Never used in a built app.
+ * During `npm run dev` only: the policy for an answer of the dev server, null for every other. Vite's
+ * React refresh needs one inline script and a WebSocket to that server. Never used in a built app.
  */
-function devContentSecurityPolicy(origin: string): string {
+export function devPolicyFor(url: string): string | null {
+  if (!devServerUrl) return null;
+  const { origin } = new URL(devServerUrl);
+  if (new URL(url).origin !== origin) return null;
   const ws = origin.replace(/^http/, 'ws');
   return serialize({
     ...policy,
@@ -77,22 +80,14 @@ export function openExternal(url: string): void {
   }
 }
 
-/** Rules for every page in the session that serves the app. */
-export function secureSession(target: Session): void {
+/** Rules for whatever a page asks of its session. */
+export function restrictPermissions(target: Session): void {
   target.setPermissionRequestHandler((_webContents, permission, callback) => {
     // Fullscreen for the video element is the only thing a page may ask for.
     callback(permission === 'fullscreen');
   });
   target.setPermissionCheckHandler((_webContents, permission) => permission === 'fullscreen');
-
-  if (devServerUrl) {
-    const origin = new URL(devServerUrl).origin;
-    target.webRequest.onHeadersReceived({ urls: [`${origin}/*`] }, (details, callback) => {
-      callback({
-        responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [devContentSecurityPolicy(origin)] },
-      });
-    });
-  }
+  target.setDevicePermissionHandler(() => false);
 }
 
 /** Rules for every web contents the app creates, now and later. */

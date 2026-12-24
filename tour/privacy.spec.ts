@@ -1,0 +1,97 @@
+// Tour, part "privacy": what leaves Lurk, whoever asks – its pages, the main process, the sign-in of
+// "Von Twitch übernehmen" – and in whichever session. A server on this computer (server.ts) answers
+// for every host, so it needs no network, and nothing reaches a service.
+
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import deFollows from '../locales/de/follows.json' with { type: 'json' };
+import enFollows from '../locales/en/follows.json' with { type: 'json' };
+import { startLurk } from './launch';
+import { json, startServer, type Answer, type Asked, type TourServer } from './server';
+
+let server: TourServer;
+let app: ElectronApplication;
+let page: Page;
+let dataDir: string;
+
+const channel = { id: '99999999999999', login: 'lurktour', displayName: 'Lurktour', profileImageURL: null };
+const inFolder = (name: string) => path.join(dataDir, name);
+const subscribed = () =>
+  writeFileSync(
+    inFolder('library.json'),
+    JSON.stringify({ subscriptions: [{ ...channel, addedAt: '2026-01-01T00:00:00Z' }] }),
+  );
+
+function answer({ host }: Asked): Answer {
+  if (host === 'gql.twitch.tv') return json({ data: { users: [{ ...channel, stream: null, lastBroadcast: null }] } });
+  return json({});
+}
+
+async function start(...flags: string[]): Promise<void> {
+  ({ app, page } = await startLurk(dataDir, ...server.flags(dataDir, '*'), ...flags));
+}
+
+test.beforeAll(async () => {
+  server = await startServer(answer);
+});
+
+test.afterAll(() => server.close());
+
+test.beforeEach(() => {
+  dataDir = mkdtempSync(path.join(os.tmpdir(), 'lurk-tour-'));
+  server.asked.length = 0;
+});
+
+test.afterEach(async () => {
+  await app?.close();
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+test('an own filter stops the first request of a start, and the sign-in of "Von Twitch übernehmen"', async () => {
+  subscribed();
+  writeFileSync(inFolder('eigene-filter.txt'), '||gql.twitch.tv^\n||id.twitch.tv^\n');
+  await start();
+  const blocked = () =>
+    page.evaluate(async () =>
+      (await window.lurk.blocker.state()).entries.map(({ detail }) =>
+        detail.kind === 'request' ? detail.address : '',
+      ),
+    );
+  await expect.poll(blocked).toContain('gql.twitch.tv/gql');
+
+  const german = (await page.evaluate(() => document.documentElement.lang)) === 'de';
+  const [importWindow] = await Promise.all([
+    app.waitForEvent('window'),
+    page.evaluate(() => window.lurk.subscriptions.importFromTwitch()),
+  ]);
+  await expect(importWindow.getByText((german ? deFollows : enFollows).failed.failed)).toBeVisible();
+  await expect.poll(blocked).toContain('id.twitch.tv/oauth2/device');
+  // What is not blocked arrives; of the rest the server heard nothing.
+  await app.evaluate(({ net }) => net.fetch('https://free.lurk.invalid/').then(({ status }) => status));
+  expect(server.asked.map(({ host }) => host)).toEqual(['free.lurk.invalid']);
+});
+
+test('every session has the network filter and no spell checker, a later one too', async () => {
+  await start();
+  const sessions = await app.evaluate(async ({ net, session }) => {
+    const follows = session.fromPartition('follows', { cache: false });
+    const later = session.fromPartition('tour-later');
+    const kept = session.fromPartition('persist:tour-kept');
+    const look = async (target: Electron.Session, fetch: (url: string) => Promise<Response>) => ({
+      spellChecker: target.isSpellCheckerEnabled(),
+      free: await fetch('https://free.lurk.invalid/').then(({ status }) => status, String),
+      listed: await fetch('https://ad.doubleclick.net/').then(({ status }) => status, String),
+    });
+    return {
+      default: await look(session.defaultSession, (url) => net.fetch(url)),
+      follows: await look(follows, (url) => follows.fetch(url)),
+      later: await look(later, (url) => later.fetch(url)),
+      kept: await look(kept, (url) => kept.fetch(url)),
+    };
+  });
+  const rules = { spellChecker: false, free: 200, listed: 'Error: net::ERR_BLOCKED_BY_CLIENT' };
+  expect(sessions).toEqual({ default: rules, follows: rules, later: rules, kept: rules });
+  expect(server.asked.map(({ host }) => host)).not.toContain('ad.doubleclick.net');
+});

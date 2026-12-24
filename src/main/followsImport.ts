@@ -12,7 +12,7 @@
 //   window closes, the user starts over or Lurk quits; a token that arrives late is revoked at once.
 // - No console output here: whatever fails becomes a reason code.
 
-import { app, clipboard, session, type Session } from 'electron';
+import { app, clipboard, type Session } from 'electron';
 import {
   activationURL,
   checkValidation,
@@ -32,6 +32,7 @@ import type { ChannelRef } from '@shared/models';
 import { lurkTwitchClientId } from '@shared/twitchClient';
 import { libraryStore } from './libraryStore';
 import { liveMonitor } from './liveMonitor';
+import { openSession } from './network';
 import { openExternal } from './security';
 
 const requestTimeoutMs = 15_000;
@@ -366,21 +367,14 @@ class FollowsImport {
     }
   }
 
-  private privateSession(): Session {
-    const target = session.fromPartition('follows', { cache: false });
-    if (!this.sessionUsed) {
-      this.sessionUsed = true;
-      // No page ever runs in this session; refuse everything all the same.
-      target.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-      target.setPermissionCheckHandler(() => false);
-      target.setDevicePermissionHandler(() => false);
-    }
-    return target;
+  private privateSession(): Promise<Session> {
+    this.sessionUsed = true;
+    return openSession('follows');
   }
 
   private async clearSession(): Promise<void> {
     if (!this.sessionUsed) return;
-    const target = this.privateSession();
+    const target = await this.privateSession();
     await Promise.allSettled([
       target.clearData(),
       target.clearStorageData(),
@@ -397,7 +391,8 @@ class FollowsImport {
     signal: AbortSignal,
     timeoutMs: number = requestTimeoutMs,
   ): Promise<Answer> {
-    const response = await this.privateSession().fetch(url, {
+    const target = await this.privateSession();
+    const response = await target.fetch(url, {
       method: request.method,
       headers: {
         ...(request.form ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),

@@ -7,8 +7,9 @@ import path from 'node:path';
 import { describeApp } from './about';
 import { registerIpc } from './ipc';
 import { installMenu } from './menu';
+import { guardNetwork } from './network';
 import { handleAppScheme, registerAppScheme } from './protocol';
-import { secureSession, secureWebContents } from './security';
+import { secureWebContents } from './security';
 import { libraryStore } from './libraryStore';
 import { blocker } from './blocker';
 import type { FollowsPhase } from '@shared/follows';
@@ -40,6 +41,7 @@ app.setPath('userData', dataDir);
 
 registerAppScheme();
 app.enableSandbox();
+guardNetwork();
 secureWebContents();
 
 /** Set once Lurk is on its way out: no new window then. */
@@ -90,14 +92,12 @@ if (!app.requestSingleInstanceLock()) {
       previousPhase = phase.kind;
     });
     blocker.onChange(broadcastBlocker);
-    liveMonitor.start();
     // "Wie das System": a system switch changes the window backgrounds too.
     nativeTheme.on('updated', refreshBackgrounds);
 
-    secureSession(session.defaultSession);
-    // The network filter sees every request of the app's pages.
-    blocker.install(session.defaultSession);
     handleAppScheme(session.defaultSession, path.join(import.meta.dirname, '../renderer'));
+    // The first request of a start.
+    liveMonitor.start();
     registerIpc();
     describeApp();
     installMenu();

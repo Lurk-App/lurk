@@ -1,6 +1,6 @@
 // The ad blocker in the main process: the filters (the built-in list and the own filters in
-// eigene-filter.txt), the network filter on the app's session, the log and the totals
-// (werbeblocker.json). What happens to a file that cannot be used: dataFile.ts. Port of
+// eigene-filter.txt), the network filter's answer to every request (network.ts asks), the log and the
+// totals (werbeblocker.json). What happens to a file that cannot be used: dataFile.ts. Port of
 // ContentBlocker, BlockingURLProtocol, BlockerLog and UserFilters of the macOS app (lurk-macos,
 // Sources/Lurk/Blocker/ContentBlocker.swift).
 //
@@ -8,7 +8,7 @@
 // playlist filter runs in the player with the same lists (engine.ts); the player reports here
 // what it removed and skipped.
 
-import type { OnBeforeRequestListenerDetails, Session } from 'electron';
+import type { OnBeforeRequestListenerDetails } from 'electron';
 import {
   emptyTotals,
   filterReport,
@@ -86,18 +86,10 @@ class Blocker {
   }
 
   /**
-   * The network filter on the app's session: a blocked request fails before it reaches the
-   * network. Requests of the app itself (lurk://, the development server) are never judged.
+   * The network filter: true when the request must not reach the network (it is logged then).
+   * Requests of the app itself (the development server) are never judged.
    */
-  install(target: Session): void {
-    target.webRequest.onBeforeRequest(
-      { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
-      (details, callback) => callback(this.judge(details) ? { cancel: true } : {}),
-    );
-  }
-
-  /** True when the request is blocked (and then logged). */
-  private judge(details: OnBeforeRequestListenerDetails): boolean {
+  blocks(details: OnBeforeRequestListenerDetails): boolean {
     if (!this.enabled || isAppUrl(details.url)) return false;
     const type = resourceTypes[details.resourceType] ?? classifyRequest(details.url);
     return this.block(details.url, type) !== null;
