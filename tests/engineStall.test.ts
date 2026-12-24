@@ -23,8 +23,6 @@ type SegmentAnswer = Answer | 'silence' | 'unfinished' | 'rubbish';
 let segment: (seconds: number, session: string, n: number) => SegmentAnswer;
 /** What a request for a media playlist gets, in that session. */
 let playlistAnswer: (session: string, audio: boolean) => Answer;
-/** How long Twitch takes to answer a playlist's request (ms). */
-let playlistMs: number;
 let quality: 'auto' | 'audio' | '1080' | '360' | '160';
 /** How long a segment that has come takes into the picture's buffer (ms). */
 let appendMs: number;
@@ -38,11 +36,17 @@ let ad: (at: number, session: string) => boolean;
 let announced: [number, number] | null;
 /** When the live stream ends, in that session. */
 let endsAt: (session: string) => number;
+/** Whether its playlist says so then; without the end tag it only stands still. */
+let saysEnd: (session: string) => boolean;
+/** How long the answer to a request for a media playlist takes (ms), in that session. */
+let playlistTakes: (session: string) => number;
+/** Whether Twitch gives the channel a second session. */
+let secondSource: boolean;
 let adSwitch: boolean;
 let video: FakeVideo;
 /** When the viewer chooses another quality (s), by its height; null is "Automatisch". */
 let choices: { at: number; height: number | 'audio' | null }[];
-/** When the viewer turns the ad blocker off (s), with which what is on screen plays anew. */
+/** When the viewer uses the ad blocker's switch (s), with which what is on screen plays anew. */
 let shieldAt: number;
 /** The browser refuses what is to go into the picture's buffer from then on (s), until the media source is new. */
 let refusedFrom: number;
@@ -80,7 +84,7 @@ function playlist(live: boolean, session: string): string {
     lines.push(`#EXTINF:2.000,${live && ad(at, session) ? 'Amazon|1' : 'live'}`);
     lines.push(`https://video.ttvnw.net/${n}.ts?${session}`);
   }
-  return [...lines, ...(live && now() < end ? [] : ['#EXT-X-ENDLIST'])].join('\n');
+  return [...lines, ...(live && (now() < end || !saysEnd(session)) ? [] : ['#EXT-X-ENDLIST'])].join('\n');
 }
 
 type Buffered = Pick<TimeRanges, 'length' | 'start' | 'end'>;
@@ -181,12 +185,15 @@ class FakeRequest {
 
 /** What the main process fetches: playlists, and a video's segments. */
 const twitch = (live: boolean) => ({
-  playback: async (target: PlayTarget, source = 'primary') =>
-    `https://usher.ttvnw.net/master.m3u8?${target.kind === 'live' ? target.login : 'video'}-${source}`,
+  playback: async (target: PlayTarget, source = 'primary') => {
+    if (source === 'backup' && !secondSource) throw new Error('no answer');
+    return `https://usher.ttvnw.net/master.m3u8?${target.kind === 'live' ? target.login : 'video'}-${source}`;
+  },
   playlist: async (url: string) => {
     const session = sessionOf(url);
     if (url.includes('usher')) return { status: 200, text: master.replaceAll('.m3u8', `.m3u8?${session}`) };
-    if (playlistMs) await new Promise((resolve) => setTimeout(resolve, playlistMs));
+    const takes = playlistTakes(session);
+    if (takes > 0) await new Promise((resolve) => setTimeout(resolve, takes));
     const status = playlistAnswer(session, url.includes('audio'));
     if (status === null) throw new Error('no answer');
     return { status, text: status === 200 ? playlist(live, session) : '' };
@@ -261,7 +268,6 @@ beforeEach(() => {
   startedAt = Date.now();
   segment = () => 200;
   playlistAnswer = () => 200;
-  playlistMs = 0;
   quality = 'auto';
   appendMs = 1;
   opens = true;
@@ -269,6 +275,9 @@ beforeEach(() => {
   ad = () => false;
   announced = null;
   endsAt = () => Infinity;
+  saysEnd = () => true;
+  playlistTakes = () => 0;
+  secondSource = true;
   adSwitch = false;
   video = new FakeVideo();
   choices = [];
@@ -420,7 +429,7 @@ it('the last segment before a break that the filter removes may hang: no failure
 
 // The watchdog may look before the network has answered again.
 it('a stream that plays on after sleep is no failure', async () => {
-  playlistMs = 300;
+  playlistTakes = () => 300;
   setTimeout(() => vi.setSystemTime(Date.now() + 10 * 60_000), 60_000);
   expect(await play('live', 300)).toEqual([]);
 });
@@ -1166,6 +1175,23 @@ describe('a stream that ends in an ad break', () => {
     expect(told[1]!.at).toBeGreaterThan(160);
     expect(told[1]!.at).toBeLessThan(170);
   });
+
+  it('is over when the second source stands still', async () => {
+    saysEnd = (session) => session === 'channel-primary';
+    const told = await play('live', 300);
+    expect(told.map((event) => event.cause)).toEqual(['hide', 'over']);
+    expect(told[1]!.at).toBeGreaterThan(160);
+    expect(told[1]!.at).toBeLessThan(170);
+  });
+
+  it('waits for what a second source that is only just read says, as after the shield', async () => {
+    ad = (seconds, session) => seconds >= 100 && (session === 'channel-primary' || seconds < 200);
+    endsAt = (session) => (session === 'channel-primary' ? 130 : Infinity);
+    playlistTakes = (session) => (session === 'channel-backup' ? 2000 : 0);
+    shieldAt = 150.2;
+    const told = await play('live', 300);
+    expect(told.map((event) => event.cause)).toEqual(['hide', 'hide', 'resume', 'second source']);
+  });
 });
 
 describe('a stream nobody can see', () => {
@@ -1380,12 +1406,34 @@ describe('a stream nobody can see', () => {
   });
 
   it('ends a hidden ad break in time, though the timers come once a minute', async () => {
+    secondSource = false;
     ad = (seconds) => seconds >= 60 && seconds < 160;
     at(70, hide);
     const told = await play('live', 300);
     expect(causes(told)).toEqual(['hide', 'resume']);
     expect(told[1]!.at).toBeGreaterThan(160);
     expect(told[1]!.at).toBeLessThan(170);
+  });
+
+  it('does so, too, when hls.js has stopped after a failure in the break', async () => {
+    secondSource = false;
+    ad = (seconds) => seconds >= 60 && seconds < 160;
+    playlistAnswer = (session) => (session === 'channel-primary' && now() > 80 && now() < 86 ? 404 : 200);
+    at(70, hide);
+    const told = await play('live', 300);
+    expect(causes(told)).toEqual(['hide', 'resume']);
+    expect(told[1]!.at).toBeGreaterThan(160);
+    expect(told[1]!.at).toBeLessThan(170);
+  });
+
+  it('says in time that the stream is over when it ends in a hidden ad break', async () => {
+    ad = (seconds) => seconds >= 60;
+    endsAt = () => 130;
+    at(70, hide);
+    const told = await play('live', 300);
+    expect(causes(told)).toEqual(['hide', 'over']);
+    expect(told[1]!.at).toBeGreaterThan(130);
+    expect(told[1]!.at).toBeLessThan(140);
   });
 
   for (const [way, clear] of [

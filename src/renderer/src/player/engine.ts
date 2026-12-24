@@ -464,7 +464,11 @@ class PlaylistWatcher implements WatchedPlaylist {
   private timer: number | undefined;
   private stopped = false;
 
-  constructor(readonly url: string) {}
+  /** `onRead` is told after each read that got an answer. */
+  constructor(
+    readonly url: string,
+    private onRead?: () => void,
+  ) {}
 
   start(): this {
     void this.read();
@@ -480,9 +484,12 @@ class PlaylistWatcher implements WatchedPlaylist {
     return this.failingSince !== null && now - this.failingSince > freshForMs;
   }
 
-  /** Its playlist can be read and has no end tag. */
+  /**
+   * Its stream goes on: no end tag, and neither unreadable nor standing still for longer than such a
+   * playlist is trusted. One that has only just begun to be read counts as going on.
+   */
   goesOn(now: number): boolean {
-    return this.playlist?.ended === false && !this.isUnreadable(now);
+    return !this.playlist?.ended && !this.isUnreadable(now) && !this.isStalled();
   }
 
   /** Its reads have seen no new segment for 30 s (the stall watchdog's rule, by the reads alone). */
@@ -513,7 +520,9 @@ class PlaylistWatcher implements WatchedPlaylist {
       // Unread: it turns stale and is not trusted.
       this.failingSince ??= asked;
     }
-    if (!this.stopped) this.timer = window.setTimeout(() => void this.read(), watchIntervalMs);
+    if (this.stopped) return;
+    this.timer = window.setTimeout(() => void this.read(), watchIntervalMs);
+    if (this.failingSince === null) this.onRead?.();
   }
 }
 
@@ -1038,6 +1047,14 @@ export class PlayerEngine {
   }
 
   /**
+   * After each playlist read, whichever: a hidden break is silent, and in a hidden window Chromium then
+   * runs the page's timers once a minute, while the playlists go on. Its end is not to wait for the timer.
+   */
+  private lookAtHiddenBreak = (): void => {
+    if (this.hiding) this.evaluateAds();
+  };
+
+  /**
    * The break is over: on at the live edge (`play: false` when the caller switches the source). A
    * break hidden after a failure plays the stream anew – hls.js has stopped –, as the macOS app's
    * resumeAfterAd builds a new item; that counts as a rebuild after a failure.
@@ -1089,7 +1106,7 @@ export class PlayerEngine {
     const variant = other && this.watchesAds ? this.watchedVariant(other) : null;
     if (changedOnly && variant?.url === this.watcher?.url) return;
     this.watcher?.stop();
-    this.watcher = variant ? new PlaylistWatcher(variant.url).start() : null;
+    this.watcher = variant ? new PlaylistWatcher(variant.url, this.lookAtHiddenBreak).start() : null;
   }
 
   /**
@@ -1320,11 +1337,8 @@ export class PlayerEngine {
     // Not FRAG_BUFFERED: hls.js has asked for the next segment before that gets here, and it reports a
     // segment without any media as buffered, too.
     hls.on(Hls.Events.BUFFER_APPENDED, () => stallWatch.segmentArrived());
-    // A hidden break is silent, and in a hidden window Chromium then runs the page's timers once a minute,
-    // while the playlists go on. Its end is not to wait for the timer. (Once hls.js is done with this one.)
-    hls.on(Hls.Events.LEVEL_UPDATED, () => {
-      if (this.hiding) queueMicrotask(() => this.evaluateAds());
-    });
+    // Once hls.js is done with this playlist.
+    hls.on(Hls.Events.LEVEL_UPDATED, () => queueMicrotask(this.lookAtHiddenBreak));
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
       // The variants of what plays, from its master; a level of hls.js is matched to them by bandwidth.
       const variants = this.master ? parseMaster(this.master.text, this.master.url) : [];
@@ -1536,7 +1550,7 @@ export class PlayerEngine {
     this.failureWatcher?.stop();
     const primary = this.sessions.primary;
     const variant = primary ? this.watchedVariant(primary) : null;
-    this.failureWatcher = variant ? new PlaylistWatcher(variant.url).start() : null;
+    this.failureWatcher = variant ? new PlaylistWatcher(variant.url, this.lookAtHiddenBreak).start() : null;
   }
 
   /** The ladder's last rung, or the stream is over: everything stops, and the page says so. */
