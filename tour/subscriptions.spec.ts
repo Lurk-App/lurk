@@ -1,9 +1,9 @@
 // Tour, part "subscriptions": the empty Abos page, subscribing on a channel page and with the heart
 // in the search, the sidebar's live section and badge, a subscription among the search's suggestions,
-// what the search says when Twitch does not answer for a channel (the tour gives Twitch's answers to
-// those searches), export and import (the system's file dialogs answered by the tour), unsubscribing,
-// the notification switch and the settings tab "Daten". Needs network. Screenshots in
-// tour/out/<platform>/.
+// what the search says when Twitch does not answer for a channel, and that it finds one by its exact
+// name alone (the tour gives Twitch's answers to those searches), export and import (the system's file
+// dialogs answered by the tour), unsubscribing, the notification switch and the settings tab "Daten".
+// Needs network. Screenshots in tour/out/<platform>/.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -468,6 +468,68 @@ test('when Twitch does not answer for a channel, the suggestions and "Alle Ergeb
   await expect(counts()).toHaveText(
     `${count(browse.search.channels_one, 1)} · ${count(browse.search.categories_other, 0)}`,
   );
+  await search.fill('');
+  await endSearch();
+});
+
+test('the search finds a channel by its exact name, not by a part of it, and a subscription by both', async () => {
+  const name = 'lurktourkanal';
+  const categories = count(browse.search.categories_other, 2);
+  await answerSearch('answers', name);
+  const search = searchField();
+  const options = suggestions();
+  // A part of the name: no channel, and a line that says so. It is no failure and does not look like one,
+  // and it stays while the next letter is asked for.
+  await search.fill('lurktour');
+  await expect(line()).toHaveText(shell.search.noChannels);
+  await expect(line().locator('svg')).toHaveCount(0);
+  await expect(options).toHaveCount(3);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(screenshots, '18-suche-teilname.png') });
+  await lineStaysFor('k');
+  await expect(line()).toHaveText(shell.search.noChannels);
+  await openResults('lurktourk');
+  await expect(noneCalled()).toHaveText(browse.search.noChannels.replace('{{term}}', 'lurktourk'));
+  await expect(rows()).toHaveCount(0);
+  await expect(counts()).toHaveText(`${count(browse.search.channels_other, 0)} · ${categories}`);
+  await expect(front().getByRole('button', { name: common.retry, exact: true })).toHaveCount(0);
+
+  // The whole name, also in capitals and with the "@" of a mention: Twitch is asked for the name itself.
+  // The capitals come first, because Lurk keeps an answer for its term in any case.
+  for (const typed of [name.toUpperCase(), '@LurkTourKanal']) {
+    const before = (await asked()).length;
+    await search.fill(typed);
+    await expect.poll(async () => (await asked()).slice(before)).toEqual([name]);
+    await expect(options).toHaveCount(4);
+    await expect(options.first().locator('.suggestion-name')).toHaveText(name);
+    await expect(line()).toHaveCount(0);
+    await openResults(typed);
+    await expect(rows().locator('.tile-title')).toHaveText([name]);
+    await expect(noneCalled()).toHaveCount(0);
+    await expect(counts()).toHaveText(`${count(browse.search.channels_one, 1)} · ${categories}`);
+  }
+
+  // A text that can be no channel's name is asked for the categories alone.
+  const before = await asked();
+  await search.fill('lurktour kanal');
+  await expect(options).toHaveCount(3);
+  await expect(line()).toHaveText(shell.search.noChannels);
+  expect(await asked()).toEqual(before);
+
+  // The subscription is found by a part of its name, here without its first letter. Twitch has no channel
+  // called so, and both places say it without hiding the subscription.
+  const part = live.login.slice(1);
+  await search.fill(part);
+  await expect(options).toHaveCount(4);
+  await expect(options.first().getByRole('img', { name: shell.search.subscribed, exact: true })).toBeVisible();
+  await expect(line()).toHaveText(shell.search.noChannels);
+  await openResults(part);
+  await expect(noneCalled()).toHaveText(browse.search.noChannels.replace('{{term}}', part));
+  await expect(rows()).toHaveCount(1);
+  await expect(rows().getByRole('button', { name: browse.subscribe.done, exact: true })).toBeVisible();
+  await expect(counts()).toHaveText(`${count(browse.search.channels_one, 1)} · ${categories}`);
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(screenshots, '18-ergebnisse-teilname.png') });
   await search.fill('');
   await endSearch();
 });
