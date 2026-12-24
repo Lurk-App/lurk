@@ -65,6 +65,12 @@ export default defineConfig(
           selector: 'Identifier[name=/^(webRequest|fromPartition|fromPath|setUserAgent|userAgentFallback)$/]',
           message: 'Sessions, their listeners and the user agent are set in src/main/network.ts only.',
         },
+        // no-restricted-imports sees only the imports at the top of a file.
+        {
+          selector: `ImportExpression > Literal[value=/^(node:)?(${nodeNetwork.join('|')})$/]`,
+          message: aroundSessions,
+        },
+        { selector: "Identifier[name='getBuiltinModule']", message: aroundSessions },
       ],
       'no-restricted-globals': [
         'error',
