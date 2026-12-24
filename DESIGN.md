@@ -506,7 +506,8 @@ Built (stage 1, part 2):
     - Only what Chromium itself paused catches up. The viewer's own pause keeps its place, whether it came
       before or meanwhile (a media key), and so does a video. With sound, with the volume at 0 and in
       picture-in-picture the stream plays on unseen (measured on macOS), and nothing jumps. Less than 2 s
-      behind, it stays where it is.
+      behind, it stays where it is. Whoever was behind on purpose and still played, as some time after a
+      pause, is at the live edge after the return, too: also after a few seconds.
     - Under Playwright a page always counts as visible. The tour imitates the window, the pause and the start
       after it; that they come as described needs a look by hand, with the display on (with it off, a hidden
       window counts as visible too). Windows and Linux are not checked.
@@ -595,9 +596,10 @@ Built (stage 1, part 2):
   - It follows the picture's own clock, as on macOS, neither a timer nor the time of day. So it counts just
     the same with the volume at 0, with "Nur Audio", in picture-in-picture and in a window nobody can see:
     Chromium runs the timers of a hidden page without sound only once a minute, but goes on reporting the
-    picture's place about four times a second (measured on macOS; Windows and Linux are not checked). A
-    muted live stream is another matter: it pauses while nobody can see the window (see the player), and
-    nothing counts. At double speed the 5 s are the stream's, as on macOS.
+    picture's place about four times a second (measured on macOS with the picture; that "Nur Audio" does the
+    same in a hidden window is inferred, and Windows and Linux are not checked). A muted live stream is
+    another matter: it pauses while nobody can see the window (see the player), and nothing counts. At
+    double speed the 5 s are the stream's, as on macOS.
   - Whenever the channel on screen changes, a break is hidden, the stream is attached anew, or the player or
     Lurk is closed, less than 5 s are lost: what was counted since the last full 5 s belongs to no channel.
     (On macOS the next 5 s go to the channel on screen at their end.)

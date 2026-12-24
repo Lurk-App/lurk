@@ -47,8 +47,9 @@ export class UnseenStream {
   }
 
   /**
-   * The stream's video was started. True when that was Chromium, back at the window: the stream is as far
-   * behind as it was unseen, and has to catch up.
+   * The stream's video was started. True when that was Chromium, back at the window: the stream is at least
+   * as far behind as it was unseen, and has to catch up – with all of it, also with what the viewer was
+   * behind before.
    */
   videoPlays(moment: PlayerMoment): boolean {
     const catchUp = !moment.unseen && this.isHeld(moment);

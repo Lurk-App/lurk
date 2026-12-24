@@ -5,6 +5,7 @@
 // that is well. Then a muted stream nobody can see (the rule: tests/unseenStream.test.ts).
 
 import type { FragmentLoaderContext, HlsConfig, LoaderConfiguration } from 'hls.js';
+import { getEventListeners } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EngineCallbacks, QualityLevel } from '../src/renderer/src/player/engine';
 import type { PlayTarget } from '../src/shared/models';
@@ -243,6 +244,8 @@ async function play(
   if (shieldAt < seconds) setTimeout(() => void engine.reload(), shieldAt * 1000);
   await vi.advanceTimersByTimeAsync(seconds * 1000);
   engine.destroy();
+  // The document outlives every player.
+  expect(getEventListeners(document as EventTarget, 'visibilitychange')).toEqual([]);
   return told;
 }
 
@@ -1283,12 +1286,16 @@ describe('a stream nobody can see', () => {
     ad = (seconds) => seconds >= 200 && seconds < 280;
     // Still in the first segment, the only one this video loads, so that hls.js knows the picture's time.
     at(1, hide);
+    const before = behindAt(259);
     at(260, show);
+    const after = behindAt(262);
     const paused = new Promise((resolve) => at(262, () => resolve(seenVideo.paused)));
     const told = await play('live', 300);
     expect(causes(told)).toEqual(['hide', 'resume']);
     expect(told[0]!.at).toBeCloseTo(260, 1);
     expect(await paused).toBe(true);
+    // No jump into the break: the picture stands where it stood.
+    expect((await after) - (await before)).toBeCloseTo(3, 0);
     expect(told[1]!.at).toBeGreaterThan(280);
     expect(seenVideo.paused).toBe(false);
   });
