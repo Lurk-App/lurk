@@ -137,7 +137,8 @@ describe('"Alle Ergebnisse"', () => {
     expect(page('zzz', answered({})).text).toContain(none('zzz'));
     // The name Twitch was asked for, as it stands in the address.
     expect(page('@Zzz', answered({})).text).toContain(none('zzz'));
-    expect(page('@', answered({})).text).toContain(none('@'));
+    // A text Twitch was not asked for stands there as typed, as in the title.
+    for (const typed of ['@', 'Dark Souls']) expect(page(typed, answered({})).text).toContain(none(typed));
     // Not beside a channel of that name, whether Twitch found it or only Lurk knows it (a banned one).
     const words = text.noChannels.split('„')[0]!;
     expect(page('gron', answered({ channels: [channel('9', 'gron')] })).text).not.toContain(words);

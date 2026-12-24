@@ -5,6 +5,7 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatCompact, formatViewers } from '@shared/format';
+import { isLogin } from '@shared/links';
 import type { ChannelInfo } from '@shared/models';
 import { channelName, noneCalled, resultChannels, searchContext, searchNotice, type KeptAnswer } from '@shared/search';
 import { LoadState, Page, PageHeader, SectionTitle } from '../components';
@@ -29,6 +30,7 @@ export function SearchPage({ query }: { query: string }) {
     [query, answer, library, live],
   );
   const games = results?.categories ?? [];
+  const name = channelName(query);
   // Counted is what the page shows, and "0" only what Twitch answered (the macOS app says "0 Kanäle · 0
   // Kategorien" while it searches).
   const countsChannels = channels.length > 0 || (results !== null && !results.failed.channels);
@@ -95,8 +97,9 @@ export function SearchPage({ query }: { query: string }) {
           <SectionTitle title={t('search.channelsSection')} count={countsChannels ? channels.length : undefined} />
           {results?.failed.channels ? loadState(t('search.channelsFailed')) : null}
           {results && noneCalled(query, results, channels) ? (
-            // The name as Twitch was asked for it: without the "@", which is not why none was found.
-            <p className="search-empty">{t('search.noChannels', { term: channelName(query) || query })}</p>
+            // The name as Twitch was asked for it: without the "@", which is not why none was found. A text
+            // that can be no channel's name was not asked for, and stands there as typed.
+            <p className="search-empty">{t('search.noChannels', { term: isLogin(name) ? name : query })}</p>
           ) : null}
           {channels.length ? (
             <div className="channel-grid">
