@@ -14,6 +14,7 @@ import enBrowse from '../locales/en/browse.json' with { type: 'json' };
 import enSettings from '../locales/en/settings.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
 import { settingsTabs } from '../src/shared/ipc';
+import { restartLurk } from './launch';
 import { channelShown, front, shown } from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
@@ -47,6 +48,8 @@ test.afterAll(async () => {
 const canvas = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 /** Lets hover and fade transitions finish, so screenshots show the settled state. */
 const settle = () => page.waitForTimeout(400);
+/** Asked in the main process, which knows a new window at once; app.windows() hears of it later. */
+const windowCount = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
 
 test('starts dark on Abos, with the navigation of this stage', async () => {
   const nav = page.getByRole('navigation', { name: shell.navigation });
@@ -229,8 +232,14 @@ test('a closed main window comes back while the settings are open', async () => 
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(shell.pages.subscriptions);
     // It is there: once more opens no second one.
     await emit();
-    await page.evaluate(() => window.lurk.whenVisible());
-    expect(app.windows()).toHaveLength(2);
+    expect(await windowCount()).toBe(2);
   }
   await settings.close();
+});
+
+test('started once more while it is still starting, Lurk opens its one window, and no error', async () => {
+  ({ app, page } = await restartLurk(app, dataDir, '-r', path.resolve('tour', 'early-second-start.mjs')));
+  const seen = await app.evaluate(() => (globalThis as unknown as { tourEarlyStart: unknown }).tourEarlyStart);
+  expect(seen).toEqual({ sent: 1, errors: [] });
+  expect(await windowCount()).toBe(1);
 });

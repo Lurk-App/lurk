@@ -45,9 +45,13 @@ secureWebContents();
 /** Set once Lurk is on its way out: no new window then. */
 let quitting = false;
 
-/** The main window can be closed while the settings or the import window stays open: then a new one. */
+/**
+ * The main window can be closed while the settings or the import window stays open: then a new one.
+ * Before Electron is ready no window can be made, and the start opens it anyway: 'second-instance' can
+ * come that early, although Electron's documentation says it cannot (measured on macOS, Electron 45).
+ */
 function reopenMainWindow(): void {
-  if (!getMainWindow() && !quitting) createMainWindow();
+  if (app.isReady() && !getMainWindow() && !quitting) createMainWindow();
 }
 
 if (!app.requestSingleInstanceLock()) {

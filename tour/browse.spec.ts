@@ -208,10 +208,11 @@ test('a tag from the suggestions filters and shows as a capsule', async () => {
   const tag = await chooseTag();
   await expect(subtitle()).toContainText(`#${tag}`);
   await expect(removeTag(tag)).toBeVisible();
+  // Chosen and removed with the mouse, neither the capsule's × nor the field takes the focus.
+  await expect(removeTag(tag)).not.toBeFocused();
   await shown(page, tiles().first());
   await removeTag(tag).click();
   await expect(subtitle()).not.toContainText('#');
-  // Chosen and removed with the mouse, the field does not take the focus.
   await expect(tagField()).not.toBeFocused();
 });
 
