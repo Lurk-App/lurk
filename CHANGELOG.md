@@ -159,6 +159,7 @@ All notable changes to Lurk are listed here. The format follows
   been away, beside a chat that was live, and ad breaks it never showed were counted meanwhile, with wrong
   times. It now goes on at the live edge, and nothing is counted. It still pauses meanwhile, unlike in the
   macOS app: playing on unseen would take about a third of a processor core and keep the display awake.
+- An ad break hidden before its window went out of sight could last up to a minute longer than the ads.
 - When a stream had ended and its last seconds could no longer be loaded, as after a long time in a hidden
   window, the player blamed the ad blocker or loaded without end. It now asks Twitch again and plays the
   channel's new broadcast, if there is one, or says that the channel is offline.

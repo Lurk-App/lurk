@@ -1317,6 +1317,15 @@ describe('a stream nobody can see', () => {
     near(behind() - (await before), 80);
   });
 
+  it('ends a hidden ad break in time, though the timers come once a minute', async () => {
+    ad = (seconds) => seconds >= 60 && seconds < 160;
+    at(70, hide);
+    const told = await play('live', 300);
+    expect(causes(told)).toEqual(['hide', 'resume']);
+    expect(told[1]!.at).toBeGreaterThan(160);
+    expect(told[1]!.at).toBeLessThan(170);
+  });
+
   it('comes back from the other channel of the ad-break switch at the return', async () => {
     adSwitch = true;
     ad = (seconds, session) => session.startsWith('channel') && seconds >= 60 && seconds < 120;

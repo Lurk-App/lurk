@@ -1307,6 +1307,11 @@ export class PlayerEngine {
     // Not FRAG_BUFFERED: hls.js has asked for the next segment before that gets here, and it reports a
     // segment without any media as buffered, too.
     hls.on(Hls.Events.BUFFER_APPENDED, () => stallWatch.segmentArrived());
+    // A hidden break is silent, and in a hidden window Chromium then runs the page's timers once a minute,
+    // while the playlists go on. Its end is not to wait for the timer. (Once hls.js is done with this one.)
+    hls.on(Hls.Events.LEVEL_UPDATED, () => {
+      if (this.hiding) queueMicrotask(() => this.evaluateAds());
+    });
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
       // The variants of what plays, from its master; a level of hls.js is matched to them by bandwidth.
       const variants = this.master ? parseMaster(this.master.text, this.master.url) : [];

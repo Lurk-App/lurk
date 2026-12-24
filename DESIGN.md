@@ -499,9 +499,10 @@ Built (stage 1, part 2):
     (29 to 40 %, paused 1.5 %) and keep the display awake behind a minimised window (measured on macOS), and
     goes on at the live edge at the return.
     - Meanwhile no watch time counts, and no ad break is looked for: none is hidden, avoided or counted, and
-      the ad-break switch neither comes nor goes. Chat, raids and the playlists go on. At the return a break
-      at the live edge is hidden or avoided at once. The time for a failure (30, 45 and 20 s, see above)
-      does not run meanwhile and begins anew at the return.
+      the ad-break switch neither comes nor goes. Only a break that was hidden before still ends, with the
+      next playlist after its end. Chat, raids and the playlists go on. At the return a break at the live
+      edge is hidden or avoided at once. The time for a failure (30, 45 and 20 s, see above) does not run
+      meanwhile and begins anew at the return.
     - Only what Chromium itself paused catches up. The viewer's own pause keeps its place, whether it came
       before or meanwhile (a media key), and so does a video. With sound, with the volume at 0 and in
       picture-in-picture the stream plays on unseen (measured on macOS), and nothing jumps. Less than 2 s
