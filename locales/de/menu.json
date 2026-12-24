@@ -36,7 +36,7 @@
   "playback": "Wiedergabe",
   "showChat": "Chat anzeigen",
   "clearHistoryTitle": "Gesamten Verlauf löschen?",
-  "clearHistoryDetail": "Das lässt sich nicht rückgängig machen.",
+  "clearHistoryDetail": "Außerdem leert Lurk seinen Zwischenspeicher mit Bildern und Teilen von Streams. Das lässt sich nicht rückgängig machen.",
   "clearHistoryConfirm": "Verlauf löschen",
   "clearHistoryCopies_one": "Dabei löscht Lurk auch 1 aufbewahrte Kopie von library.json, weil darin noch alter Verlauf stehen kann. Abos, die nur dort stehen, sind dann auch weg.",
   "clearHistoryCopies_other": "Dabei löscht Lurk auch {{count}} aufbewahrte Kopien von library.json, weil darin noch alter Verlauf stehen kann. Abos, die nur dort stehen, sind dann auch weg.",

@@ -384,3 +384,46 @@ test('playlists and pieces of a video are fetched anew each time, and leave noth
   await app.close();
   expect(filesNaming(channel.login)).toEqual([]);
 });
+
+test('"Wiedergabeverlauf löschen …" leaves nothing of the channel in the data folder, and only that goes', async () => {
+  await start();
+  await page.evaluate(async () => {
+    window.localStorage.setItem('lurk.sidebarWidth', '300');
+    window.lurk.library.record({
+      target: { kind: 'live', login: 'lurktour' },
+      channelLogin: 'lurktour',
+      channelName: 'Lurktour',
+      title: 'Lurktour',
+      gameName: null,
+      thumbnailURL: null,
+      duration: null,
+    });
+    // As the player and the lists fetch them: a piece of a stream, a picture, a clip.
+    await (await fetch('https://video.ttvnw.net/lurktour/live.ts')).arrayBuffer();
+    const until = (target: EventTarget, ...events: string[]) =>
+      new Promise((resolve) => events.forEach((event) => target.addEventListener(event, resolve)));
+    const picture = new Image();
+    picture.src = 'https://static-cdn.jtvnw.net/live_user_lurktour.jpg';
+    await until(picture, 'load', 'error');
+    const clip = document.createElement('video');
+    clip.src = 'https://clips.lurk.invalid/lurktour.mp4';
+    await until(clip, 'error');
+  });
+  await app.close();
+  const names = (files: string[]) => new Set(files.map((file) => path.relative(dataDir, file).split(path.sep)[0]));
+  expect(names(filesNaming(channel.login))).toEqual(new Set(['Cache', 'library.json']));
+  for (const address of ['lurktour/live.ts', 'live_user_lurktour.jpg', 'lurktour.mp4'])
+    expect(filesNaming(address), address).not.toEqual([]);
+
+  // Also what an earlier session left.
+  await start();
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as typeof dialog.showMessageBox;
+  });
+  expect(await page.evaluate(() => window.lurk.library.clearHistory())).toBe(true);
+  await app.close();
+  expect(filesNaming(channel.login)).toEqual([]);
+  // The interface's own storage is no trace of a stream.
+  await start();
+  expect(await page.evaluate(() => window.localStorage.getItem('lurk.sidebarWidth'))).toBe('300');
+});

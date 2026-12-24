@@ -36,7 +36,7 @@
   "playback": "Playback",
   "showChat": "Show Chat",
   "clearHistoryTitle": "Clear the whole history?",
-  "clearHistoryDetail": "This cannot be undone.",
+  "clearHistoryDetail": "Lurk also clears its cache of pictures and parts of streams. This cannot be undone.",
   "clearHistoryConfirm": "Clear history",
   "clearHistoryCopies_one": "Lurk also deletes 1 copy of library.json it has kept, because old history may still be in it. Subscriptions that are only there are gone too.",
   "clearHistoryCopies_other": "Lurk also deletes {{count}} copies of library.json it has kept, because old history may still be in them. Subscriptions that are only there are gone too.",

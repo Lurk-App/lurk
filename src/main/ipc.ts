@@ -33,6 +33,7 @@ import { videoKinds, type VideoKind } from '@shared/models';
 import { normalizeLogin } from '@shared/subscriptions';
 import { libraryStore } from './libraryStore';
 import { liveMonitor } from './liveMonitor';
+import { clearCache } from './network';
 import { exportSubscriptions, importSubscriptions } from './subscriptionFiles';
 import {
   adClips,
@@ -231,7 +232,8 @@ export function registerIpc(): void {
       confirm: menuText('clearHistoryConfirm'),
     };
     if (!(await confirmed(owner, question))) return false;
-    const { written, left } = await libraryStore.clearHistory(names);
+    // The cache tells what was watched as well, whatever becomes of library.json.
+    const [{ written, left }] = await Promise.all([libraryStore.clearHistory(names), clearCache()]);
     if (written && listed && !left.length) return true;
     const warn = (message: string, detail: string) => tell(owner, { type: 'warning', message, detail });
     if (!written) {

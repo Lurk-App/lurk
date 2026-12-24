@@ -38,6 +38,14 @@ export async function openSession(name: 'follows'): Promise<Session> {
   return target;
 }
 
+/**
+ * Empties Chromium's cache. It holds pictures, clips and pieces of streams, with addresses that can name
+ * the channel. Only the default session has one.
+ */
+export function clearCache(): Promise<void> {
+  return session.defaultSession.clearCache();
+}
+
 function guard(target: Session): void {
   const userAgents = nameTable(app.getVersion(), process.platform as Platform);
   restrictPermissions(target);

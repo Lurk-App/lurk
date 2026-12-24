@@ -29,6 +29,8 @@ const electron = vi.hoisted(() => ({
   answer: (): number | Promise<number> => 0,
   /** The file dialogs opened; each is cancelled once `answer` says so. */
   fileDialogs: 0,
+  /** How often Chromium's cache was emptied. */
+  cacheCleared: 0,
 }));
 vi.mock('electron', () => ({
   app: {
@@ -53,6 +55,7 @@ vi.mock('electron', () => ({
       return { response: await electron.answer(), checkboxChecked: false };
     },
   },
+  session: { defaultSession: { clearCache: async () => void electron.cacheCleared++ } },
   ipcMain: { handle: (channel: string, handler: Handler) => electron.handlers.set(channel, handler) },
 }));
 vi.mock('../src/main/security', () => ({ isTrustedSender: () => true, openExternal: () => undefined }));
@@ -90,6 +93,7 @@ beforeEach(() => {
   electron.shown = [];
   electron.answer = () => 0;
   electron.fileDialogs = 0;
+  electron.cacheCleared = 0;
   writeFileSync(inFolder('library.json'), JSON.stringify(library));
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -122,6 +126,7 @@ describe.each([
       },
     ]);
     expect(historyOnDisk()).toEqual([]);
+    expect(electron.cacheCleared).toBe(1);
   });
 
   it('says how many copies go too: none when it is cancelled, all when it is confirmed', async () => {
@@ -137,6 +142,7 @@ describe.each([
     ]);
     expect(files()).toEqual(['library.json', first, second].sort());
     expect(historyOnDisk()).toHaveLength(1);
+    expect(electron.cacheCleared).toBe(0);
     expect(await call(Channel.dataState)).toMatchObject({ libraryCopies: true });
 
     electron.answer = () => 0;
@@ -148,7 +154,7 @@ describe.each([
     expect(electron.shown).toHaveLength(3);
   });
 
-  it('says what is left when library.json cannot be written', async () => {
+  it('says what is left when library.json cannot be written, and empties the cache all the same', async () => {
     // A folder where the write needs its temporary file: no system writes over it.
     mkdirSync(inFolder('library.json.tmp'));
     writeFileSync(path.join(inFolder('library.json.tmp'), 'inside'), '');
@@ -172,6 +178,7 @@ describe.each([
     ]);
     expect(historyOnDisk()).toHaveLength(1);
     expect(existsSync(inFolder(first))).toBe(true);
+    expect(electron.cacheCleared).toBe(2);
     // As the message says: tried again when Lurk quits.
     rmSync(inFolder('library.json.tmp'), { recursive: true });
     await libraryStore.flush();
@@ -235,6 +242,7 @@ describe.each([
     const { call } = await start();
     expect(await call(Channel.libraryClearHistory)).toBe(false);
     expect(electron.shown.map(({ message }) => message)).toEqual([text.libraryBlockedTitle]);
+    expect(electron.cacheCleared).toBe(0);
     expect(files()).toEqual(['library.json', first].sort());
   });
 });

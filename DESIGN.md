@@ -716,15 +716,18 @@ Built (stage 1, part 2):
     them. The question says so before, only when there are copies: how many – the one the session's first
     write would still make counts too –, and that subscriptions that are only there are gone as well.
     - library.json is written first, and only when that succeeded the copies go. A system message says
-      when it could not be written (then nothing is deleted), or which copy could not be deleted and that
+      when it could not be written (then no copy is deleted), or which copy could not be deleted and that
       old history can still stand in it. Where Lurk may write into its folder but not list it, it says
       that old copies may still be there.
     - Only names Lurk itself gives count, and only files directly in the data folder; copies of the other
       data files stay. A link under such a name stays too, as what it leads to is the user's (a broken
       library.json that was a link is set aside as one): the question does not count it, and the system
       message names it like a copy that could not be deleted.
+    - It empties Chromium's cache too, and the question says so in one sentence: pieces of streams, clips
+      and pictures lie there, with addresses that can name the channel. What is shown again is loaded again,
+      and a stream that plays on fills the cache anew.
     - Removing single entries, "Gemerkte Videopositionen löschen", "Sehzeit zurücksetzen" and "Alle Abos
-      entfernen …" leave the copies alone.
+      entfernen …" leave the copies and the cache alone.
   - A write that fails leaves the old file as it was, and is tried again with the next change and when
     Lurk quits; for the own filters the tab says that nothing was saved, and "Verlauf löschen" says so
     for the history. Nothing else does yet: while library.json can be read but not replaced (locked in
