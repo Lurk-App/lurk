@@ -71,6 +71,8 @@ decorative (hidden from screen readers) unless they are the only label of a cont
   - At the next start, and when it is opened again, the window comes back where it was left, in its
     size, as on macOS; so does the settings window to its place, as on macOS (part 9b, `window.json`,
     `@shared/windowFrame.ts`). The import window always opens centred.
+  - Closed while the settings or the import window stays open, the main window comes back when Lurk is
+    started once more, and on macOS also with a click on the Dock icon.
   - Lurk's own rules for a place that no longer fits (the macOS app leaves this to the system): also
     partly off the screen the window stays where somebody put it, as long as its title bar can be
     reached – 100 px of its width and half of its top 32 px. Otherwise, when its display is gone, say,
@@ -104,6 +106,9 @@ decorative (hidden from screen readers) unless they are the only label of a cont
     In the window's first size everything stands in one line on every page. Lurk's own rule: the macOS
     app keeps the line, and here the smallest window with the widest sidebar left the title of a
     category 1 px.
+  - The context line keeps no such room: beside the controls it can end in "…", as on Entdecken in the
+    smallest window with the narrowest sidebar (213 of 265 px, measured on macOS, in German). The
+    content type, the sort and the language it names stand in the controls as well.
 - **Spacing:** page edge 24 px (8 px above the header), 22 px between sections, grids of 14 px.
   The macOS app has no single spacing base; these are its named measures (`tokens.css`).
 - **Radii:** 8 px rows and fields, 10 px cards and stages, 12 px floating panels, 16 px sheets,
@@ -219,7 +224,10 @@ Built (stage 1, part 2):
   - **Daten** (part 9b, `HardDrive`, the last tab), in the macOS app's order:
     - "Abos (12)", the number of subscriptions in the section's title: "Abos importieren …", "Als JSON
       exportieren …" and "Als Textliste exportieren …" (the words of the Abos page's "Import/Export";
-      the exports are off without a subscription), and what an import takes. The result comes as a
+      the exports are off without a subscription), and what an import takes. A file that begins like
+      JSON and is none is refused ("Import fehlgeschlagen …"): it can be the broken library.json Lurk put
+      aside (see "Data files"). The macOS app reads such a file as a text list and takes every word in it
+      for a channel's name, those of the history's titles too. The result comes as a
       system message, as on the Abos page; the macOS app writes it as a line into the form. A message
       whose window was closed meanwhile (a text list waits for Twitch) stands over the main window, and
       on its own only without that one. A second click while an import runs does nothing in that window,
@@ -495,6 +503,10 @@ Built (stage 1, part 2):
     and is gone with the page, as on macOS. The macOS app's field is 210 px wide; here that cut the
     example "Shooter" in both languages, and 236 px hold it whole, also in a font as wide as Verdana
     (measured on macOS). Where the bar is too narrow for both, the field or the capsule gives way.
+    The macOS app shows the field only while Twitch is the chosen provider; Lurk has no other yet.
+    - The field and the capsule take each other's place. When a tag is chosen or removed without the
+      mouse, the focus goes along: to the capsule's ×, and back to the field. The Return that chose it
+      does not remove it again while it is still held.
     - **Entdecken and a category's page** (there since part 9b): the tags streamers give. Twitch
       suggests them, and any text can be one, up to 50 characters. The limit is Lurk's own, the macOS
       app has none: the main process passes on no longer text from the interface, so the field takes
@@ -508,7 +520,9 @@ Built (stage 1, part 2):
       field's own example, with Return chooses "Egoshooter" once the suggestions are there. When
       Twitch did not answer for the genres, Lurk asks again after every further list, also after
       "Aktualisieren", so that a refresh is enough to make the search work; the macOS app waits for
-      another filter.
+      another filter. For screen readers and in the tooltip the field, its list and the × are called
+      after what works there: "Genre-Filter", "Genre-Vorschläge", "Genre-Filter „Shooter“ entfernen",
+      elsewhere "Tag-Filter" and so on. In the macOS app the × says "Tag-Filter entfernen" there too.
   - Twitch is asked in the interface language (part 9b): some categories have a German name there
     ("Kunst", "Musik"), shown wherever a category is named, as on macOS.
   - Stream grid: columns from 270 px, 14 px apart, rows 22 px apart. Category grid: from 140 px,
@@ -589,9 +603,10 @@ Built (stage 1, part 2):
     the rest stays, and the first write first copies the original to
     `library-sicherung-<Unix time>.json`; without the copy, nothing is written. Deliberately not as on
     macOS, where one broken entry sets the whole library aside: it must not cost all subscriptions.
-  - There, but not readable (no permission, or in use by another program for longer than 0.1 s): Lurk
-    begins without it and writes nothing to it until the next start. A deliberate deviation: the macOS
-    app takes the file for missing and writes over it.
+  - There, but not readable (no permission, in use by another program for longer than 0.1 s, or a link
+    whose target is not there, as on a drive that is not mounted): Lurk begins without it and writes
+    nothing to it until the next start. A deliberate deviation: the macOS app takes the file for missing
+    and writes over it.
   - While library.json is blocked like this, what would be undone at the next start does not claim to
     be done: instead of an import (from a file or from Twitch), "Alle Abos entfernen",
     "Wiedergabeverlauf löschen", "Gemerkte Videopositionen löschen" and "Sehzeit zurücksetzen", a system
@@ -608,11 +623,16 @@ Built (stage 1, part 2):
       old history can still stand in it. Where Lurk may write into its folder but not list it, it says
       that old copies may still be there.
     - Only names Lurk itself gives count, and only files directly in the data folder; copies of the other
-      data files stay.
+      data files stay. A link under such a name stays too, as what it leads to is the user's (a broken
+      library.json that was a link is set aside as one): the question does not count it, and the system
+      message names it like a copy that could not be deleted.
     - Removing single entries, "Gemerkte Videopositionen löschen", "Sehzeit zurücksetzen" and "Alle Abos
       entfernen …" leave the copies alone.
   - A write that fails leaves the old file as it was, and is tried again with the next change and when
-    Lurk quits; for the own filters the tab says that nothing was saved. When Windows shuts down,
+    Lurk quits; for the own filters the tab says that nothing was saved, and "Verlauf löschen" says so
+    for the history. Nothing else does yet: while library.json can be read but not replaced (locked in
+    the Finder, measured on macOS), what a session changes, an import too, is gone at the next start
+    without a word. When Windows shuts down,
     restarts or logs off, Lurk saves what is pending before its windows go (tested as a unit; not
     checked on Windows by hand).
   - When a file was set aside or cannot be read, the window says so at the start – the macOS app says

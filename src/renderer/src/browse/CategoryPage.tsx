@@ -68,7 +68,7 @@ export function CategoryPage({ game, platform, active }: { game: GameRef; platfo
       </div>
       {settings ? (
         <FilterBar>
-          <TagSearchField tag={tag} onTag={setTag} placeholder={t('tag.placeholder')} suggest={suggestTags} />
+          <TagSearchField searches="tag" tag={tag} onTag={setTag} suggest={suggestTags} />
         </FilterBar>
       ) : null}
       <StreamGrid loader={loader} />

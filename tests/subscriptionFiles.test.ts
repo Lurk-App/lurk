@@ -1,7 +1,8 @@
-// The import of a text list waits for Twitch, and the window it was started from can be closed
+// What an import makes of its file: the broken library.json Lurk itself set aside is no text list. And
+// the import of a text list waits for Twitch, and the window it was started from can be closed
 // meanwhile: what it tells must not hang on that window.
 
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { BrowserWindow, MessageBoxOptions } from 'electron';
@@ -30,21 +31,54 @@ vi.mock('../src/main/liveMonitor', () => ({ liveMonitor: { refresh: vi.fn() } })
 
 const anna: ChannelRef = { id: '1', login: 'anna', displayName: 'Anna', profileImageURL: null };
 
+const details = () => electron.messages.map((args) => (args.at(-1) as MessageBoxOptions).detail);
+
+beforeEach(() => {
+  vi.resetModules();
+  windows.main = null;
+  electron.messages = [];
+  electron.folder = mkdtempSync(path.join(os.tmpdir(), 'lurk-import-'));
+  twitch.channelsByLogin.mockReset();
+});
+afterEach(() => rmSync(electron.folder, { recursive: true, force: true }));
+
+describe('the import of the library.json that was set aside', () => {
+  it('fails and says so: no word of it is taken for a channel', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const library = JSON.stringify({
+      subscriptions: [{ ...anna, addedAt: '2026-11-24T10:00:00.000Z' }],
+      history: [{ channelLogin: 'papaplatte', title: 'Heute spielen wir Shooter mit Freunden' }],
+    });
+    writeFileSync(path.join(electron.folder, 'library.json'), library.slice(0, -5));
+    const { importSubscriptions } = await import('../src/main/subscriptionFiles');
+    const { libraryStore } = await import('../src/main/libraryStore');
+    expect(libraryStore.get().subscriptions).toEqual([]);
+    const [aside] = readdirSync(electron.folder);
+    expect(aside).toMatch(/^library-unlesbar-\d+\.json$/);
+    // Twitch would know a channel of every name.
+    twitch.channelsByLogin.mockImplementation(async (logins) =>
+      logins.map((login, index) => ({ ...anna, id: String(index + 1), login })),
+    );
+    electron.file = path.join(electron.folder, aside!);
+    await importSubscriptions(null);
+    expect(twitch.channelsByLogin).not.toHaveBeenCalled();
+    expect(libraryStore.get().subscriptions).toEqual([]);
+    expect(details()).toEqual([menu.importFailed]);
+    // It stays as it is, to be mended by hand.
+    expect(readFileSync(electron.file, 'utf8')).toBe(library.slice(0, -5));
+    warn.mockRestore();
+  });
+});
+
 describe('an import from a window that is closed meanwhile', () => {
   let destroyed: boolean;
   const owner = { isDestroyed: () => destroyed } as BrowserWindow;
-  const details = () => electron.messages.map((args) => (args.at(-1) as MessageBoxOptions).detail);
 
   beforeEach(() => {
-    vi.resetModules();
     destroyed = false;
-    windows.main = null;
-    electron.messages = [];
-    electron.folder = mkdtempSync(path.join(os.tmpdir(), 'lurk-import-'));
     electron.file = path.join(electron.folder, 'list.txt');
     writeFileSync(electron.file, 'anna\n');
   });
-  afterEach(() => rmSync(electron.folder, { recursive: true, force: true }));
 
   async function importList() {
     const { importSubscriptions } = await import('../src/main/subscriptionFiles');

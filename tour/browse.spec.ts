@@ -60,9 +60,13 @@ const front = () => page.locator('.page-layer:not(.is-covered)');
 const tiles = () => front().locator('.stream-tile');
 const subtitle = () => front().locator('.page-subtitle');
 const tagField = () => front().getByRole('combobox', { name: browse.tag.label, exact: true });
-/** The × of the capsule a chosen tag or genre shows as (exact: the tiles are buttons named by their titles). */
+/** The × of the capsule a chosen tag shows as (exact: the tiles are buttons named by their titles). */
 const removeTag = (tag: string) =>
   front().getByRole('button', { name: browse.tag.removeNamed.replace('{{tag}}', tag), exact: true });
+/** The same field and capsule on Kategorien, which says so in all its names: only genres work there. */
+const genreField = () => front().getByRole('combobox', { name: browse.categories.genreLabel, exact: true });
+const removeGenre = (genre: string) =>
+  front().getByRole('button', { name: browse.categories.genreRemoveNamed.replace('{{tag}}', genre), exact: true });
 
 /** Whether `locator` shows within `timeout`, for the steps that then ask Twitch again. */
 const within = (locator: Locator, timeout: number): Promise<boolean> =>
@@ -207,6 +211,8 @@ test('a tag from the suggestions filters and shows as a capsule', async () => {
   await shown(page, tiles().first());
   await removeTag(tag).click();
   await expect(subtitle()).not.toContainText('#');
+  // Chosen and removed with the mouse, the field does not take the focus.
+  await expect(tagField()).not.toBeFocused();
 });
 
 test('resting on a tile plays a muted live preview', async () => {
@@ -325,10 +331,10 @@ test('Kategorien finds a genre, and refuses an unknown one', async () => {
   await page.getByRole('navigation').getByRole('button', { name: shell.nav.categories, exact: true }).click();
   const categories = front().locator('.category-tile');
   await shown(page, categories.first());
-  await expect(tagField()).toHaveAttribute('placeholder', browse.categories.genrePlaceholder);
+  await expect(genreField()).toHaveAttribute('placeholder', browse.categories.genrePlaceholder);
   // The field holds its placeholders whole, in both languages and in this system's font.
   const examples = [deBrowse, enBrowse].flatMap((texts) => [texts.tag.placeholder, texts.categories.genrePlaceholder]);
-  const cut = await tagField().evaluate((field: HTMLInputElement, texts) => {
+  const cut = await genreField().evaluate((field: HTMLInputElement, texts) => {
     const style = getComputedStyle(field);
     const room = field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
     const line = document.createElement('span');
@@ -349,17 +355,25 @@ test('Kategorien finds a genre, and refuses an unknown one', async () => {
   const genre = 'Shooter';
   const options = front().getByRole('option');
   for (let attempt = 0; attempt < 3; attempt++) {
-    if (attempt > 0) await tagField().fill('');
-    await tagField().fill(genre.toLowerCase());
+    if (attempt > 0) await genreField().fill('');
+    await genreField().fill(genre.toLowerCase());
     if (await within(options.first(), 8_000)) break;
   }
   await expect(options.first()).toHaveText(genre);
+  await expect(
+    front().getByRole('listbox', { name: browse.categories.genreSuggestions, exact: true }).getByRole('option').first(),
+  ).toHaveText(genre);
   await expect(options.first()).toHaveAttribute('aria-selected', 'true');
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(screenshots, '13-kategorien-genre-suche.png') });
-  await tagField().press('Enter');
+  // With the keyboard, the focus goes along: to the capsule's ×, which Return, still held, does not press.
+  await page.keyboard.down('Enter');
+  await expect(removeGenre(genre)).toBeFocused();
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
   await expect(subtitle()).toHaveText([browse.categories.allTopics, browse.sort.VIEWER_COUNT, `#${genre}`].join(' · '));
-  await expect(removeTag(genre)).toBeVisible();
+  await expect(removeGenre(genre)).toBeFocused();
+  await expect(removeGenre(genre)).toHaveAttribute('title', browse.categories.genreRemove);
   await shown(page, categories.first());
   // More than the most watched hundred hold: Twitch's own list of the genre, most watched first.
   expect(await categories.count()).toBeGreaterThan(20);
@@ -369,8 +383,9 @@ test('Kategorien finds a genre, and refuses an unknown one', async () => {
   await expect(subtitle()).toHaveText([browse.content.music, browse.sort.VIEWER_COUNT, `#${genre}`].join(' · '));
   await shown(page, front().getByText(browse.categories.emptyText, { exact: true }));
   await front().getByRole('radio', { name: browse.content.all, exact: true }).click();
-  await removeTag(genre).click();
+  await removeGenre(genre).press('Enter');
   await expect(subtitle()).not.toContainText('#');
+  await expect(genreField()).toBeFocused();
   await shown(page, categories.first());
 
   // An unknown genre: the system's beep – counted here, not heard – and the text stays in the field.
@@ -380,13 +395,13 @@ test('Kategorien finds a genre, and refuses an unknown one', async () => {
     system.beep = () => void (counted.tourBeeps += 1);
   });
   const beeps = () => app.evaluate(() => (globalThis as unknown as { tourBeeps: number }).tourBeeps);
-  await tagField().fill('zzzlurktour');
-  await tagField().press('Enter');
+  await genreField().fill('zzzlurktour');
+  await genreField().press('Enter');
   await expect.poll(beeps).toBe(1);
-  await expect(tagField()).toHaveValue('zzzlurktour');
-  await expect(tagField()).toBeFocused();
+  await expect(genreField()).toHaveValue('zzzlurktour');
+  await expect(genreField()).toBeFocused();
   await expect(subtitle()).not.toContainText('#');
-  await tagField().fill('');
+  await genreField().fill('');
 });
 
 test('the search lists channels and categories on its own page', async () => {

@@ -64,7 +64,12 @@
   },
   "categories": {
     "allTopics": "Spiele und Themen",
+    "genreLabel": "Genre-Filter",
     "genrePlaceholder": "Genre suchen, z. B. Shooter",
+    "genreRemove": "Genre-Filter entfernen",
+    "genreRemoveNamed": "Genre-Filter „{{tag}}“ entfernen",
+    "genreSearching": "Suche Genres …",
+    "genreSuggestions": "Genre-Vorschläge",
     "emptyText": "Keine Kategorie passt zu dieser Auswahl."
   },
   "search": {

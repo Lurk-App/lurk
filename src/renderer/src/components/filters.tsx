@@ -4,7 +4,16 @@
 // Sources/Lurk/Views/Filters.swift and Components.swift). The tag search is a combobox with a
 // listbox, written like the sidebar's search field.
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowUpDown, CircleX, Globe, Hash } from 'lucide-react';
 import {
@@ -21,6 +30,9 @@ import './filters.css';
 
 /** Typing settles for this long before suggestions are asked for. */
 const suggestDelayMs = 250;
+
+/** A click a key or a screen reader made: a mouse counts its clicks. */
+const isWithoutMouse = (event: MouseEvent) => event.detail === 0;
 
 /**
  * Under the page header: the content type on the left (a category's page has none), whatever the page
@@ -101,17 +113,37 @@ export function languageName(t: (key: string) => string): (language: StreamLangu
   return (language) => t(`language.${language || 'all'}`);
 }
 
-/** A search field for one tag with suggestions; a chosen tag becomes a capsule with ×. */
+/** What the field and its capsule are called, by what is searched there (keys of browse.json). */
+const searchTexts = {
+  tag: {
+    label: 'tag.label',
+    placeholder: 'tag.placeholder',
+    searching: 'tag.searching',
+    suggestions: 'tag.suggestions',
+    remove: 'tag.remove',
+    removeNamed: 'tag.removeNamed',
+  },
+  genre: {
+    label: 'categories.genreLabel',
+    placeholder: 'categories.genrePlaceholder',
+    searching: 'categories.genreSearching',
+    suggestions: 'categories.genreSuggestions',
+    remove: 'categories.genreRemove',
+    removeNamed: 'categories.genreRemoveNamed',
+  },
+} as const;
+
+/** A search field for one tag or genre with suggestions; the chosen one becomes a capsule with ×. */
 export function TagSearchField({
+  searches,
   tag,
   onTag,
-  placeholder,
   suggest,
   normalize = (input) => input,
 }: {
+  searches: keyof typeof searchTexts;
   tag: string | null;
   onTag(tag: string | null): void;
-  placeholder: string;
   suggest(query: string): Promise<string[]>;
   /**
    * Where only known tags can be chosen (the genres): the tag as it is called, or null for an unknown
@@ -120,6 +152,7 @@ export function TagSearchField({
   normalize?(input: string): string | null;
 }) {
   const { t } = useTranslation('browse');
+  const texts = searchTexts[searches];
   const [text, setText] = useState('');
   const [suggestions, setSuggestions] = useState<{ query: string; items: string[] }>({ query: '', items: [] });
   const [highlighted, setHighlighted] = useState(0);
@@ -127,6 +160,8 @@ export function TagSearchField({
   const [panelWanted, setPanelWanted] = useState(false);
   const blurTimer = useRef<number | undefined>(undefined);
   const input = useRef<HTMLInputElement>(null);
+  const removeButton = useRef<HTMLButtonElement>(null);
+  const focusFollows = useRef(false);
   const listId = useId();
   const suggestRef = useRef(suggest);
   suggestRef.current = suggest;
@@ -161,7 +196,14 @@ export function TagSearchField({
     };
   }, [text]);
 
-  function choose(value: string) {
+  // The field and the capsule take each other's place, and the one with the focus goes. Used without a
+  // mouse, the other one gets it: the next key lands there, and a screen reader says what is there now.
+  useLayoutEffect(() => {
+    if (focusFollows.current) (tag === null ? input : removeButton).current?.focus();
+    focusFollows.current = false;
+  }, [tag]);
+
+  function choose(value: string, withoutMouse: boolean) {
     const trimmed = value.trim();
     if (!trimmed) return;
     const known = normalize(trimmed);
@@ -170,6 +212,7 @@ export function TagSearchField({
       return;
     }
     window.clearTimeout(blurTimer.current);
+    focusFollows.current = withoutMouse;
     onTag(known);
     setText('');
     setSuggestions({ query: '', items: [] });
@@ -190,7 +233,7 @@ export function TagSearchField({
         event.preventDefault();
         // Only suggestions for what is typed now; otherwise the text as typed.
         const fresh = suggestions.query === text.trim() ? shown[highlighted] : undefined;
-        choose(fresh ?? text);
+        choose(fresh ?? text, true);
         break;
       }
       case 'Escape':
@@ -207,11 +250,19 @@ export function TagSearchField({
         <Icon icon={Hash} size={13} className="tag-capsule-icon" />
         <span className="tag-capsule-text">{tag}</span>
         <button
+          ref={removeButton}
           type="button"
           className="search-input-clear"
-          title={t('tag.remove')}
-          aria-label={t('tag.removeNamed', { tag })}
-          onClick={() => onTag(null)}
+          title={t(texts.remove)}
+          aria-label={t(texts.removeNamed, { tag })}
+          // The Return that chose the tag and is still held must not remove it again.
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && event.repeat) event.preventDefault();
+          }}
+          onClick={(event) => {
+            focusFollows.current = isWithoutMouse(event);
+            onTag(null);
+          }}
         >
           <Icon icon={CircleX} size={14} />
         </button>
@@ -229,13 +280,13 @@ export function TagSearchField({
           setText(value);
           setPanelWanted(true);
         }}
-        placeholder={placeholder}
+        placeholder={t(texts.placeholder)}
         clearLabel={t('tag.clear')}
         loading={loading}
-        loadingLabel={t('tag.searching')}
+        loadingLabel={t(texts.searching)}
         inputProps={{
           role: 'combobox',
-          'aria-label': t('tag.label'),
+          'aria-label': t(texts.label),
           'aria-expanded': open,
           'aria-controls': listId,
           'aria-autocomplete': 'list',
@@ -251,7 +302,7 @@ export function TagSearchField({
           },
         }}
       />
-      <SuggestionPanel open={open} listId={listId} label={t('tag.suggestions')} className="tag-panel">
+      <SuggestionPanel open={open} listId={listId} label={t(texts.suggestions)} className="tag-panel">
         {shown.map((suggestion, index) => (
           <li
             key={suggestion}
@@ -263,7 +314,7 @@ export function TagSearchField({
             // As in the sidebar's search: a resting pointer does not move the mark to the row that
             // appears under it.
             onMouseMove={index === highlighted ? undefined : () => setHighlighted(index)}
-            onClick={() => choose(suggestion)}
+            onClick={(event) => choose(suggestion, isWithoutMouse(event))}
           >
             <Icon icon={Hash} size={12} />
             <span className="tag-option-text">{suggestion}</span>

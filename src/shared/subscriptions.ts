@@ -120,15 +120,20 @@ export function normalizeLogin(raw: string): string | null {
 
 /**
  * What an import file holds: Lurk's own JSON (channels with their ids), a JSON list of names or of
- * objects with login/name/channel, or text and CSV with names or twitch.tv links.
+ * objects with login/name/channel, or text and CSV with names or twitch.tv links. Throws when it begins
+ * like JSON and is none, such as the broken library.json Lurk set aside (main/dataFile.ts): read as a
+ * text list, every word in it, down to those of the history's titles, would be a channel's name.
  */
-export function parseImport(text: string): { channels: ChannelRef[]; logins: string[] } {
+export function parseImport(file: string): { channels: ChannelRef[]; logins: string[] } {
+  // Also a byte order mark, which Windows' editor may put in front.
+  const text = file.trim();
   const channels: ChannelRef[] = [];
   const names: string[] = [];
   let json: unknown = undefined;
   try {
     json = JSON.parse(text);
-  } catch {
+  } catch (error) {
+    if (/^[{[]/.test(text)) throw error;
     // Not JSON: a text list.
   }
   if (json && typeof json === 'object' && !Array.isArray(json)) {

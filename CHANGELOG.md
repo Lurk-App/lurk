@@ -53,7 +53,7 @@ All notable changes to Lurk are listed here. The format follows
   its suggestion when the list re-orders (in the macOS app it stays on the row).
 - Kategorien: a search for genres ("Shooter", "RPG") on the right of the filter bar, as in the macOS
   app. The genre called exactly like the text comes first, so that "Shooter" with Return does not choose
-  "Egoshooter", as it does there.
+  "Egoshooter", as it does there. Screen readers hear "Genre-Filter", not "Tag-Filter".
 - A category's page: a search for the tags streamers give, as on Entdecken and in the macOS app.
 
 ### Changed
@@ -123,7 +123,8 @@ All notable changes to Lurk are listed here. The format follows
   werbeblocker.json is set aside under a new name in the data folder, as the macOS app does with its
   library; before library.json or settings.json with single unknown or broken entries, or a file that is
   not in UTF-8, is written for the first time, Lurk keeps a copy; and a file that is there but cannot be
-  read is left alone until the next start (the macOS app writes over it). While that is library.json,
+  read, or is a link whose target is not there, is left alone until the next start (the macOS app writes
+  over it). While that is library.json,
   Lurk says so instead of importing subscriptions, removing them all or deleting history, positions or
   watch time, which the next start would undo.
 - When suggestions appeared under a resting pointer, the highlight jumped to the row below it, and
@@ -133,6 +134,14 @@ All notable changes to Lurk are listed here. The format follows
 - The result of an import of subscriptions could get lost when its window was closed before Twitch had
   answered.
 - A second click could open the same question or file dialog twice.
+- An import took a broken JSON file for a text list, subscribed to every word in it that is a channel's
+  name, and reported success – also with the library.json that Lurk had put aside itself. It now says
+  that the import failed. JSON with a byte order mark, as Windows' editor can write it, is read as JSON.
+- Closed while the settings were open, the main window did not come back when Lurk was started once more,
+  nor on macOS with a click on the Dock icon.
+- After a tag was chosen or removed with the keyboard, nothing had the focus; now it goes to the
+  capsule's × and back to the field.
+- In English, three buttons in the settings were capitalised unlike the others ("Reset watch time …").
 - The last changes and up to 30 seconds of watch time were lost when Windows shut down, restarted or
   logged off with Lurk open; Lurk now saves them first (not checked on Windows by hand). A change that
   could not be saved is tried again when Lurk quits.

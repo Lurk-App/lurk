@@ -83,9 +83,9 @@ export function CategoriesPage({ platform, active }: { platform: Platform; activ
           onContent={(categoriesContent) => setBrowse({ categoriesContent })}
         >
           <TagSearchField
+            searches="genre"
             tag={genre?.name ?? null}
             onTag={(name) => setGenre(name === null ? null : findGenre(genres, name))}
-            placeholder={t('categories.genrePlaceholder')}
             suggest={async (query) => suggestGenres(genres, query).map((found) => found.name)}
             normalize={(input) => findGenre(genres, input)?.name ?? null}
           />

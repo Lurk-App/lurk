@@ -211,3 +211,26 @@ test('the settings window changes the appearance in every window at once', async
   await expect.poll(canvas).toBe('rgb(18, 16, 22)');
   await settings.close();
 });
+
+test('a closed main window comes back while the settings are open', async () => {
+  const [settings] = await Promise.all([
+    app.waitForEvent('window'),
+    page.evaluate(() => window.lurk.openSettings('data')),
+  ]);
+  await expect(settings.getByRole('tab', { selected: true })).toHaveText(settingsText.tabs.data);
+  // What Electron tells the running Lurk when it is started once more, and on macOS when its Dock icon
+  // is clicked.
+  const events = process.platform === 'darwin' ? ['second-instance', 'activate'] : ['second-instance'];
+  for (const name of events) {
+    await Promise.all([page.waitForEvent('close'), (await app.browserWindow(page)).evaluate((own) => own.close())]);
+    expect(app.windows()).toEqual([settings]);
+    const emit = () => app.evaluate(({ app: lurk }, event) => void lurk.emit(event as 'activate'), name);
+    [page] = await Promise.all([app.waitForEvent('window'), emit()]);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(shell.pages.subscriptions);
+    // It is there: once more opens no second one.
+    await emit();
+    await page.evaluate(() => window.lurk.whenVisible());
+    expect(app.windows()).toHaveLength(2);
+  }
+  await settings.close();
+});

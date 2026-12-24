@@ -51,6 +51,8 @@ const fs = await vi.importActual<typeof Fs>('node:fs');
 const failure = (code: string) => Object.assign(new Error(`${code}: tour`), { code });
 /** Permissions hold neither for an administrator nor (as used here) on Windows. */
 const hasPermissions = process.platform !== 'win32' && process.getuid?.() !== 0;
+/** On Windows only an administrator may make them. */
+const hasLinks = process.platform !== 'win32';
 
 const inFolder = (name: string) => path.join(electron.folder, name);
 const files = () => fs.readdirSync(electron.folder).sort();
@@ -409,6 +411,30 @@ describe('a file that cannot be read', () => {
     expect(text('library.json')).toBe(fileText(library));
     // Readable again at the next start: everything is there.
     expect((await start()).libraryStore.get()).toEqual(library);
+  });
+
+  it.runIf(hasLinks)('is never touched: a link whose target is not there now', async () => {
+    // The drive it lies on is not mounted.
+    const drive = fs.mkdtempSync(path.join(os.tmpdir(), 'lurk-drive-'));
+    const target = path.join(drive, 'library.json');
+    fs.symlinkSync(target, inFolder('library.json'));
+    const { libraryStore, dataNotices } = await start();
+    libraryStore.subscribe([channel('7', 'carla')]);
+    await libraryStore.flush();
+    libraryStore.unsubscribe('7');
+    libraryStore.flushSync();
+    await libraryStore.saveNow();
+    expect(libraryStore.blocked).toBe(true);
+    expect(dataNotices.take()).toEqual([{ file: 'library', kind: 'blocked' }]);
+    expect(files()).toEqual(['library.json']);
+    expect(fs.readlinkSync(inFolder('library.json'))).toBe(target);
+    expect(fs.existsSync(target)).toBe(false);
+    // Mounted again at the next start: everything is there.
+    fs.writeFileSync(target, fileText(library));
+    const next = await start();
+    expect(next.libraryStore.get()).toEqual(library);
+    expect(next.dataNotices.take()).toEqual([]);
+    fs.rmSync(drive, { recursive: true });
   });
 
   it('is read all the same when a virus scanner lets go of it in time', async () => {
@@ -1059,15 +1085,10 @@ describe('"Verlauf löschen"', () => {
     expect(files()).toEqual(['library.json']);
   });
 
-  it('takes no folder and no link for a copy, also when one takes a copy’s place meanwhile', async () => {
+  it('takes no folder for a copy, also when one takes a copy’s place meanwhile', async () => {
     put('library.json', fileText(library));
     fs.mkdirSync(inFolder(old));
     put(path.join(old, 'inside'), 'the user’s');
-    const links = process.platform !== 'win32';
-    if (links) {
-      put('elsewhere.txt', 'the user’s');
-      fs.symlinkSync(inFolder('elsewhere.txt'), inFolder(saved));
-    }
     put(second, 'a copy');
     const { libraryStore } = await start();
     const { names } = libraryStore.copies();
@@ -1078,7 +1099,27 @@ describe('"Verlauf löschen"', () => {
     expect(await libraryStore.clearHistory(names)).toEqual({ written: true, left: [] });
     expect(fs.statSync(inFolder(second)).isDirectory()).toBe(true);
     expect(text(path.join(old, 'inside'))).toBe('the user’s');
-    if (links) expect(text(saved)).toBe('the user’s');
+  });
+
+  it.runIf(hasLinks)('leaves a link alone and names it: broken, library.json was one', async () => {
+    const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'lurk-elsewhere-'));
+    const target = path.join(elsewhere, 'mine.json');
+    fs.writeFileSync(target, fileText(library).slice(0, -5));
+    fs.symlinkSync(target, inFolder('library.json'));
+    put(old, 'a copy');
+    fs.symlinkSync(target, inFolder('settings-unlesbar-1766000000.json'));
+    const { libraryStore } = await start();
+    // The link was put aside, not what it leads to.
+    libraryStore.get();
+    const aside = kept('unlesbar').find((name) => name.startsWith('library-') && name !== old)!;
+    expect(fs.readlinkSync(inFolder(aside))).toBe(target);
+    // Nothing Lurk would delete, so the question does not count it.
+    const { names, count } = libraryStore.copies();
+    expect([names, count]).toEqual([[old], 1]);
+    expect(await libraryStore.clearHistory(names)).toEqual({ written: true, left: [aside] });
+    expect(files()).toEqual(['library.json', aside, 'settings-unlesbar-1766000000.json'].sort());
+    expect(fs.readFileSync(target, 'utf8')).toBe(fileText(library).slice(0, -5));
+    fs.rmSync(elsewhere, { recursive: true });
   });
 
   it('while library.json is blocked: nothing is written, no copy is touched', async () => {

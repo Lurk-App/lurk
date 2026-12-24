@@ -1,7 +1,16 @@
 // What the main process asks before it deletes something, and what it tells afterwards: the handlers as
 // ipc.ts registers them, with real files in a folder of their own and the system's dialogs answered here.
 
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { MessageBoxOptions } from 'electron';
@@ -180,6 +189,21 @@ describe.each([
       detail: text.clearHistoryCopiesLeft.replace('{{files}}', first),
       buttons: ['OK'],
     });
+  });
+
+  // On Windows only an administrator may make a link.
+  it.runIf(process.platform !== 'win32')('names a link under the name of a copy, which it leaves alone', async () => {
+    writeFileSync(inFolder('elsewhere.json'), 'the old history');
+    symlinkSync(inFolder('elsewhere.json'), inFolder(first));
+    const { call } = await start();
+    expect(await call(Channel.dataState)).toMatchObject({ libraryCopies: false });
+    expect(await call(Channel.libraryClearHistory)).toBe(false);
+    expect(historyOnDisk()).toEqual([]);
+    expect(electron.shown.map(({ message, detail }) => [message, detail])).toEqual([
+      [text.clearHistoryTitle, text.clearHistoryDetail],
+      [text.clearHistoryCopiesLeftTitle, text.clearHistoryCopiesLeft.replace('{{files}}', first)],
+    ]);
+    expect(readFileSync(inFolder(first), 'utf8')).toBe('the old history');
   });
 
   it('claims nothing when the data folder cannot be listed: old copies may still lie there', async () => {

@@ -3,13 +3,13 @@
 // - Broken content (no JSON, half a file, an empty one): the file is set aside under a new name, as
 //   the macOS app does with its library, and Lurk begins without it.
 // - Readable, but Lurk would leave something out: the first write copies the original first.
-// - The file is there and cannot be read: nothing is written to it in this session. (The macOS app
-//   begins empty there and writes over it.)
+// - The file is there and cannot be read, or is a link whose target is not there now: nothing is written
+//   to it in this session. (The macOS app begins empty there and writes over it.)
 // The copies stay until the user deletes the history, which can still stand in those of library.json.
 
 import { app } from 'electron';
 import { isUtf8 } from 'node:buffer';
-import { existsSync, readdirSync, readFileSync, renameSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, renameSync, type Dirent } from 'node:fs';
 import path from 'node:path';
 import {
   copyName,
@@ -23,6 +23,7 @@ import { dataNotices } from './dataNotices';
 import {
   deleteFile,
   errorCode,
+  isLink,
   leftoversOf,
   removeLeftovers,
   removeQuietly,
@@ -45,7 +46,10 @@ export interface Copies {
 export interface CopiesDeleted {
   /** False: the file itself could not be written, so no copy was touched. */
   written: boolean;
-  /** The names of files that could not be deleted: older content can still stand in them. */
+  /**
+   * The names of files that could not be deleted, and of links under a copy's name, which are left
+   * alone: older content can still stand in them.
+   */
   left: string[];
 }
 
@@ -82,8 +86,9 @@ export class DataFile {
     try {
       bytes = whileLockedSync(() => readFileSync(this.path));
     } catch (error) {
-      // No file yet: Lurk's first start, or nothing was ever saved.
-      if (errorCode(error) !== 'ENOENT') this.block(error);
+      // No file yet: Lurk's first start, or nothing was ever saved. A link without its target (a drive
+      // that is not mounted) is there: a write would put a new file in the link's place.
+      if (errorCode(error) !== 'ENOENT' || isLink(this.path)) this.block(error);
       return null;
     }
     let content: FileContent<T> = null;
@@ -133,10 +138,7 @@ export class DataFile {
     let names: string[] = [];
     let listed = true;
     try {
-      names = readdirSync(path.dirname(this.path), { withFileTypes: true })
-        .filter((entry) => entry.isFile() && isCopyName(this.id, entry.name))
-        .map((entry) => entry.name)
-        .sort();
+      names = this.underCopyNames((entry) => entry.isFile());
     } catch (error) {
       console.error('Could not list the data folder', error);
       listed = false;
@@ -159,7 +161,8 @@ export class DataFile {
       if (!(await this.put(text, turn))) return { written: false, left: [] };
       const copies = new Set(this.ownCopy ? [...names, this.ownCopy] : names);
       const files = [...leftoversOf(this.path), ...[...copies].map((name) => path.join(path.dirname(this.path), name))];
-      return { written: true, left: files.filter((file) => !deleteFile(file)).map((file) => path.basename(file)) };
+      const left = files.filter((file) => !deleteFile(file)).map((file) => path.basename(file));
+      return { written: true, left: [...left, ...this.linkedCopies()] };
     });
   }
 
@@ -191,6 +194,24 @@ export class DataFile {
 
   private get name(): string {
     return dataFileNames[this.id];
+  }
+
+  /** What lies in the data folder under a name Lurk gives a copy of this file. */
+  private underCopyNames(wanted: (entry: Dirent) => boolean): string[] {
+    return readdirSync(path.dirname(this.path), { withFileTypes: true })
+      .filter((entry) => wanted(entry) && isCopyName(this.id, entry.name))
+      .map((entry) => entry.name)
+      .sort();
+  }
+
+  /** Links there: a broken file that was one is set aside as one, and what it leads to is the user's. */
+  private linkedCopies(): string[] {
+    try {
+      return this.underCopyNames((entry) => entry.isSymbolicLink());
+    } catch {
+      // The folder cannot be listed: copies() has said so.
+      return [];
+    }
   }
 
   /** After the writes before it, whether they succeeded or not. */

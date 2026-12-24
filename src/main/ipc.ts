@@ -230,6 +230,7 @@ export function registerIpc(): void {
       // Lurk may write in its folder, but not look into it: a copy that lies there is still there.
       await warn(menuText('clearHistoryCopiesUnknownTitle'), menuText('clearHistoryCopiesUnknown'));
     } else {
+      // Not deleted, or a link, which Lurk leaves alone.
       const files = new Intl.ListFormat(currentLanguage()).format(left);
       await warn(menuText('clearHistoryCopiesLeftTitle'), menuFormat('clearHistoryCopiesLeft', { files }));
     }

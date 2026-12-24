@@ -2,7 +2,7 @@
 // talks to the outside world. Requests to Twitch, Kick and YouTube run here – there is no CORS
 // here, and the network filter sees every request in one place.
 
-import { app, BrowserWindow, nativeTheme, session } from 'electron';
+import { app, nativeTheme, session } from 'electron';
 import path from 'node:path';
 import { describeApp } from './about';
 import { registerIpc } from './ipc';
@@ -42,13 +42,25 @@ registerAppScheme();
 app.enableSandbox();
 secureWebContents();
 
+/** Set once Lurk is on its way out: no new window then. */
+let quitting = false;
+
+/** The main window can be closed while the settings or the import window stays open: then a new one. */
+function reopenMainWindow(): void {
+  if (!getMainWindow() && !quitting) createMainWindow();
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  // Lurk was started once more.
   app.on('second-instance', () => {
     const window = getMainWindow();
-    if (window?.isMinimized()) window.restore();
-    window?.focus();
+    if (!window) reopenMainWindow();
+    else {
+      if (window.isMinimized()) window.restore();
+      window.focus();
+    }
   });
 
   void app.whenReady().then(() => {
@@ -89,9 +101,8 @@ if (!app.requestSingleInstanceLock()) {
     settingsStore.onChange(installMenu);
     createMainWindow();
 
-    app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
-    });
+    // macOS: a click on the Dock icon, or Lurk started once more.
+    app.on('activate', reopenMainWindow);
   });
 }
 
@@ -103,10 +114,9 @@ app.on('window-all-closed', () => {
 // is pending is written before Lurk quits. An open "Von Twitch übernehmen" ends its sign-in at Twitch
 // (at most 3 s). Quit is held for all of it, then the app exits (a second app.quit() would not end it on
 // every system).
-let flushed = false;
 app.on('will-quit', (event) => {
-  if (flushed) return;
-  flushed = true;
+  if (quitting) return;
+  quitting = true;
   liveMonitor.stop();
   event.preventDefault();
   void Promise.allSettled([

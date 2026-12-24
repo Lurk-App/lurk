@@ -144,6 +144,11 @@ export function deleteFile(file: string): boolean {
   }
 }
 
+/** Whether a link is there, also one whose target is not. */
+export function isLink(file: string): boolean {
+  return lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+}
+
 /** Removes a file Lurk began and does not need; that it stays is no failure of its own. */
 export function removeQuietly(file: string): void {
   try {

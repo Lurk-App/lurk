@@ -63,6 +63,11 @@ describe('language', () => {
     for (const language of languages) expect(read(language), language).toEqual(english);
   });
 
+  it('writes the English apostrophe in one way, the straight one', () => {
+    for (const file of readdirSync(path.join('locales', 'en')))
+      expect(readFileSync(path.join('locales', 'en', file), 'utf8'), file).not.toContain('’');
+  });
+
   it('names each system’s own file manager', () => {
     const label = (language: string) =>
       (JSON.parse(readFileSync(path.join('locales', language, 'common.json'), 'utf8')) as Record<string, unknown>)[
