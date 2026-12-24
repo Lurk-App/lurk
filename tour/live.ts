@@ -152,7 +152,7 @@ export async function openFromSearch(page: Page, login: string): Promise<void> {
   } else {
     // By now Lurk has an answer: a channel – offline, or in another script –, or the line that says why not.
     const said = page.locator('.suggestion-panel').locator('.avatar, .suggestion-note[role="status"]');
-    await expect(said.first(), `what the search says about ${login}`).toBeAttached();
+    await expect(said.first(), 'what the search says about the channel').toBeAttached();
     await search.fill(`twitch.tv/${login}`);
     await page.getByRole('option', { name: shell.search.linkChannel.replace('{{login}}', login) }).click();
     await channelShown(page);
@@ -409,15 +409,16 @@ const adAllowance = 200_000;
  * Waits until the stream's picture runs: its time is past `past` seconds within `limit`, and then grows by
  * 1 s more within 20 s by playing – hls.js already moves it to the live edge when the first segment has
  * come, whether or not it plays. While Lurk rightly hides an ad of Twitch's own (its banner says so, and
- * the notes have the ad) the clock stands still, and the step gets as much more time; as soon as one of
- * the two is gone it goes on. At an error screen "Erneut versuchen" is pressed as a person would, up to
- * three times and at least 10 s apart; where `mayPress` refuses its line, the wait fails at once.
+ * the notes have the ad) the clock stands still; as soon as one of the two is gone it goes on. At an
+ * error screen that names Twitch's own answer ("service error" and "service timeout", CI 2026-11-24)
+ * "Erneut versuchen" is pressed as a person would, up to three times and at least 10 s apart. At any other
+ * the wait fails at once: a press would hide a failure of Lurk's.
  */
 async function pictureRuns(
   page: Page,
   twitch: TwitchNotes,
   channel: string | null,
-  wait: { past: number; limit: number; mayPress(line: string): boolean; pressedAt?: number },
+  wait: { past: number; limit: number; pressedAt?: number },
 ): Promise<void> {
   const words = await texts(page);
   const retry = page
@@ -440,12 +441,10 @@ async function pictureRuns(
     const now = Date.now();
     const passed = now - lookedAt;
     lookedAt = now;
-    if (standing) {
-      stood += passed;
-      test.setTimeout(test.info().timeout + passed);
-    } else {
-      left -= passed;
-    }
+    if (standing) stood += passed;
+    else left -= passed;
+    // The step's own limit does not count this wait, which has its own: cut off, it could not say why.
+    test.setTimeout(test.info().timeout + passed);
     const shown = seen?.parts ?? 'no answer from the page';
     if (shown !== parts) course.push(`from ${((now - started) / 1000).toFixed(1)} s ${shown}`);
     parts = shown;
@@ -461,11 +460,14 @@ async function pictureRuns(
     }
     if (left <= 0) break;
     if (seen && seen.failure !== null) {
-      if (!wait.mayPress(seen.failure)) break;
+      if (!namesTwitch(seen.failure, words)) break;
       if (presses < 3 && now - pressedAt >= 10_000) {
         await retry.click();
         presses += 1;
         pressedAt = Date.now();
+        // The picture before the error proves nothing about the next one.
+        played = 0;
+        last = null;
       }
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
@@ -484,30 +486,18 @@ async function pictureRuns(
   expect(played, facts).toBeGreaterThanOrEqual(1);
 }
 
-/**
- * Waits until the player's picture is past `seconds` and runs. `channel` is whose stream plays, null for a
- * video. When Twitch answers the player with "service error" or "service timeout" (CI, 2026-11-24), the
- * player's "Erneut versuchen" asks again.
- */
+/** Waits until the player's picture is past `seconds` and runs. `channel` is whose stream plays, null for a video. */
 export async function playing(page: Page, twitch: TwitchNotes, channel: string | null, seconds: number): Promise<void> {
-  await pictureRuns(page, twitch, channel, { past: seconds, limit: 60_000, mayPress: () => true });
+  await pictureRuns(page, twitch, channel, { past: seconds, limit: 60_000 });
 }
 
-/**
- * "Erneut versuchen" at the error screen a step brought about: the error goes, and the stream plays. It is
- * pressed again only when Twitch's own answer is what the new error names; any other is Lurk's.
- */
+/** "Erneut versuchen" at the error screen a step brought about: the error goes, and the stream plays. */
 export async function playsAgain(page: Page, twitch: TwitchNotes, channel: string): Promise<void> {
   const words = await texts(page);
   await page.getByRole('button', { name: words.player.retry }).click();
   const pressedAt = Date.now();
   await expect(page.getByText(words.player.failedTitle)).toHaveCount(0);
-  await pictureRuns(page, twitch, channel, {
-    past: 2,
-    limit: 90_000,
-    mayPress: (line) => namesTwitch(line, words),
-    pressedAt,
-  });
+  await pictureRuns(page, twitch, channel, { past: 2, limit: 90_000, pressedAt });
 }
 
 /**
