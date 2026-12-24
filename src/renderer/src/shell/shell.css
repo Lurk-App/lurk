@@ -389,6 +389,7 @@
   gap: 8px;
   padding: 10px;
   font-size: var(--type-callout);
+  line-height: var(--tile-line-height);
   color: var(--text-secondary);
 }
 

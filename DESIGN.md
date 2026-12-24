@@ -134,11 +134,14 @@ Built (stage 1, part 2):
   - When Twitch does not answer the channel search (part 9b), the subscriptions and the categories stay,
     and a line below the list, where "Suche …" stands meanwhile, says so and names the way that works:
     "Twitch beantwortet die Kanalsuche gerade nicht. Ein Link wie twitch.tv/name öffnet den Kanal." It is
-    no suggestion: the arrow keys do not reach it; it is a live region (`role="status"`). It has the
-    warning symbol, but the colour of "Suche …", not `--warning`: since December 2026 Twitch refuses every
-    channel search without an integrity token, so for now the line stands below every list. Lurk does not
-    get around that. The macOS app's suggestions say nothing. That only the categories are missing is told
-    on "Alle Ergebnisse", not here.
+    no suggestion: the arrow keys do not reach it; it is a live region (`role="status"`). It stays while
+    Lurk asks for the term again and while the panel fades out. When nothing came for the categories
+    either – no connection, a timeout –, the link would not open, and the line says what every list page
+    says: "Twitch hat nicht geantwortet. Prüfe die Internetverbindung und versuche es noch einmal." The
+    line has the warning symbol, but the colour of "Suche …", not `--warning`: since December 2026 Twitch
+    refuses every channel search without an integrity token, so for now the line stands below every list.
+    Lurk does not get around that. The macOS app's suggestions say nothing. That only the categories are
+    missing is told on "Alle Ergebnisse", not here.
   - A subscribed channel carries a small filled heart in the accent after its name, also when only
     Twitch listed it, as on macOS; here it has a name for screen readers ("abonniert").
   - ↑/↓ move the highlight with wrap-around, Return opens it (or "Alle Ergebnisse"), Esc clears,
@@ -521,11 +524,13 @@ Built (stage 1, part 2):
     missing says so in its place, under its section's title, in the failure view, as the channel page's
     videos do – for the channels with the twitch.tv link as the way that works –, and the rest stays. It
     has no number, neither there nor in the header, and "Keine Kanäle zu „…“ gefunden." is only for an
-    answer without channels. "Erneut versuchen" asks for both again. When Twitch answered neither, one
-    failure view stands for the page and the header has no numbers. Twitch's own message is not shown, as
-    on every list page. Deliberately not as in the macOS app: asking several providers, it puts one line
-    with Twitch's English message above the results and still counts the channels; missing categories it
-    does not mention.
+    answer without channels, not for one that lacks the list. "Erneut versuchen" asks for both again. When
+    Twitch answered neither, one failure view stands for the page and the header has no numbers: with the
+    twitch.tv link when Twitch refused, with "Prüfe die Internetverbindung …" when nothing came. Nor has
+    the header numbers before the first answer; the macOS app says "0 Kanäle · 0 Kategorien" while it
+    searches. Twitch's own message is not shown, as on every list page. Deliberately not as in the macOS
+    app: asking several providers, it puts one line with Twitch's English message above the results and
+    still counts the channels; missing categories it does not mention.
   - Live preview: after 0.65 s on a stream tile it plays the stream muted in a small variant
     (360p or the next above) under the badges and fades in once frames arrive; one at a time,
     stopped by leaving the tile or any page change. Off with the setting or reduced motion.

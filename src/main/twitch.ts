@@ -114,6 +114,12 @@ function toChannel(raw: RawUser): ChannelInfo {
   };
 }
 
+/** A list of the search's answer. One that is missing is no empty one: only [] says "nothing found". */
+function answered<T>(list: T[] | null | undefined): T[] {
+  if (!Array.isArray(list)) throw new LoadError({ kind: 'invalidResponse' });
+  return list;
+}
+
 export async function searchChannels(term: string): Promise<ChannelInfo[]> {
   const data = await gql<{ searchFor?: { channels?: { items?: (RawUser | null)[] | null } | null } | null }>(
     `query($q: String!) {
@@ -123,7 +129,7 @@ export async function searchChannels(term: string): Promise<ChannelInfo[]> {
     }`,
     { q: term },
   );
-  return (data.searchFor?.channels?.items ?? []).flatMap((item) => (item ? [toChannel(item)] : []));
+  return answered(data.searchFor?.channels?.items).flatMap((item) => (item ? [toChannel(item)] : []));
 }
 
 export async function searchCategories(term: string): Promise<Game[]> {
@@ -133,7 +139,7 @@ export async function searchCategories(term: string): Promise<Game[]> {
     }`,
     { q: term },
   );
-  return (data.searchCategories?.edges ?? []).flatMap((edge) => (edge?.node ? [toGame(edge.node)] : []));
+  return answered(data.searchCategories?.edges).flatMap((edge) => (edge?.node ? [toGame(edge.node)] : []));
 }
 
 /** Why a half of the search has no answer, null when it has one. */
@@ -150,7 +156,10 @@ export async function search(term: string): Promise<SearchResults> {
   const query = term.trim().slice(0, 100);
   if (!query) return { channels: [], categories: [], failed: { channels: null, categories: null } };
   const [channels, categories] = await Promise.allSettled([searchChannels(query), searchCategories(query)]);
-  if (channels.status === 'rejected' && categories.status === 'rejected') throw channels.reason;
+  // Rejected with what Twitch said, about the channels first; an error without a failure means that
+  // nothing came for either half, and the page then speaks of the connection.
+  if (channels.status === 'rejected' && categories.status === 'rejected')
+    throw readFailure(channels.reason) ? channels.reason : categories.reason;
   return {
     channels: channels.status === 'fulfilled' ? channels.value : [],
     categories: categories.status === 'fulfilled' ? categories.value : [],

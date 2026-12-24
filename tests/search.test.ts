@@ -11,6 +11,7 @@ import {
   highlightedRow,
   moveHighlight,
   searchContext,
+  searchNotice,
   searchRetryMs,
   type SearchContext,
   type Suggestion,
@@ -264,6 +265,22 @@ describe('a search that Twitch did not answer in full', () => {
     }
     // Longer than somebody corrects the term at the keyboard.
     expect(searchRetryMs).toBeGreaterThanOrEqual(10_000);
+  });
+
+  it('names the twitch.tv link only when Twitch can be reached, and says nothing about a full answer', () => {
+    const unanswered = { kind: 'unanswered' } as const;
+    // Refused, or a failure of Twitch's: the link opens the channel.
+    expect(searchNotice(answer({ channels: refused }))).toBe('channels');
+    expect(searchNotice(answer({ channels: { kind: 'http', code: 503 } }))).toBe('channels');
+    expect(searchNotice(failedSearch(refused))).toBe('channels');
+    // One half timed out while the other was answered: the connection is there.
+    expect(searchNotice(answer({ channels: unanswered }))).toBe('channels');
+    expect(searchNotice(answer({ channels: unanswered, categories: refused }))).toBe('channels');
+    // Nothing came at all: the link would not open either.
+    expect(searchNotice(failedSearch(unanswered))).toBe('connection');
+    expect(searchNotice(answer({}))).toBeNull();
+    expect(searchNotice(answer({ categories: unanswered }))).toBeNull();
+    expect(searchNotice(undefined)).toBeNull();
   });
 
   it('keeps the subscriptions and the categories, and adds no row the arrow keys could reach', () => {

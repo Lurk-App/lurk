@@ -29,20 +29,22 @@ export const SearchField = forwardRef<
 
   const open = panelWanted && search.text.trim() !== '';
   const listId = 'search-suggestions';
-  // Below the list and no option: the arrow keys do not reach it.
+  // Below the list and no option: the arrow keys do not reach it. Like the rows it is there whether the
+  // panel is open or not, so that the panel fades out as it stands; faded out, it is no live region.
   let note = null;
-  if (open && search.loading && search.suggestions.length <= 1) {
+  if (search.notice) {
+    // Also while the term is asked for again: until Twitch answers, the answer before stands.
+    note = (
+      <div className="suggestion-note" role="status">
+        <Icon icon={TriangleAlert} size={14} />
+        <span>{search.notice === 'connection' ? t('common:connectionFailed') : t('search.channelsFailed')}</span>
+      </div>
+    );
+  } else if (search.loading && search.suggestions.length <= 1) {
     note = (
       <div className="suggestion-note">
         <Spinner size="small" />
         <span>{t('search.searching')}</span>
-      </div>
-    );
-  } else if (open && !search.loading && search.channelsFailed) {
-    note = (
-      <div className="suggestion-note" role="status">
-        <Icon icon={TriangleAlert} size={14} />
-        <span>{t('search.channelsFailed')}</span>
       </div>
     );
   }

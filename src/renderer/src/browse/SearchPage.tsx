@@ -3,7 +3,6 @@
 
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Search } from 'lucide-react';
 import { formatCompact, formatViewers } from '@shared/format';
 import type { ChannelInfo, SearchResults } from '@shared/models';
 import { LoadState, Page, PageHeader, SectionTitle } from '../components';
@@ -25,17 +24,16 @@ export function SearchPage({ query }: { query: string }) {
     [results],
   );
   const games = results?.categories ?? [];
-  // Neither half was answered: the failure view stands for the page.
-  const unanswered = results === null && loader.error !== null;
 
   /**
-   * In the place of a half Twitch did not answer: Lurk's failure view, as for the videos of the
-   * channel page. "Erneut versuchen" asks for both halves; when that fails as a whole, this one
-   * failure stands for it too.
+   * Lurk's spinner and failure view: for the whole page until Twitch answered a half, then in the place
+   * of the half it left out, as for the videos of the channel page. `text` says what Twitch does not
+   * answer. When nothing came at all – no connection, a timeout –, the loader's own text stands there,
+   * as in the suggestions (searchNotice). "Erneut versuchen" asks for both halves.
    */
-  const failure = (text: string) => (
+  const loadState = (text: string) => (
     <LoadState
-      loader={{ ...loader, items: [], error: loader.error ?? text }}
+      loader={{ ...loader, items: [], error: loader.error !== null && !loader.failure ? loader.error : text }}
       failedTitle={t('search.failedTitle')}
       emptyText=""
     />
@@ -58,23 +56,25 @@ export function SearchPage({ query }: { query: string }) {
     <Page>
       <PageHeader
         title={t('search.title', { term: query })}
-        // Counted from the start, as the macOS app does ("0 Kanäle · 0 Kategorien" while it searches);
-        // what Twitch did not answer has no number.
+        // Only what Twitch answered is counted (the macOS app says "0 Kanäle · 0 Kategorien" while it
+        // searches).
         subtitle={
-          [
-            ...(unanswered || results?.failed.channels ? [] : [t('search.channels', { count: channels.length })]),
-            ...(unanswered || results?.failed.categories ? [] : [t('search.categories', { count: games.length })]),
-          ].join(' · ') || null
+          results &&
+          ([
+            ...(results.failed.channels ? [] : [t('search.channels', { count: channels.length })]),
+            ...(results.failed.categories ? [] : [t('search.categories', { count: games.length })]),
+          ].join(' · ') ||
+            null)
         }
       />
       {results === null ? (
-        <LoadState loader={loader} failedTitle={t('search.failedTitle')} emptyIcon={Search} emptyText="" />
+        loadState(t('search.channelsFailed'))
       ) : (
         <>
           {results.failed.categories ? (
             <>
               <SectionTitle title={t('search.categoriesSection')} />
-              {failure(t('search.categoriesFailed'))}
+              {loadState(t('search.categoriesFailed'))}
             </>
           ) : games.length ? (
             <>
@@ -91,7 +91,7 @@ export function SearchPage({ query }: { query: string }) {
             count={results.failed.channels ? undefined : channels.length}
           />
           {results.failed.channels ? (
-            failure(t('search.channelsFailed'))
+            loadState(t('search.channelsFailed'))
           ) : channels.length ? (
             <div className="channel-grid">
               {channels.map((info) => (

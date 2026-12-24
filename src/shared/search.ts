@@ -68,6 +68,17 @@ export function failedSearch(failure: LoadFailure): SearchResults {
 }
 
 /**
+ * What stands below the suggestions when Twitch left the channel search unanswered; null when it did
+ * answer. 'channels' names the twitch.tv link as the way that works. 'connection' is for no answer to
+ * either half (no connection, a timeout): the link would not open then either.
+ */
+export function searchNotice(results: SearchResults | undefined): 'channels' | 'connection' | null {
+  if (!results?.failed.channels) return null;
+  const { channels, categories } = results.failed;
+  return channels.kind === 'unanswered' && categories?.kind === 'unanswered' ? 'connection' : 'channels';
+}
+
+/**
  * Whether the suggestions ask Twitch for the term in the field. A whole answer is kept while Lurk
  * runs; one that lacks a half only for a while, so that a later try asks again, but not every key
  * stroke that leads back to the term. (The macOS app keeps a failed answer like any other.)

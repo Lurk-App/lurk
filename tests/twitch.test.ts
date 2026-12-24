@@ -132,15 +132,42 @@ describe('the search, asked in two halves', () => {
     expect((await search('anna')).failed.categories).toEqual({ kind: 'http', code: 503 });
   });
 
-  it('fails when neither half was answered, with the channels’ failure', async () => {
+  it('does not take a missing list for an empty one', async () => {
+    const invalid = { kind: 'invalidResponse' };
+    // An error that says nothing leaves only the missing list.
+    const errors = [{ extensions: { code: 'IntegrityCheckFailed' } }];
+    for (const body of [
+      { data: { searchFor: null } },
+      { errors, data: { searchFor: null } },
+      { data: { searchFor: { channels: null } } },
+      { data: { searchFor: { channels: { items: null } } } },
+    ]) {
+      twitchAnswers(() => Response.json(body), categoriesAnswer);
+      expect((await search('anna')).failed).toEqual({ channels: invalid, categories: null });
+    }
+    for (const searchCategories of [null, { edges: null }]) {
+      twitchAnswers(channelsAnswer, () => Response.json({ data: { searchCategories } }));
+      expect((await search('anna')).failed).toEqual({ channels: null, categories: invalid });
+    }
+  });
+
+  it('fails when neither half was answered, with what Twitch said, about the channels first', async () => {
+    const failed = () =>
+      search('anna').then(
+        () => 'answered',
+        (reason: unknown) => readFailure(reason),
+      );
+    const unavailable = () => new Response('', { status: 503 });
     twitchAnswers(refusal, noAnswer);
-    const error = await search('anna').then(
-      () => null,
-      (reason: unknown) => reason,
-    );
-    expect(readFailure(error)).toEqual(refused);
+    expect(await failed()).toEqual(refused);
+    twitchAnswers(refusal, unavailable);
+    expect(await failed()).toEqual(refused);
+    // Twitch can be reached, although the channels' request got nothing.
+    twitchAnswers(noAnswer, unavailable);
+    expect(await failed()).toEqual({ kind: 'http', code: 503 });
     twitchAnswers(noAnswer, noAnswer);
     await expect(search('anna')).rejects.toThrow('fetch failed');
+    expect(await failed()).toBeNull();
   });
 });
 

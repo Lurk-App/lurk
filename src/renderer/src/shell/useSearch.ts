@@ -10,6 +10,7 @@ import {
   highlightedRow,
   moveHighlight,
   searchDebounceMs,
+  searchNotice,
   type KeptAnswer,
   type SearchContext,
   type Suggestion,
@@ -20,8 +21,8 @@ export interface SearchModel {
   setText(text: string): void;
   suggestions: Suggestion[];
   loading: boolean;
-  /** Twitch did not answer the channel search for this term: the channels listed are Lurk's own. */
-  channelsFailed: boolean;
+  /** Twitch did not answer the channel search for this term (searchNotice): the channels are Lurk's own. */
+  notice: ReturnType<typeof searchNotice>;
   /** The field has the focus again: a term whose answer lacks a half may be asked for once more. */
   revisit(): void;
   highlighted: number | null;
@@ -95,7 +96,7 @@ export function useSearch(context: SearchContext): SearchModel {
     setText,
     suggestions,
     loading: pending !== null && pending === key,
-    channelsFailed: answer !== undefined && answer.failed.channels !== null,
+    notice: searchNotice(answer),
     revisit,
     highlighted,
     setHighlighted: (index) => setMarked(index === null ? null : (suggestions[index]?.id ?? null)),

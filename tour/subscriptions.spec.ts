@@ -95,9 +95,15 @@ async function liveAnswer(after: string | null): Promise<LiveState> {
 /**
  * What Twitch answers the search with: 'held' – nothing until answer() is called, then one live channel
  * called `name` and no category; 'refused' – its refusal of the channels since December 2026; 'none' –
- * no channel. The last two with two made-up categories.
+ * no channel, both with two made-up categories; 'all refused' – the categories too; 'unreachable' – no
+ * answer to either.
  */
-type TourSearch = { channels: 'held' | 'refused' | 'none'; asked: string[]; held: number; answer(): void };
+type TourSearch = {
+  channels: 'held' | 'refused' | 'none' | 'all refused' | 'unreachable';
+  asked: string[];
+  held: number;
+  answer(): void;
+};
 
 /** The file's one handler for https: only the search is the tour's; everything else goes on to Twitch. */
 async function answerSearch(channels: TourSearch['channels'], name: string) {
@@ -123,14 +129,15 @@ async function answerSearch(channels: TourSearch['channels'], name: string) {
           state.held += 1;
           await gate;
         }
+        if (state.channels === 'unreachable') return Response.error();
+        if (state.channels === 'all refused' || (forChannels && state.channels === 'refused'))
+          return Response.json({
+            errors: [{ message: 'failed integrity check', extensions: { code: 'IntegrityCheckFailed' } }],
+            data: { [forChannels ? 'searchFor' : 'searchCategories']: null },
+          });
         if (!forChannels)
           return Response.json({
             data: { searchCategories: { edges: held ? [] : [category('9000001'), category('9000002')] } },
-          });
-        if (state.channels === 'refused')
-          return Response.json({
-            errors: [{ message: 'failed integrity check', extensions: { code: 'IntegrityCheckFailed' } }],
-            data: { searchFor: null },
           });
         return Response.json({ data: { searchFor: { channels: { items: held ? [live] : [] } } } });
       });
@@ -255,6 +262,10 @@ test('when Twitch refuses the channel search, the suggestions and "Alle Ergebnis
   const term = live.login;
   await answerSearch('refused', term);
   const asked = () => app.evaluate(() => (globalThis as unknown as { tourSearch: TourSearch }).tourSearch.asked);
+  const answerWith = (channels: TourSearch['channels']) =>
+    app.evaluate((_, channels) => {
+      (globalThis as unknown as { tourSearch: TourSearch }).tourSearch.channels = channels;
+    }, channels);
   const search = page.getByRole('combobox', { name: shell.search.label, exact: true });
   const options = page.getByRole('listbox', { name: shell.search.suggestions }).getByRole('option');
   const note = page.locator('.suggestion-panel').getByRole('status');
@@ -288,7 +299,19 @@ test('when Twitch refuses the channel search, the suggestions and "Alle Ergebnis
     Object.assign(window, { tourNow: now });
     Date.now = () => now() + 60_000;
   });
+  // Meanwhile the panel closes as it stands, the line with the rows: one height until it has faded out.
+  const closing = page.evaluate(async () => {
+    const panel = document.querySelector<HTMLElement>('.suggestion-panel')!;
+    const heights = new Set<number>();
+    while (getComputedStyle(panel).visibility === 'visible') {
+      heights.add(panel.offsetHeight);
+      await new Promise(requestAnimationFrame);
+    }
+    return heights.size;
+  });
   await search.blur();
+  expect(await closing).toBe(1);
+  await expect(note).toHaveCount(0);
   await search.focus();
   await expect.poll(asked).toEqual([term, `${term}x`, term]);
   await expect(note).toHaveText(shell.search.channelsFailed);
@@ -299,10 +322,13 @@ test('when Twitch refuses the channel search, the suggestions and "Alle Ergebnis
   });
 
   // The page: the categories, and in the channels' place the failure instead of "Keine Kanäle … gefunden".
-  await search.press('Enter');
-  await expect(
-    front().getByRole('heading', { level: 1, name: browse.search.title.replace('{{term}}', term), exact: true }),
-  ).toBeVisible();
+  const openResults = async (term: string) => {
+    await search.press('Enter');
+    await expect(
+      front().getByRole('heading', { level: 1, name: browse.search.title.replace('{{term}}', term), exact: true }),
+    ).toBeVisible();
+  };
+  await openResults(term);
   const count = (text: string, value: number) => text.replace('{{count, number}}', String(value));
   const categories = count(browse.search.categories_other, 2);
   const retry = front().getByRole('button', { name: common.retry, exact: true });
@@ -323,9 +349,7 @@ test('when Twitch refuses the channel search, the suggestions and "Alle Ergebnis
   await expect.poll(async () => (await asked()).length).toBe(before + 1);
   await expect(front().getByText(browse.search.channelsFailed, { exact: true })).toBeVisible();
   // A genuine answer without channels is told as such.
-  await app.evaluate(() => {
-    (globalThis as unknown as { tourSearch: TourSearch }).tourSearch.channels = 'none';
-  });
+  await answerWith('none');
   await retry.click();
   await expect(front().locator('.search-empty')).toHaveText(browse.search.noChannels.replace('{{term}}', term));
   await expect(retry).toHaveCount(0);
@@ -335,6 +359,32 @@ test('when Twitch refuses the channel search, the suggestions and "Alle Ergebnis
   await search.fill('zzzlurk');
   await expect(options).toHaveCount(3);
   await expect(note).toHaveCount(0);
+
+  // Neither half answered, one failure for the page and no numbers. When Twitch refuses both, the link
+  // still opens the channel; without a connection it would not, and both places say that instead.
+  for (const [answer, inSuggestions, onPage] of [
+    ['all refused', shell.search.channelsFailed, browse.search.channelsFailed],
+    ['unreachable', common.connectionFailed, common.connectionFailed],
+  ] as const) {
+    await answerWith(answer);
+    const term = `zzzlurk ${answer}`;
+    await search.fill(term);
+    await expect(note).toHaveText(inSuggestions);
+    await openResults(term);
+    await expect(front().getByText(onPage, { exact: true })).toBeVisible();
+    await expect(retry).toHaveCount(1);
+    await expect(front().locator('.page-subtitle')).toHaveCount(0);
+  }
+  // Nor does the header count before Twitch has answered.
+  await answerWith('held');
+  await search.fill('zzzlurk held');
+  await openResults('zzzlurk held');
+  await expect(front().getByRole('status', { name: common.loading, exact: true })).toBeVisible();
+  await expect(front().locator('.page-subtitle')).toHaveCount(0);
+  await app.evaluate(() => (globalThis as unknown as { tourSearch: TourSearch }).tourSearch.answer());
+  await expect(front().locator('.page-subtitle')).toHaveText(
+    `${count(browse.search.channels_one, 1)} · ${count(browse.search.categories_other, 0)}`,
+  );
   await search.fill('');
   await app.evaluate(({ session }) => session.defaultSession.protocol.unhandle('https'));
 });
