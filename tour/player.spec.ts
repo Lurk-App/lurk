@@ -32,17 +32,21 @@ import {
   enterPictureInPicture,
   front,
   leavePictureInPicture,
+  noteTwitch,
   offlineChannel,
   pictureInPicture,
   playFromSearch,
   searchableLiveStreams,
   shown,
+  type TourTwitch,
+  type TwitchNotes,
 } from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 let app: ElectronApplication;
 let page: Page;
 let dataDir: string;
+let twitch: TwitchNotes;
 let player: typeof enPlayer;
 let shell: typeof enShell;
 let browse: typeof enBrowse;
@@ -109,11 +113,14 @@ test.beforeAll(async () => {
   // The file's one https handler (D19), everything passed through to Twitch: it notes usher's playlist
   // requests and the reads of their audio-only playlists, and rewrites Twitch's answers to the
   // minute's question about the playing channel while a step switches that on.
-  await app.evaluate(({ net, session }) => {
+  twitch = await noteTwitch(app);
+  await app.evaluate(({ session }) => {
+    const { tourTwitch } = globalThis as unknown as { tourTwitch: TourTwitch };
     const state: TourHttps = { ushers: [], refresh: null };
     (globalThis as unknown as { tourHttps: TourHttps }).tourHttps = state;
     session.defaultSession.protocol.handle('https', async (request) => {
       const url = new URL(request.url);
+      tourTwitch.asked(request.url);
       const usher: Usher | null =
         url.host === 'usher.ttvnw.net'
           ? {
@@ -128,7 +135,7 @@ test.beforeAll(async () => {
       if (usher) state.ushers.push(usher);
       const address = `${url.origin}${url.pathname}`;
       for (const noted of state.ushers) if (noted.audio === address) noted.audioReads += 1;
-      const response = await net.fetch(request, { bypassCustomProtocolHandlers: true });
+      const response = await tourTwitch.fetch(request);
       if (usher && response.ok) {
         const lines = (await response.clone().text()).split('\n').map((line) => line.trim());
         usher.variants = lines
@@ -215,7 +222,7 @@ const ushers = () =>
   app.evaluate(() => (globalThis as unknown as { tourHttps: TourHttps }).tourHttps.ushers) as Promise<Usher[]>;
 
 test('a live channel from the search opens the player and plays', async () => {
-  await playFromSearch(page, login);
+  await playFromSearch(page, twitch, login);
   await expect(page.getByRole('region', { name: player.player })).toBeVisible();
   // The picture runs: the playhead moves.
   await expect
@@ -260,7 +267,7 @@ test('the chat connects, shows messages and emotes as images', async () => {
     .then(() => true)
     .catch(() => false);
   if (!shown) {
-    await playFromSearch(page, second);
+    await playFromSearch(page, twitch, second);
     await expect(panel.getByRole('img', { name: chat.connected })).toBeVisible({ timeout: 20_000 });
   }
   await expect(emote).toBeVisible({ timeout: 60_000 });
@@ -352,7 +359,7 @@ test('a stream started now plays the preferred quality, its own session without 
   const playing = ((await page.locator('.chat-channel').textContent()) ?? '').trim().replace(/^#/, '');
   const next = playing === second ? login : second;
   const before = (await ushers()).length;
-  await playFromSearch(page, next);
+  await playFromSearch(page, twitch, next);
   // As on macOS, only the player's own session follows the switch ("embed" while the blocker is on);
   // its second source ("popout") still asks for low latency.
   await expect
@@ -504,7 +511,7 @@ test('with "Nur Audio" preferred, a stream starts with sound alone; a level brin
   const playing = ((await page.locator('.chat-channel').textContent()) ?? '').trim().replace(/^#/, '');
   const next = playing === second ? login : second;
   const before = (await ushers()).length;
-  await playFromSearch(page, next);
+  await playFromSearch(page, twitch, next);
   await expectAudioOnly(next, before);
   // A level from the bar brings the picture back in that very variant: the smallest, the last video
   // level ("Nur Audio" again changes nothing and answers with the menu).
@@ -973,7 +980,7 @@ test('picture-in-picture from the video: the shield keeps it, another channel an
   const source = () => video().evaluate((element: HTMLVideoElement) => element.currentSrc);
   const time = () => video().evaluate((element: HTMLVideoElement) => element.currentTime);
   try {
-    await playFromSearch(page, login);
+    await playFromSearch(page, twitch, login);
     await enterPictureInPicture(page);
     // The shield's switch attaches the stream anew to the same video, off and on: the window stays,
     // without leaving it for a moment, and the stream plays on in it. Timed from the new attach's
@@ -1000,7 +1007,7 @@ test('picture-in-picture from the video: the shield keeps it, another channel an
     await page.keyboard.press('Escape');
     await expect(popover).toBeHidden();
     // Another channel takes the player's place: the window closes with the stream it showed.
-    await playFromSearch(page, second);
+    await playFromSearch(page, twitch, second);
     await expect.poll(() => pictureInPicture(page)).toEqual({ stream: false, open: false, left: 1 });
     // "Zurück" leaves the player: the window closes too.
     await enterPictureInPicture(page);

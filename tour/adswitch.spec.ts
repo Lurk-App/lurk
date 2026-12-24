@@ -24,16 +24,20 @@ import {
   enterPictureInPicture,
   leavePictureInPicture,
   liveStreams,
+  noteTwitch,
   pictureInPicture,
   playFromSearch,
   playing,
   searchableLiveStreams,
+  type TourTwitch,
+  type TwitchNotes,
 } from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 let app: ElectronApplication;
 let page: Page;
 let dataDir: string;
+let twitch: TwitchNotes;
 let player: typeof enPlayer;
 let chat: typeof enChat;
 let settingsText: typeof enSettings;
@@ -235,7 +239,9 @@ test.beforeAll(async () => {
   // A raid would replace the player mid-tour; raids are not what this tour checks.
   await page.evaluate(() => window.lurk.settings.update({ player: { muted: true, followRaids: false } }));
 
-  await app.evaluate(({ net, session }) => {
+  twitch = await noteTwitch(app);
+  await app.evaluate(({ session }) => {
+    const { tourTwitch } = globalThis as unknown as { tourTwitch: TourTwitch };
     const state: TourAds = {
       login: '',
       start: 0,
@@ -255,6 +261,7 @@ test.beforeAll(async () => {
     const plain = (url: string) => url.split('?')[0]!;
     session.defaultSession.protocol.handle('https', async (request) => {
       const url = new URL(request.url);
+      tourTwitch.asked(request.url);
       // Lurk asks for the channel's session, whether or not Twitch answers.
       const owner = state.channelOf[plain(request.url)];
       if (owner) state.askedAt[owner] = Date.now();
@@ -263,7 +270,7 @@ test.beforeAll(async () => {
         const reads = (state.audioReads[audioOwner.channel] ??= {});
         reads[audioOwner.type] = (reads[audioOwner.type] ?? 0) + 1;
       }
-      const response = await net.fetch(request, { bypassCustomProtocolHandlers: true });
+      const response = await tourTwitch.fetch(request);
       if (!url.pathname.endsWith('.m3u8') || !response.ok) return response;
       const text = await response.text();
       const headers = { 'Content-Type': 'application/vnd.apple.mpegurl' };
@@ -442,7 +449,7 @@ const stopWatchingDetour = () =>
   page.evaluate(() => (window as unknown as { tourDetourWatch?: MutationObserver }).tourDetourWatch?.disconnect());
 
 test('the subscribed channels are read in the background while a stream plays', async () => {
-  await playFromSearch(page, primary.login);
+  await playFromSearch(page, twitch, primary.login);
   await expect.poll(currentTime, { timeout: 60_000 }).toBeGreaterThan(2);
   await expect
     .poll(async () => (await ads()).opened, { timeout: 30_000 })
@@ -672,7 +679,7 @@ test('"Bei B bleiben" opens B in the player', async () => {
     timeout: 30_000,
   });
   await expect(banners()).not.toContainText(detourPrefix());
-  await playing(page, 2);
+  await playing(page, twitch, b.login, 2);
   await expect(page.locator('.info-strip')).toContainText(b.displayName);
   await adOver();
 });

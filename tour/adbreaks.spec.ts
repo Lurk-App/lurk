@@ -25,16 +25,21 @@ import {
   chooseQuality,
   enterPictureInPicture,
   leavePictureInPicture,
+  noteTwitch,
   openFromSearch,
   pictureInPicture,
   playFromSearch,
+  playsAgain,
   searchableLiveStreams,
+  type TourTwitch,
+  type TwitchNotes,
 } from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 let app: ElectronApplication;
 let page: Page;
 let dataDir: string;
+let twitch: TwitchNotes;
 let player: typeof enPlayer;
 let shell: typeof enShell;
 let common: typeof enCommon;
@@ -190,7 +195,9 @@ test.beforeAll(async () => {
   login = top!.broadcaster.login;
 
   // Twitch's answers, passed through – with an ad marked into a session's playlists while planned.
-  await app.evaluate(({ net, session }) => {
+  twitch = await noteTwitch(app);
+  await app.evaluate(({ session }) => {
+    const { tourTwitch } = globalThis as unknown as { tourTwitch: TourTwitch };
     const state: TourAds = {
       sessions: 'all',
       start: 0,
@@ -217,6 +224,7 @@ test.beforeAll(async () => {
     session.defaultSession.protocol.handle('https', async (request) => {
       const url = new URL(request.url);
       const asked = Date.now();
+      tourTwitch.asked(request.url);
       // A media playlist of the channel's sessions, and whether the failure set applies to it.
       const type = state.sessionOf[plain(request.url)];
       const fault = state.fault;
@@ -256,7 +264,7 @@ test.beforeAll(async () => {
           headers: { 'Content-Type': 'application/json' },
         });
       }
-      const response = await net.fetch(request, { bypassCustomProtocolHandlers: true });
+      const response = await tourTwitch.fetch(request);
       const isPlaylist = url.pathname.endsWith('.m3u8');
       if (!isPlaylist || !response.ok) return response;
       const text = await response.text();
@@ -386,7 +394,7 @@ async function twitchAdsOver(): Promise<void> {
 }
 
 test('a stream plays, and its second source is opened in the background', async () => {
-  await playFromSearch(page, login);
+  await playFromSearch(page, twitch, login);
   await expect.poll(currentTime, { timeout: 60_000 }).toBeGreaterThan(2);
   // The first session asks as "embed", the second source as "popout" – once more for each new start
   // when the player asked Twitch again (CI, 2026-11-24).
@@ -973,9 +981,7 @@ test('a live playlist that stops growing ends in the error screen after 30 s; a 
   await setGql({ status: 0, body: '' });
   await errorNames(common.connectionFailed);
   await setGql(null);
-  await page.getByRole('button', { name: player.retry }).click();
-  await expect(failed).toHaveCount(0);
-  await expect.poll(currentTime, { timeout: 90_000 }).toBeGreaterThan(2);
+  await playsAgain(page, twitch, login);
 });
 
 test('a stream whose segments get no answer ends in the error screen, without a cause; "Erneut versuchen" plays again', async () => {
@@ -1002,11 +1008,7 @@ test('a stream whose segments get no answer ends in the error screen, without a 
   // A playback failure names no cause: the title and "Erneut versuchen" alone (D9).
   await expect(errorText()).toHaveCount(0);
   await setFault('none');
-  await page.getByRole('button', { name: player.retry }).click();
-  await expect(failed).toHaveCount(0);
-  await expect.poll(currentTime, { timeout: 90_000 }).toBeGreaterThan(2);
-  const started = await currentTime();
-  await expect.poll(currentTime, { timeout: 30_000 }).toBeGreaterThan(started + 1);
+  await playsAgain(page, twitch, login);
 });
 
 test('after "Erneut versuchen" the channel stays unfiltered', async () => {
@@ -1156,9 +1158,7 @@ test('a break hidden after a failure whose stream can no longer be read ends in 
   await setFault('none');
   // A new session after the planned break, as a person would try again.
   await expect.poll(async () => (await ads()).end < Date.now(), { timeout: 60_000 }).toBe(true);
-  await page.getByRole('button', { name: player.retry }).click();
-  await expect(failed).toHaveCount(0);
-  await expect.poll(currentTime, { timeout: 90_000 }).toBeGreaterThan(2);
+  await playsAgain(page, twitch, login);
 });
 
 test('a stream that ended since its channel was asked shows the offline panel', async () => {
