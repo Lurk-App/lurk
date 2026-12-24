@@ -14,7 +14,10 @@ const lists = new Map<string, Promise<ThirdPartyEmote[] | null>>();
 
 async function fetchList(service: EmoteService, room: string | null): Promise<ThirdPartyEmote[] | null> {
   try {
-    const response = await net.fetch(emoteListUrl(service, room), { signal: AbortSignal.timeout(10_000) });
+    const response = await net.fetch(emoteListUrl(service, room), {
+      credentials: 'omit',
+      signal: AbortSignal.timeout(10_000),
+    });
     // 404: the channel does not use this service.
     if (response.status === 404) return [];
     if (!response.ok) return null;

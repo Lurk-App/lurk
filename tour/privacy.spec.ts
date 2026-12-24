@@ -3,9 +3,10 @@
 // for every host, so it needs no network, and nothing reaches a service.
 
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import deFollows from '../locales/de/follows.json' with { type: 'json' };
 import deShell from '../locales/de/shell.json' with { type: 'json' };
 import enFollows from '../locales/en/follows.json' with { type: 'json' };
@@ -36,14 +37,22 @@ const reportAll = {
   NEL: JSON.stringify({ report_to: 'tour', max_age: 3600, success_fraction: 1, failure_fraction: 1 }),
 };
 
+/** YouTube's player, for the tour: a frame whose script keeps a cookie itself and then asks again. */
+const frame = `<!doctype html><script>
+  document.cookie = 'script=1; Path=/; Max-Age=31536000; Secure; SameSite=None';
+  fetch('/after-script');
+</script>`;
+
 /** Twitch's answers wait for this. */
 let twitchAnswers: Promise<void>;
 
-async function answer({ host }: Asked): Promise<Answer> {
+async function answer({ host, path }: Asked): Promise<Answer> {
   if (host === 'gql.twitch.tv') {
     await twitchAnswers;
     return json({ data: { users: [{ ...channel, stream: null, lastBroadcast: null }] } });
   }
+  if (path === '/redirect') return { status: 302, headers: { Location: 'https://redirected.lurk.invalid/target' } };
+  if (path === '/frame') return { headers: { 'Content-Type': 'text/html' }, body: frame };
   if (host.endsWith('reporting.lurk.invalid')) return { headers: reportAll };
   return json({});
 }
@@ -52,8 +61,38 @@ async function start(...flags: string[]): Promise<void> {
   ({ app, page } = await startLurk(dataDir, ...server.flags(dataDir, '*'), ...flags));
 }
 
+/** Every kind of cookie a service can set. */
+const lasting = 'Path=/; Max-Age=31536000';
+const cookies = [
+  `plain=1; ${lasting}`,
+  `cross=1; ${lasting}; Secure; SameSite=None`,
+  `partitioned=1; ${lasting}; Secure; SameSite=None; Partitioned`,
+  'session=1; Path=/; Secure; HttpOnly; SameSite=None',
+];
+
+/** The requests that brought a cookie back, with the cookies' names. */
+const cookiesSent = () =>
+  server.asked.flatMap(({ host, path, headers }) =>
+    headers.cookie ? [`${host}${path}: ${headers.cookie.replace(/=[^;]*/g, '')}`] : [],
+  );
+
+/** How many cookies each of the data folder's jars holds (every kept session has its own file). */
+function cookiesOnDisk(): number[] {
+  return readdirSync(dataDir, { recursive: true, encoding: 'utf8' })
+    .filter((name) => path.basename(name) === 'Cookies')
+    .map((name) => {
+      const jar = new DatabaseSync(inFolder(name), { readOnly: true });
+      const row = jar.prepare('SELECT count(*) AS count FROM cookies').get();
+      jar.close();
+      return Number(row?.['count']);
+    });
+}
+
 test.beforeAll(async () => {
-  server = await startServer(answer);
+  server = await startServer(async (asked) => {
+    const { headers, ...rest } = await answer(asked);
+    return { ...rest, headers: { 'Set-Cookie': cookies, ...headers } };
+  });
 });
 
 test.afterAll(() => server.close());
@@ -162,4 +201,107 @@ test('Chromium reports no request to an address a service names', async () => {
     'default.reporting.lurk.invalid',
     'bare.reporting.lurk.invalid',
   ]);
+});
+
+test('no cookie is sent back or kept, whoever asks and in whichever session', async () => {
+  await start();
+  // Everything twice: what the first answer sets, the second request could bring back.
+  await app.evaluate(async ({ net, session }) => {
+    const follows = session.fromPartition('follows', { cache: false });
+    const later = session.fromPartition('tour-later');
+    const kept = session.fromPartition('persist:tour-kept');
+    const entered: string[] = [];
+    (globalThis as Record<string, unknown>)['tourEntered'] = entered;
+    for (const { cookies: jar } of [session.defaultSession, follows, later, kept])
+      jar.on('changed', (_event, { name }, _cause, removed) => void (removed || entered.push(name)));
+    for (let time = 0; time < 2; time++) {
+      await net.fetch('https://main.lurk.invalid/fetch');
+      await net.fetch('https://main.lurk.invalid/redirect');
+      await follows.fetch('https://main.lurk.invalid/follows', { credentials: 'include' });
+      await later.fetch('https://main.lurk.invalid/later');
+      await kept.fetch('https://main.lurk.invalid/kept');
+    }
+  });
+  await page.evaluate(async () => {
+    const from = 'https://page.lurk.invalid';
+    const until = (target: EventTarget, ...events: string[]) =>
+      new Promise((resolve) => events.forEach((event) => target.addEventListener(event, resolve)));
+    for (let time = 0; time < 2; time++) {
+      await fetch(`${from}/fetch`, { credentials: 'include' }).catch(() => undefined);
+      const image = new Image();
+      image.src = `${from}/image?${time}`;
+      await until(image, 'load', 'error');
+      const video = document.createElement('video');
+      video.src = `${from}/video?${time}`;
+      await until(video, 'error');
+      await until(new WebSocket('wss://page.lurk.invalid/socket'), 'close');
+      const embedded = document.createElement('iframe');
+      embedded.src = 'https://www.youtube-nocookie.com/frame';
+      document.body.append(embedded);
+      await until(embedded, 'load');
+    }
+  });
+  const times = (address: string) => server.asked.filter(({ host, path }) => `${host}${path}` === address).length;
+  for (const address of [
+    ...['fetch', 'redirect', 'follows', 'later', 'kept'].map((name) => `main.lurk.invalid/${name}`),
+    'redirected.lurk.invalid/target',
+    ...['fetch', 'image', 'video', 'socket'].map((name) => `page.lurk.invalid/${name}`),
+    ...['frame', 'after-script'].map((name) => `www.youtube-nocookie.com/${name}`),
+  ])
+    await expect.poll(() => times(address), address).toBeGreaterThanOrEqual(2);
+  expect(cookiesSent()).toEqual([]);
+
+  // No answer got a cookie into a jar; what the frame's script kept itself is gone again.
+  const entered = await app.evaluate(() => (globalThis as Record<string, unknown>)['tourEntered'] as string[]);
+  expect([...new Set(entered)]).toEqual(['script']);
+  const jars = () =>
+    app.evaluate(async ({ session }) => {
+      const names = async (target: Electron.Session) => (await target.cookies.get({})).map(({ name }) => name);
+      return {
+        default: await names(session.defaultSession),
+        follows: await names(session.fromPartition('follows', { cache: false })),
+        later: await names(session.fromPartition('tour-later')),
+        kept: await names(session.fromPartition('persist:tour-kept')),
+      };
+    });
+  await expect.poll(jars).toEqual({ default: [], follows: [], later: [], kept: [] });
+  await app.close();
+  expect(cookiesOnDisk()).toEqual([0, 0]);
+});
+
+test('cookies of an earlier version are never sent and go at the next start, and nothing else does', async () => {
+  subscribed();
+  await start();
+  await page.evaluate(() => window.localStorage.setItem('lurk.sidebarWidth', '300'));
+  await app.evaluate(async ({ net, session }) => {
+    const { cookies: jar } = session.defaultSession;
+    // As a version kept them that did not remove them.
+    jar.removeAllListeners('changed');
+    const expirationDate = Date.now() / 1000 + 31_536_000;
+    for (const url of ['https://gql.twitch.tv', 'https://static-cdn.jtvnw.net'])
+      await jar.set({ url, name: 'earlier', value: '1', secure: true, sameSite: 'no_restriction', expirationDate });
+    await jar.flushStore();
+    await net.fetch('https://gql.twitch.tv/held');
+  });
+  await page.evaluate(async () => {
+    const image = new Image();
+    image.src = 'https://static-cdn.jtvnw.net/held';
+    await new Promise((resolve) => (image.onload = image.onerror = resolve));
+  });
+  const asked = server.asked.map(({ host, path }) => `${host}${path}`);
+  for (const held of ['gql.twitch.tv/held', 'static-cdn.jtvnw.net/held']) expect(asked).toContain(held);
+  expect(cookiesSent()).toEqual([]);
+  await app.close();
+  expect(cookiesOnDisk()[0]).toBeGreaterThan(0);
+
+  server.asked.length = 0;
+  await start();
+  await expect.poll(() => server.asked.map(({ host }) => host)).toContain('gql.twitch.tv');
+  expect(cookiesSent()).toEqual([]);
+  await expect
+    .poll(() => app.evaluate(async ({ session }) => (await session.defaultSession.cookies.get({})).length))
+    .toBe(0);
+  expect(await page.evaluate(() => window.localStorage.getItem('lurk.sidebarWidth'))).toBe('300');
+  await app.close();
+  expect(cookiesOnDisk()).toEqual([0]);
 });

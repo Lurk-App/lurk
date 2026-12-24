@@ -54,6 +54,7 @@ async function gql<T>(query: string, variables: Record<string, unknown>): Promis
     method: 'POST',
     headers: { 'Client-ID': clientId, 'Content-Type': 'application/json', 'Accept-Language': currentLanguage() },
     body: JSON.stringify({ query, variables }),
+    credentials: 'omit',
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) throw new LoadError({ kind: 'http', code: response.status });
@@ -307,7 +308,7 @@ export async function clipSource(slug: string, maxHeight: number): Promise<strin
 /** A playlist for the player – only from Twitch's playlist hosts, only text, at most 2 MB. */
 export async function fetchPlaylist(url: string): Promise<{ status: number; text: string }> {
   if (!isPlaylistHost(url)) throw new TwitchError('Not a playlist host');
-  const response = await net.fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+  const response = await net.fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(timeoutMs) });
   const text = await response.text();
   if (text.length > 2_000_000) throw new LoadError({ kind: 'invalidResponse' });
   return { status: response.status, text };
@@ -342,7 +343,7 @@ export async function fetchSegment(
     before = size;
   }, segmentPace.ms);
   try {
-    const response = await net.fetch(url, { signal: AbortSignal.any([cancel, tooSlow.signal]) });
+    const response = await net.fetch(url, { credentials: 'omit', signal: AbortSignal.any([cancel, tooSlow.signal]) });
     if (!response.ok || !response.body) return { status: response.status, data: null };
     const chunks: Uint8Array[] = [];
     let toldAt = Date.now();

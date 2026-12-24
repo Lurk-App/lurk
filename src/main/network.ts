@@ -6,7 +6,7 @@
 // replaces the first without a word.
 
 import { app, session, type Session } from 'electron';
-import { disabledFeatures } from '@shared/network';
+import { cookieAddress, disabledFeatures, withoutHeader } from '@shared/network';
 import { blocker } from './blocker';
 import { devPolicyFor, restrictPermissions } from './security';
 
@@ -40,8 +40,21 @@ function guard(target: Session): void {
   target.webRequest.onBeforeRequest(web, (details, callback) => {
     callback(blocker.blocks(details) ? { cancel: true } : {});
   });
-  target.webRequest.onHeadersReceived(web, (details, callback) => {
-    const policy = devPolicyFor(details.url);
-    callback(policy ? { responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [policy] } } : {});
+  // No cookies: none is sent and none is kept, whoever asks.
+  target.webRequest.onBeforeSendHeaders(web, (details, callback) => {
+    callback({ requestHeaders: withoutHeader(details.requestHeaders, 'cookie') });
   });
+  target.webRequest.onHeadersReceived(web, (details, callback) => {
+    const responseHeaders = withoutHeader(details.responseHeaders ?? {}, 'set-cookie');
+    const policy = devPolicyFor(details.url);
+    if (policy) responseHeaders['Content-Security-Policy'] = [policy];
+    callback({ responseHeaders });
+  });
+  // A script in a frame can still set one; it is never sent, and goes at once.
+  target.cookies.on('changed', (_event, cookie, _cause, removed) => {
+    if (!removed) void target.cookies.remove(cookieAddress(cookie), cookie.name);
+  });
+  // What an earlier version kept. Only the cookies: clearing everything would take the interface's
+  // own storage along (the sidebar's width). Nothing waits for it, as none is sent any more.
+  void target.clearStorageData({ storages: ['cookies'] });
 }
