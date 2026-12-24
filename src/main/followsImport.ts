@@ -377,7 +377,6 @@ class FollowsImport {
     const target = await this.privateSession();
     await Promise.allSettled([
       target.clearData(),
-      target.clearStorageData(),
       target.clearAuthCache(),
       target.clearHostResolverCache(),
     ]);
