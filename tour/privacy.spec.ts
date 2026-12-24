@@ -37,9 +37,14 @@ const reportAll = {
   NEL: JSON.stringify({ report_to: 'tour', max_age: 3600, success_fraction: 1, failure_fraction: 1 }),
 };
 
-/** YouTube's player, for the tour: a frame whose script keeps a cookie itself and then asks again. */
+/** Where the frame's script keeps its cookies. An address cannot name each of these paths as it is. */
+const scriptPaths = ['/', '/frame?q=1', '/a/../b', '/a b'];
+
+/** YouTube's player, for the tour: a frame whose script keeps cookies itself and then asks again. */
 const frame = `<!doctype html><script>
-  document.cookie = 'script=1; Path=/; Max-Age=31536000; Secure; SameSite=None';
+  for (const path of ${JSON.stringify(scriptPaths)})
+    for (const domain of ['', 'Domain=youtube-nocookie.com; '])
+      document.cookie = 'script=1; ' + domain + 'Path=' + path + '; Max-Age=31536000; Secure; SameSite=None';
   fetch('/after-script');
 </script>`;
 
@@ -214,7 +219,7 @@ test('no cookie is sent back or kept, whoever asks and in whichever session', as
     const entered: string[] = [];
     (globalThis as Record<string, unknown>)['tourEntered'] = entered;
     for (const { cookies: jar } of [session.defaultSession, follows, later, kept])
-      jar.on('changed', (_event, { name }, _cause, removed) => void (removed || entered.push(name)));
+      jar.on('changed', (_event, { name, path }, _cause, removed) => void (removed || entered.push(name + path)));
     for (let time = 0; time < 2; time++) {
       await net.fetch('https://main.lurk.invalid/fetch');
       await net.fetch('https://main.lurk.invalid/redirect');
@@ -254,7 +259,7 @@ test('no cookie is sent back or kept, whoever asks and in whichever session', as
 
   // No answer got a cookie into a jar; what the frame's script kept itself is gone again.
   const entered = await app.evaluate(() => (globalThis as Record<string, unknown>)['tourEntered'] as string[]);
-  expect([...new Set(entered)]).toEqual(['script']);
+  expect(new Set(entered)).toEqual(new Set(scriptPaths.map((path) => `script${path}`)));
   const jars = () =>
     app.evaluate(async ({ session }) => {
       const names = async (target: Electron.Session) => (await target.cookies.get({})).map(({ name }) => name);

@@ -6,7 +6,7 @@
 // replaces the first without a word.
 
 import { app, session, type Session } from 'electron';
-import { cookieAddress, disabledFeatures, withoutHeader } from '@shared/network';
+import { disabledFeatures, withoutHeader } from '@shared/network';
 import { blocker } from './blocker';
 import { devPolicyFor, restrictPermissions } from './security';
 
@@ -50,11 +50,14 @@ function guard(target: Session): void {
     if (policy) responseHeaders['Content-Security-Policy'] = [policy];
     callback({ responseHeaders });
   });
+  // Always the whole jar: Electron removes a single cookie by its address, and not every cookie's path
+  // can be part of one. Only the cookies: clearing everything would take the interface's own storage
+  // along (the sidebar's width). Nothing waits for it, as none is sent any more.
+  const clearCookies = () => void target.clearStorageData({ storages: ['cookies'] });
   // A script in a frame can still set one; it is never sent, and goes at once.
-  target.cookies.on('changed', (_event, cookie, _cause, removed) => {
-    if (!removed) void target.cookies.remove(cookieAddress(cookie), cookie.name);
+  target.cookies.on('changed', (_event, _cookie, _cause, removed) => {
+    if (!removed) clearCookies();
   });
-  // What an earlier version kept. Only the cookies: clearing everything would take the interface's
-  // own storage along (the sidebar's width). Nothing waits for it, as none is sent any more.
-  void target.clearStorageData({ storages: ['cookies'] });
+  // What an earlier version kept.
+  clearCookies();
 }

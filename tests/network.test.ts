@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cookieAddress, disabledFeatures, withoutHeader } from '@shared/network';
+import { disabledFeatures, withoutHeader } from '@shared/network';
 
 describe('the features switched off at start', () => {
   const reports = ['Reporting', 'NetworkErrorLogging'];
@@ -21,10 +21,5 @@ describe('cookies', () => {
       ETag: ['x'],
     });
     expect(withoutHeader({ Accept: '*/*' }, 'cookie')).toEqual({ Accept: '*/*' });
-  });
-
-  it('are removed by the address they belong to', () => {
-    expect(cookieAddress({ secure: true, domain: '.twitch.tv', path: '/gql' })).toBe('https://twitch.tv/gql');
-    expect(cookieAddress({ secure: false, domain: 'www.twitch.tv', path: '/' })).toBe('http://www.twitch.tv/');
   });
 });
