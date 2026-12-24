@@ -197,8 +197,12 @@ Built (stage 1, part 2):
   notice shows at a time, in the order hiding, downloads, multiview (as on macOS), data files, and a
   lower one follows while its time still runs. So far only the data files have something to say (see
   "Data files"). Nothing shows, and no time runs, before the window is on the screen; a notice about a data
-  file that comes later waits while the window is hidden, minimised or covered. An error stays 7 s here
-  too, as everywhere in Lurk (the macOS app's window notices stay 6 s).
+  file that comes later waits while the system tells Chromium that the window cannot be seen: on macOS,
+  with the display on, a hidden, minimised or covered one. On Linux a covered window, and under Wayland
+  perhaps a minimised one, probably does not count, so that a notice can go there unseen. (The waiting is
+  tested as a unit; Windows and Linux are not checked, and no tour can show it, as under Playwright a page
+  always counts as visible.) An error stays 7 s here too, as everywhere in Lurk (the macOS app's window
+  notices stay 6 s).
   - With the player on top, its own notices stay on its stage, 74 px above the stage's bottom, as on
     macOS. The window's notice lies below them, over the info strip, so both can show at once and
     neither covers the other. In fullscreen, where the stage ends at the window's edge, the window's
@@ -740,7 +744,8 @@ Built (stage 1, part 2):
     - Once a session for each file, however often it fails again. When another file follows, the new notice
       names every file that cannot be saved at that moment, as it takes the place of the last one. What
       works again before a window has shown it is not said any more. Only the main window says it: while that
-      one is closed or cannot be seen, the notice waits for it, also with the settings open.
+      one is closed, or cannot be seen as far as the system says so (see "The window's notices"), the notice
+      waits for it, also with the settings open.
     - An import (from a file or from Twitch), "Alle Abos entfernen …", "Gemerkte Videopositionen löschen",
       "Sehzeit zurücksetzen …", "Statistik und Protokoll zurücksetzen …" and "Auf Standard zurücksetzen …"
       are written at once, and count as done only then. When that fails, the change stays for the session,
@@ -753,7 +758,8 @@ Built (stage 1, part 2):
     - The own filters are not part of this: their tab says at once that nothing was saved, the text stays in
       the field, and Lurk goes on with the old filters. Nor is window.json, which holds nothing to lose.
     - Limitation: a failure that comes only while Lurk quits cannot be shown any more, as the windows are
-      gone. What changed since the last save that worked is lost then; only the log says so.
+      gone. What changed since the last save that worked is lost then, and nothing tells the user (only the
+      console does, when Lurk was started from a terminal).
     - When Windows shuts down, restarts or logs off, Lurk saves what is pending before its windows go (tested
       as a unit; not checked on Windows by hand).
   - When a file was set aside or cannot be read, the window says so at the start – the macOS app says

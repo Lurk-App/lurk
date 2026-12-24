@@ -355,8 +355,6 @@ test('a library.json that cannot be written: the window says so once, nothing cl
   await noteFolders();
   // Would agree to everything.
   await answerDialogs(0);
-  // Under another window the page would wait with the notice until it can be seen.
-  await (await app.browserWindow(page)).evaluate((win) => win.moveTop());
   let log = '';
   app.process().stderr?.on('data', (data: Buffer) => (log += data.toString()));
   const failures = () => log.split('Could not save library.json').length - 1;
