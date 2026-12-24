@@ -1333,6 +1333,22 @@ describe('a stream nobody can see', () => {
     expect(told[1]!.at).toBeLessThan(170);
   });
 
+  for (const [way, clear] of [
+    ['second source', 'channel-backup'],
+    ['other channel', 'other-primary'],
+  ]) {
+    it(`leaves a hidden ad break for the ${way} in time, too, which then waits for the return`, async () => {
+      adSwitch = true;
+      ad = (seconds, session) => seconds >= 60 && (session !== clear || seconds < 200);
+      at(70, hide);
+      const told = await play('live', 300);
+      expect(causes(told)).toEqual(['hide', 'resume', way]);
+      expect(told[2]!.at).toBeGreaterThan(200);
+      expect(told[2]!.at).toBeLessThan(230);
+      expect(seenVideo.paused).toBe(true);
+    });
+  }
+
   it('comes back from the other channel of the ad-break switch at the return', async () => {
     adSwitch = true;
     ad = (seconds, session) => session.startsWith('channel') && seconds >= 60 && seconds < 120;
