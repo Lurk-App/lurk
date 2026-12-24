@@ -110,13 +110,14 @@ export const emptyPlaylistWaitMs = 12_000;
 export const playlistStallMs = 30_000;
 /**
  * A player that has got nothing to play for this long has failed: no playlist since it was attached, or
- * segments that have kept failing since the first one that did. hls.js gives up on neither: it leaves
- * a failing live segment out and asks for the next, and where it does report a fatal error, the next
- * comes too late for the restarts to run out (networkRestarts). Longer than playlistStallMs, because
- * hls.js gets over one bad address by itself, only slowly: it takes the next segment or another quality
- * 32 s after a segment's first 5xx, and another quality 33 s after it first asked for a playlist that
- * gets no answer (measured 2026-12-24). An error screen over a stream about to go on would be worse
- * than the spinner.
+ * no segment since it asked for one that has not come. hls.js gives up on neither: it leaves a failing
+ * live segment out and asks for the next, breaks off an answer that does not end and asks anew at the
+ * live edge, and where it does report a fatal error, the next comes too late for the restarts to run out
+ * (networkRestarts). Longer than playlistStallMs, because hls.js gets over one bad address by itself,
+ * only slowly: it takes the next segment or another quality 32 s after a segment's first 5xx, the live
+ * edge 34 s after it asked for a segment whose answer does not end, and another quality 33 s after it
+ * first asked for a playlist that gets no answer (measured 2026-12-24). An error screen over a stream
+ * about to go on would be worse than the spinner.
  */
 export const nothingArrivesMs = 45_000;
 /** What is still to be played (seconds) below which the picture counts as standing still. */
@@ -127,9 +128,10 @@ export type StallCause = 'playlistStalled' | 'segmentsStalled';
 
 /**
  * What the stall watchdog knows of one attached stream (its clock is the caller's). Segments are
- * judged by those that fail, never by how long none has come: with a full buffer, in a break the
- * filter removes, at the end of a stream or in a window whose media the system holds back none is asked
- * for, and nothing is wrong.
+ * judged from the first one asked for that has not come, never by how long none has come: with a full
+ * buffer, in a break the filter removes, at the end of a stream or in a window whose media the system
+ * holds back none is asked for, and nothing is wrong. Why one does not come makes no difference: a
+ * request hls.js breaks off itself, to ask for another, brings no more than one that fails.
  */
 export class StallWatch {
   /** The number after the playlist's last segment; null before its first answer. */
@@ -137,8 +139,8 @@ export class StallWatch {
   private ended = false;
   /** When the playlist last brought something new, or the stream was attached. */
   private grewAt: number;
-  /** Since when segments fail (the first that did); null once one has arrived. */
-  private failingSince: number | null = null;
+  /** Since when segments are awaited (the first asked for since the last one came); null while none is. */
+  private askedAt: number | null = null;
 
   /** `live`: its playlist grows, until it ends; a video's is read once. */
   constructor(
@@ -157,12 +159,12 @@ export class StallWatch {
     this.ended = ended;
   }
 
-  segmentFailed(now: number): void {
-    this.failingSince ??= now;
+  segmentAsked(now: number): void {
+    this.askedAt ??= now;
   }
 
   segmentArrived(): void {
-    this.failingSince = null;
+    this.askedAt = null;
   }
 
   /**
@@ -171,7 +173,7 @@ export class StallWatch {
    */
   startAgain(now: number): void {
     this.grewAt = now;
-    if (this.failingSince !== null) this.failingSince = now;
+    if (this.askedAt !== null) this.askedAt = now;
   }
 
   /** Whether the stream has failed; `ahead`: how many seconds are still to be played. */
@@ -182,8 +184,8 @@ export class StallWatch {
       if (this.ended) return null;
       if (now - this.grewAt >= playlistStallMs) return 'playlistStalled';
     }
-    const failing = this.failingSince !== null && now - this.failingSince >= nothingArrivesMs;
-    return failing && ahead < playedOutSeconds ? 'segmentsStalled' : null;
+    const missing = this.askedAt !== null && now - this.askedAt >= nothingArrivesMs;
+    return missing && ahead < playedOutSeconds ? 'segmentsStalled' : null;
   }
 }
 

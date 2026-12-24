@@ -158,18 +158,18 @@ describe('the stall watchdog', () => {
     expect(video.stalled(3_600_000, 0)).toBeNull();
     const ended = live(60_000);
     // Its last segments may be gone by now: an ended stream is no failure.
-    ended.segmentFailed(60_000);
+    ended.segmentAsked(60_000);
     ended.playlistRead(1030, true, 62_000);
     expect(ended.stalled(3_600_000, 0)).toBeNull();
   });
 
-  it('fails a stream or a video whose segments have failed for 45 s, once what was loaded has played', () => {
+  it('fails a stream or a video whose segments have not come for 45 s, once what was loaded has played', () => {
     const video = new StallWatch(false, 0);
     video.playlistRead(0, true, 0);
     for (const watch of [live(100_000), video]) {
-      watch.segmentFailed(100_000);
-      // Counted from the first failure, not from the last.
-      watch.segmentFailed(130_000);
+      watch.segmentAsked(100_000);
+      // Counted from the first one asked for, not from the last.
+      watch.segmentAsked(130_000);
       if (watch !== video) grow(watch, 102_000, 144_000);
       expect(watch.stalled(144_999, 0)).toBeNull();
       expect(watch.stalled(145_000, 0)).toBe('segmentsStalled');
@@ -178,19 +178,19 @@ describe('the stall watchdog', () => {
     }
   });
 
-  it('forgets the failures once a segment arrives, as when hls.js leaves one bad segment out', () => {
+  it('counts anew once a segment arrives, as when hls.js leaves one bad segment out', () => {
     const watch = live(100_000);
-    watch.segmentFailed(100_000);
+    watch.segmentAsked(100_000);
     watch.segmentArrived();
     grow(watch, 102_000, 180_000);
     expect(watch.stalled(180_000, 0)).toBeNull();
-    watch.segmentFailed(180_000);
+    watch.segmentAsked(180_000);
     grow(watch, 182_000, 200_000);
     expect(watch.stalled(200_000, 0)).toBeNull();
   });
 
   // A full buffer (after a pause), a break the filter removes, a window never shown: none is asked for.
-  it('takes a stream that gets no segment for well while none has failed', () => {
+  it('takes a stream that gets no segment for well while none is asked for', () => {
     const watch = live(600_000);
     expect(watch.stalled(600_000, 0)).toBeNull();
     watch.startAgain(601_000);
@@ -209,13 +209,13 @@ describe('the stall watchdog', () => {
     expect(frozen.stalled(109_999, 0)).toBeNull();
     expect(frozen.stalled(110_000, 0)).toBe('playlistStalled');
 
-    const failing = live(100_000);
-    failing.segmentFailed(100_000);
-    grow(failing, 102_000, 140_000);
-    failing.startAgain(140_000);
-    grow(failing, 142_000, 184_000);
-    expect(failing.stalled(184_999, 0)).toBeNull();
-    expect(failing.stalled(185_000, 0)).toBe('segmentsStalled');
+    const missing = live(100_000);
+    missing.segmentAsked(100_000);
+    grow(missing, 102_000, 140_000);
+    missing.startAgain(140_000);
+    grow(missing, 142_000, 184_000);
+    expect(missing.stalled(184_999, 0)).toBeNull();
+    expect(missing.stalled(185_000, 0)).toBe('segmentsStalled');
   });
 });
 

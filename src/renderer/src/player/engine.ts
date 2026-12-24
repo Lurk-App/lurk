@@ -115,10 +115,10 @@ export interface EngineCallbacks {
   /**
    * The stream failed for good (the ladder's last rung, or a video or preview that restarts did not
    * fix): everything has stopped. The cause, as a code: hls.js's error name, 'playlistStalled' (no
-   * new segment for 30 s, or no playlist for 45 s), 'segmentsStalled' (its segments have failed for
-   * 45 s), 'playlistUnreadable' (a break hidden after a failure whose stream could no longer be read)
-   * or 'filterError' (the filter threw) – for diagnosis; the page names no cause for any of them, only
-   * the title and "Erneut versuchen" (D9: a playback failure).
+   * new segment for 30 s, or no playlist for 45 s), 'segmentsStalled' (none of the segments asked for
+   * has come for 45 s), 'playlistUnreadable' (a break hidden after a failure whose stream could no
+   * longer be read) or 'filterError' (the filter threw) – for diagnosis; the page names no cause for
+   * any of them, only the title and "Erneut versuchen" (D9: a playback failure).
    */
   onFatal(cause: string): void;
   /**
@@ -168,11 +168,6 @@ const adTickMs = 500;
 const candidateRefreshMs = 60_000;
 /** How often the stall watchdog looks. */
 const stallTickMs = 2000;
-/**
- * hls.js's errors for a segment that did not come or could not be read; not the one for a request it
- * gave up itself (a jump, another quality).
- */
-const segmentFailures: ReadonlySet<string> = new Set(['fragLoadError', 'fragLoadTimeOut', 'fragParsingError']);
 /** hls.js's errorAction flag for an error it already answered with recoverMediaError (a const enum). */
 const resetMediaSourceFlag = 16;
 
@@ -1142,11 +1137,11 @@ export class PlayerEngine {
    * The stall watchdog: failures hls.js never reports, or never for good (shared/playbackFailure.ts,
    * StallWatch) – a live playlist without a new segment for 30 s (AVPlayer's rule with a longer wait,
    * see playlistStallMs; hls.js would wait for ever), no playlist at all for 45 s, or segments that
-   * have kept failing for 45 s once what was loaded has played. Its clocks run only while the picture
-   * should move: not while paused (by the viewer or a hidden break) – before hls.js has a playlist,
-   * though, the video is paused only because nothing has started it yet –, and they start again after
-   * a late look (a window the system throttles, the computer asleep), when hls.js's own requests were
-   * held back as well.
+   * were asked for and have not come for 45 s, once what was loaded has played. Its clocks run only
+   * while the picture should move: not while paused (by the viewer or a hidden break) – before hls.js
+   * has a playlist, though, the video is paused only because nothing has started it yet –, and they
+   * start again after a late look (a window the system throttles, the computer asleep), when hls.js's
+   * own requests were held back as well.
    */
   private checkStall(): void {
     const now = Date.now();
@@ -1202,10 +1197,10 @@ export class PlayerEngine {
     this.hls = hls;
     const stallWatch = new StallWatch(!this.isVideo, Date.now());
     this.stallWatch = stallWatch;
-    hls.on(Hls.Events.FRAG_BUFFERED, (_event, { frag }) => {
-      // hls.js reports one without any media as buffered, too.
-      if (Object.values(frag.elementaryStreams).some(Boolean)) stallWatch.segmentArrived();
-    });
+    hls.on(Hls.Events.FRAG_LOADING, () => stallWatch.segmentAsked(Date.now()));
+    // Not FRAG_BUFFERED: hls.js has asked for the next segment before that gets here, and it reports a
+    // segment without any media as buffered, too.
+    hls.on(Hls.Events.BUFFER_APPENDED, () => stallWatch.segmentArrived());
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
       // The variants of what plays, from its master; a level of hls.js is matched to them by bandwidth.
       const variants = this.master ? parseMaster(this.master.text, this.master.url) : [];
@@ -1272,7 +1267,6 @@ export class PlayerEngine {
     // hls.js has retried what its load policies allow and stopped loading. A network failure is
     // started again, a media failure recovered – a bounded number of times –, the rest runs the ladder.
     hls.on(Hls.Events.ERROR, (_event, data: ErrorData) => {
-      if (segmentFailures.has(data.details)) stallWatch.segmentFailed(Date.now());
       if (!data.fatal || hls !== this.hls || this.stopped || this.hiding?.afterFailure) return;
       this.failure = data.details;
       const kind = classifyFatal({
@@ -1427,9 +1421,9 @@ export class PlayerEngine {
   private onPlaying = () => this.callbacks.onPlaying();
 
   /**
-   * The viewer goes elsewhere in a video, perhaps past the very place whose segments fail: the stall
-   * watchdog gives the new place its whole time. Not in a live stream, where hls.js itself seeks to
-   * the live edge again and again while the segments fail.
+   * The viewer goes elsewhere in a video, perhaps past the very place whose segments do not come: the
+   * stall watchdog gives the new place its whole time. Not in a live stream, where hls.js itself seeks
+   * to the live edge again and again meanwhile.
    */
   private onSeeking = () => {
     if (this.isVideo) this.stallWatch?.startAgain(Date.now());

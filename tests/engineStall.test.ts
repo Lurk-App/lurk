@@ -6,9 +6,13 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { EngineCallbacks } from '../src/renderer/src/player/engine';
 
-/** An HTTP status, or null for no answer. */
+/**
+ * An HTTP status, or null for a refused request, which fails at once; a segment's request may also stay
+ * without a word, get an answer that begins and never ends, or one that holds rubbish.
+ */
 type Answer = number | null;
-let segment: (seconds: number) => Answer;
+type SegmentAnswer = Answer | 'silence' | 'unfinished' | 'rubbish';
+let segment: (seconds: number) => SegmentAnswer;
 let audioPlaylist: Answer;
 let quality: 'auto' | 'audio';
 /** The browser hands the media source over; it does not for a window that was never shown. */
@@ -17,6 +21,7 @@ let video: FakeVideo;
 let startedAt: number;
 const now = () => (Date.now() - startedAt) / 1000;
 
+const rubbish = new Uint8Array(400);
 /** Two seconds of silence, as AAC frames (ADTS) that hls.js can take apart. */
 const sound = new Uint8Array(94 * 16).map((_byte, i) => [0xff, 0xf1, 0x4c, 0x80, 0x02, 0x1f, 0xfc][i % 16] ?? 0);
 
@@ -38,8 +43,8 @@ const nothing = { length: 0, start: () => 0, end: () => 0 };
 
 class FakeVideo extends EventTarget {
   paused = true;
-  currentTime = 0;
   readyState = 1;
+  duration = Infinity;
   buffered = nothing;
   textTracks = Object.assign(new EventTarget(), { length: 0 });
   play = async () => void (this.paused = false);
@@ -48,6 +53,15 @@ class FakeVideo extends EventTarget {
   removeAttribute = () => undefined;
   querySelectorAll = () => [];
   getBoundingClientRect = () => ({ width: 1280, height: 720 });
+  private time = 0;
+  get currentTime() {
+    return this.time;
+  }
+  /** As a browser tells of it: hls.js, which jumps this way itself, then gives up what it is loading. */
+  set currentTime(time: number) {
+    this.time = time;
+    this.dispatchEvent(new Event('seeking'));
+  }
 }
 
 class FakeSourceBuffer extends EventTarget {
@@ -90,10 +104,12 @@ class FakeRequest {
   abort = () => void (this.onreadystatechange = null);
   getAllResponseHeaders = () => '';
   send = () => {
+    const answer = segment(now());
+    if (answer === 'silence') return;
     setTimeout(() => {
-      this.status = segment(now()) ?? 0;
-      this.response = this.status === 200 ? sound.slice().buffer : null;
-      this.readyState = 4;
+      this.status = typeof answer === 'number' ? answer : answer === null ? 0 : 200;
+      this.response = answer === 'rubbish' ? rubbish.slice().buffer : answer === 200 ? sound.slice().buffer : null;
+      this.readyState = answer === 'unfinished' ? 3 : 4;
       this.onreadystatechange?.();
     }, 50);
   };
@@ -109,9 +125,13 @@ const twitch = (live: boolean) => ({
     return { status: audioPlaylist, text: audioPlaylist === 200 ? playlist(live) : '' };
   },
   segment: async () => {
-    const status = segment(now());
-    if (status === null) throw new Error('no answer');
-    return { status, data: status === 200 ? sound.slice() : null };
+    const answer = segment(now());
+    // The main process gives a request up after 30 s.
+    const wait = answer === 'silence' || answer === 'unfinished' ? 30_000 : 500;
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    if (answer === 'rubbish') return { status: 200, data: rubbish.slice() };
+    if (typeof answer !== 'number') throw new Error('no answer');
+    return { status: answer, data: answer === 200 ? sound.slice() : null };
   },
 });
 
@@ -193,6 +213,57 @@ for (const answer of [null, 503]) {
     expect(told[1]!.at).toBeLessThan(100);
   });
 }
+
+/** So many segments come, and every later one gets `answer`; returns when the first of those was asked for. */
+function faultAfter(count: number, answer: SegmentAnswer): () => number {
+  let asked = 0;
+  let since = NaN;
+  segment = (seconds) => {
+    if (++asked <= count) return 200;
+    if (asked === count + 1) since = seconds;
+    return answer;
+  };
+  return () => since;
+}
+
+for (const [answer, what] of [
+  ['silence', 'never get an answer'],
+  ['unfinished', 'get an answer that never ends'],
+  ['rubbish', 'cannot be read'],
+] as const) {
+  it(`a live stream whose segments ${what} plays on unfiltered, then shows the error`, async () => {
+    const since = faultAfter(5, answer);
+    const told = await play('live', 600);
+    // Unfiltered it gets rubbish from the start, which hls.js itself gives up on.
+    expect(told.map((event) => event.cause)).toEqual([
+      'filter',
+      answer === 'rubbish' ? 'fragParsingError' : 'segmentsStalled',
+    ]);
+    expect(told[0]!.at - since()).toBeGreaterThanOrEqual(45);
+    expect(told[0]!.at - since()).toBeLessThan(48);
+    expect(told[1]!.at - since()).toBeLessThan(96);
+  });
+
+  it(`a video whose segments ${what} shows the error`, async () => {
+    const since = faultAfter(5, answer);
+    const told = await play('vod', 600);
+    expect(told.map((event) => event.cause)).toEqual(['segmentsStalled']);
+    expect(told[0]!.at - since()).toBeGreaterThanOrEqual(45);
+    expect(told[0]!.at - since()).toBeLessThan(48);
+  });
+}
+
+it('an answer that never ends is no failure while the next ones come', async () => {
+  let asked = 0;
+  segment = () => (++asked === 20 ? 'unfinished' : 200);
+  expect(await play('live', 300)).toEqual([]);
+  expect(asked).toBeGreaterThan(20);
+});
+
+it('a stream that plays on after sleep is no failure', async () => {
+  setTimeout(() => vi.setSystemTime(Date.now() + 10 * 60_000), 60_000);
+  expect(await play('live', 300)).toEqual([]);
+});
 
 it('a seek in a video gives its segments the whole time again', async () => {
   segment = () => 503;

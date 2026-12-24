@@ -409,15 +409,17 @@ Built (stage 1, part 2):
     its failure never blames the second source.
   - No endless spinner (E33): a stream or a video that gets nothing to play for 45 s has failed, too, and
     goes the same way (a video, which has no ladder, straight to the error screen): no playlist since it
-    was attached, or segments that have failed since the first one that did, once what was loaded has
-    played. hls.js would go on asking for ever: it leaves a failing live segment out and takes the next,
-    and its fatal errors come too far apart to use up the two restarts. Only segments that fail count,
-    never the time without one: after a pause a full buffer plays for more than a minute before the next
-    is asked for, and none is asked for in a break the filter removes, in a window that was never shown
-    or once the stream is over – nothing is wrong there, and an error screen would be worse than a
-    spinner. The time counts anew after a pause, a hidden break, sleep and a seek in a video. 45 s,
-    because hls.js gets over one bad segment or one quality's missing playlist by itself, after 32 to
-    33 s (measured 2026-12-24 with hls.js 1.7.4).
+    was attached, or segments that were asked for and have not come, once what was loaded has played –
+    counted from the first of them, whether they fail, get no answer or one that never ends. hls.js
+    would go on asking for ever: it leaves a failing live segment out and takes the next, it breaks off
+    an answer that does not end and asks anew at the live edge, and its fatal errors come too far apart
+    to use up the two restarts. Only segments that were asked for count, never the time without one:
+    after a pause a full buffer plays for more than a minute before the next is asked for, and none is
+    asked for in a break the filter removes, in a window that was never shown or once the stream is over
+    – nothing is wrong there, and an error screen would be worse than a spinner. The time counts anew
+    after a pause, a hidden break, sleep and a seek in a video. 45 s, because hls.js gets over one bad
+    segment or one quality's missing playlist by itself, after 32 to 34 s (measured 2026-12-24 with
+    hls.js 1.7.4).
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
     seit" (VODs: length, date, views); the avatar's ring follows the stream. While a stream plays,
     title, category, viewers and uptime are asked again every 60 s, as on macOS, without restarting
