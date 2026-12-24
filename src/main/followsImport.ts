@@ -375,11 +375,7 @@ class FollowsImport {
   private async clearSession(): Promise<void> {
     if (!this.sessionUsed) return;
     const target = await this.privateSession();
-    await Promise.allSettled([
-      target.clearData(),
-      target.clearAuthCache(),
-      target.clearHostResolverCache(),
-    ]);
+    await Promise.allSettled([target.clearData(), target.clearAuthCache(), target.clearHostResolverCache()]);
     await target.closeAllConnections();
   }
 
