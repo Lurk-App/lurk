@@ -1,6 +1,6 @@
 // Tour, part "channel and history": a live channel's page with its videos, a video that resumes
-// where it was left, the history with its filter, and "Datenschutz". Needs network (as the GitHub
-// runners have). Screenshots in tour/out/<platform>/.
+// where it was left, its watch time, the history with its filter, and "Datenschutz". Needs network (as
+// the GitHub runners have). Screenshots in tour/out/<platform>/.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -24,6 +24,7 @@ import {
   passToTwitch,
   playing,
   playsAgain,
+  publicText,
   type TourTwitch,
   type TwitchNotes,
 } from './live';
@@ -239,6 +240,52 @@ test('a video that fails after a jump goes on there with "Erneut versuchen"', as
   const place = await video().evaluate((element: HTMLVideoElement) => element.currentTime);
   expect(place, 'the video after "Erneut versuchen"').toBeGreaterThanOrEqual(100);
   expect(place, 'the video after "Erneut versuchen"').toBeLessThan(200);
+  await page.getByRole('button', { name: shell.back, exact: true }).click();
+});
+
+test('watch time counts what the picture plays and no jump, also while the timers stand still', async () => {
+  // As in a hidden window without sound, whose timers Chromium runs once a minute; under Playwright a
+  // page always counts as visible. The quick ones of hls.js stay, so that the video has what it plays.
+  await page.evaluate(() => {
+    const own = window.setInterval;
+    (window as unknown as { tourOwnInterval: typeof own }).tourOwnInterval = own;
+    window.setInterval = ((run: () => void, ms = 0) => own(run, ms < 500 ? ms : 60_000)) as typeof own;
+  });
+  const counted = () =>
+    page.evaluate(async () => {
+      const { watchTime } = await window.lurk.library.get();
+      return Object.values(watchTime).reduce((sum, seconds) => sum + seconds, 0);
+    });
+  const place = () => video().evaluate((element: HTMLVideoElement) => element.currentTime);
+  const jump = (to: number) =>
+    video().evaluate((element: HTMLVideoElement, to) => {
+      element.currentTime = to;
+    }, to);
+  const before = await counted();
+  await front().locator('.video-tile').first().click();
+  // It begins a little after the 100 s of the step before; every jump leads to a part not played yet, so
+  // that the video's own record of what it played (`played`) holds all of it once.
+  await playing(page, twitch, null, 90);
+  for (const to of [480, 390, 300]) {
+    await expect.poll(place, { timeout: 30_000, message: 'the picture moves' }).toBeGreaterThan((await place()) + 8);
+    await jump(to);
+  }
+  await expect.poll(place, { timeout: 30_000 }).toBeGreaterThan(308);
+  const played = await video().evaluate((element: HTMLVideoElement) => {
+    element.pause();
+    let seconds = 0;
+    for (let i = 0; i < element.played.length; i++) seconds += element.played.end(i) - element.played.start(i);
+    return seconds;
+  });
+  expect(played, 'four stretches of 8 s').toBeGreaterThan(32);
+  const seconds = (await counted()) - before;
+  // In portions of 5 s; the moment before the first look and at each jump may be missing.
+  const counting = publicText(`counted of ${played.toFixed(1)} s played`);
+  expect(seconds, counting).toBeLessThanOrEqual(played);
+  expect(seconds, counting).toBeGreaterThan(played - 8);
+  await page.evaluate(() => {
+    window.setInterval = (window as unknown as { tourOwnInterval: typeof window.setInterval }).tourOwnInterval;
+  });
   await page.getByRole('button', { name: shell.back, exact: true }).click();
 });
 

@@ -564,8 +564,22 @@ Built (stage 1, part 2):
   badge change. The shield's switch keeps B: B plays again, with or without the filter, and the
   banner and the chat's note stay (as on macOS). The blocker's log names the channel whose
   playlist the filter pruned – B while it shows, as on macOS.
-- **Watch time**: 5 s for every 5 s the picture actually plays (the channel on screen; never a clip,
-  a hidden break, a pause, a stall or a preview), live and videos; kept in library.json.
+- **Watch time** (`shared/watchTime.ts`): 5 s for every 5 s the picture actually plays (the channel on
+  screen; never a clip, a hidden break, a pause, a stall, a jump or a preview), live and videos; kept in
+  library.json.
+  - It follows the picture's own clock, as on macOS, neither a timer nor the time of day. So it counts just
+    the same with the volume at 0, with "Nur Audio", in picture-in-picture and in a window nobody can see:
+    Chromium runs the timers of a hidden page without sound only once a minute, but goes on reporting the
+    picture's place about four times a second (measured on macOS; Windows and Linux are not checked). A
+    muted live stream is another matter: Chromium pauses it while nobody can see the window, and nothing
+    counts. At double speed the 5 s are the stream's, as on macOS.
+  - Whenever the channel on screen changes, a break is hidden, the stream is attached anew, or the player or
+    Lurk is closed, less than 5 s are lost: what was counted since the last full 5 s belongs to no channel.
+    (On macOS the next 5 s go to the channel on screen at their end.)
+  - It counts with "Wiedergabeverlauf speichern" off as well, as on macOS. library.json then still says how
+    long which channel was watched, by its number at Twitch, until "Sehzeit zurücksetzen …".
+  - Under Playwright a page always counts as visible, so no tour can hide the window; the tour slows the
+    page's timers down instead.
 - **Settings "Wiedergabe"**: sections "Video", "Entdecken & Kategorien" (language, live preview), "Raids",
   "Chat" and "Mitteilungen", as on macOS – whose "Anbieter" section before "Video" arrives with Kick
   and YouTube. Switches: label left, switch right, note below. An off switch has an edge in

@@ -49,6 +49,7 @@ import type { Route } from '../shell/router';
 import { ChatPanel } from '../chat/ChatPanel';
 import { useSettings } from '../useSettings';
 import { barPin, isKeyboardFocus, type PinChange } from './barPin';
+import { countWatchTime } from './countWatchTime';
 import { PlayerEngine, type QualityLevel } from './engine';
 import { movesPictureFocus, pictureHolder, type PictureFocus } from './pictureFocus';
 import { useRaids, type PendingRaid } from './useRaids';
@@ -61,10 +62,6 @@ const hideAfterMs = 2500;
 const hideAfterLeaveMs = 800;
 const fullScreenShortcut: Record<Platform, string> = { darwin: '⌃⌘F', win32: 'F11', linux: 'F11' };
 const chatShortcut: Record<Platform, string> = { darwin: '⇧⌘K', win32: 'Ctrl+Shift+K', linux: 'Ctrl+Shift+K' };
-/** Watch time is counted in steps of 5 s of playback (the macOS app's time observer). */
-const watchTimeStep = 5;
-/** More than this between two looks a second apart is a jump, not playback (s). */
-const maxWatchStep = 2;
 
 export function PlayerPage({
   target,
@@ -363,39 +360,17 @@ export function PlayerPage({
     engine.current?.setAdSwitch(adSwitch);
   }, [adSwitch]);
 
-  // Watch time for the switch's ranking: 5 s for every 5 s of real playback – the channel on
-  // screen (during the switch the shown one), never a clip, a hidden break, a pause or a stall. It
-  // follows the picture's own clock, as the macOS app's time observer: jumps (the live edge, another
-  // source) do not count.
+  // Watch time for the switch's ranking: the channel on screen counts (during the switch the shown
+  // one), never a clip or a hidden break.
   const watchedId = useRef<string | null>(null);
   watchedId.current =
     phase === 'playing' && !adHide && !reattaching
       ? (detour?.channel.id ?? (target.kind === 'live' ? channel?.ref.id : vod?.owner?.id) ?? null)
       : null;
   useEffect(() => {
-    let element: HTMLVideoElement | null = null;
-    let id: string | null = null;
-    let last = 0;
-    let played = 0;
-    const timer = window.setInterval(() => {
-      const current = video.current;
-      if (current !== element || watchedId.current !== id) {
-        element = current;
-        id = watchedId.current;
-        played = 0;
-        last = current?.currentTime ?? 0;
-        return;
-      }
-      if (!element || !id) return;
-      const step = element.currentTime - last;
-      last = element.currentTime;
-      if (element.paused || step <= 0 || step > maxWatchStep) return;
-      played += step;
-      if (played < watchTimeStep) return;
-      played -= watchTimeStep;
-      window.lurk.library.addWatchTime(id, watchTimeStep);
-    }, 1000);
-    return () => window.clearInterval(timer);
+    const element = video.current;
+    if (!element) return;
+    return countWatchTime(element, () => watchedId.current, window.lurk.library.addWatchTime);
   }, []);
 
   // A video's position: every 10 s while the page shows it, and once more on leaving, as the macOS

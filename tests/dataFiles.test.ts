@@ -211,6 +211,15 @@ describe('a start with files that are in order', () => {
     settingsStore.update({ privacy: { saveHistory: false } });
     await vi.waitFor(() => expect(text('settings.json')).toContain('"saveHistory": false'));
   });
+
+  it('keeps counting watch time with the history switched off, as the macOS app does', async () => {
+    const { libraryStore, settingsStore } = await start();
+    settingsStore.update({ privacy: { saveHistory: false } });
+    libraryStore.record({ ...view('10'), target: { kind: 'vod', id: '10' } });
+    libraryStore.addWatchTime('1', 5);
+    await libraryStore.flush();
+    expect(stored()).toEqual({ subscriptions: [], history: [], progress: {}, watchTime: { '1': 5 } });
+  });
 });
 
 describe('"Alle Abos entfernen"', () => {

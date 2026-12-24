@@ -152,6 +152,9 @@ All notable changes to Lurk are listed here. The format follows
 - After a tag was chosen or removed with the keyboard, nothing had the focus; now it goes to the
   capsule's × and back to the field.
 - In English, three buttons in the settings were capitalised unlike the others ("Reset watch time …").
+- In a hidden, minimised or covered window, a stream that plays with the volume at 0, or falls silent for
+  more than about half a minute, got only part of its watch time. It now counts from the picture's own
+  clock, as in the macOS app, and in full at double speed too.
 - The last changes and up to 30 seconds of watch time were lost when Windows shut down, restarted or
   logged off with Lurk open; Lurk now saves them first (not checked on Windows by hand). A change that
   could not be saved is tried again when Lurk quits.
