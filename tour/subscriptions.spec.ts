@@ -285,23 +285,22 @@ test('when Twitch refuses the channel search, the suggestions and "Alle Ergebnis
 
   // A key stroke that leads back to the term does not ask again, and a refusal does not lead to the
   // next request: longer than the pause after which Lurk asks, nothing new.
-  // Meanwhile the line stays, at every frame until the next term's categories are there.
-  const waiting = page.evaluate(async () => {
+  // Meanwhile the line stays: looked for at every change while "Alle Ergebnisse" stands there alone.
+  const waiting = await page.evaluateHandle(() => {
     const panel = document.querySelector('.suggestion-panel')!;
-    const rows = () => panel.querySelectorAll('[role="option"]').length;
-    const seen = { frames: 0, without: 0 };
-    while (rows() !== 1) await new Promise(requestAnimationFrame);
-    for (; rows() === 1; await new Promise(requestAnimationFrame)) {
-      seen.frames += 1;
+    const seen = { alone: 0, without: 0 };
+    new MutationObserver(() => {
+      if (panel.querySelectorAll('[role="option"]').length !== 1) return;
+      seen.alone += 1;
       if (!panel.querySelector('[role="status"]')) seen.without += 1;
-    }
+    }).observe(panel, { childList: true, subtree: true });
     return seen;
   });
   await search.press('End');
   await search.press('x');
   await expect(options).toHaveCount(3);
-  const { frames, without } = await waiting;
-  expect(frames).toBeGreaterThan(0);
+  const { alone, without } = await waiting.jsonValue();
+  expect(alone).toBeGreaterThan(0);
   expect(without).toBe(0);
   await expect(note).toHaveText(shell.search.channelsFailed);
   await search.press('Backspace');
