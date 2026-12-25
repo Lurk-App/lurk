@@ -20,7 +20,7 @@ let audioPlaylist: Answer;
 let playlistMs: number;
 /** The newest segments that Twitch lists from `from` to `to` (s) are ads, which the filter removes. */
 let adBreak: { from: number; to: number };
-let quality: 'auto' | 'audio' | '1080' | '160';
+let quality: 'auto' | 'audio' | '1080' | '360' | '160';
 /** How long a segment that has come takes into the picture's buffer (ms). */
 let appendMs: number;
 /** The browser hands the media source over; it does not for a window that was never shown. */
@@ -600,6 +600,38 @@ it.each([null, 360])('a choice by hand on a slow line is no failure (%s)', async
   expect(asked.slice(0, 3)).toEqual(['1080p', '1080p', '1080p']);
   expect(asked.slice(4)).not.toContain('1080p');
   expect(time).toBeGreaterThan(200);
+});
+
+// Whoever sees that the line is too slow for the higher quality goes back – also before the first segment, as
+// after "Nur Audio", when the picture's playlists are attached anew.
+it.each([
+  [40, 52],
+  [3, 8],
+])('a higher quality tried on a slow line (%i to %i s) does not hold up the lower one', async (at, back) => {
+  quality = '360';
+  choices = [
+    { at, height: 1080 },
+    { at: back, height: 360 },
+  ];
+  const { told, asked, atOnce, time } = await playOver(() => 100);
+  expect(told).toEqual([]);
+  expect(asked.filter((name) => name === '1080p')).toHaveLength(1);
+  expect(atOnce).toBe(1);
+  // One segment in 1080p takes 100 s.
+  expect(time).toBeGreaterThan(270);
+});
+
+// It is given up only for a lower quality, and only while it loads.
+it.each([
+  ['in a lower quality', '1080', 60, { 40: 360, 52: 1080 }, [0, 0, 1]],
+  ['in the chosen quality', 'auto', 60, { 5: 480 }, [0, 1, 2]],
+  ['that has come', '1080', 100, { 101: 360 }, [0, 1, 2]],
+] as const)('a segment %s is not given up for a choice by hand', async (_what, from, speed, chosen, expected) => {
+  quality = from;
+  appendMs = 3000;
+  choices = Object.entries(chosen).map(([at, height]) => ({ at: Number(at), height }));
+  const { places } = await playOver(() => speed);
+  expect(places.slice(0, 3)).toEqual(expected);
 });
 
 // hls.js takes the video of a broadcast that still runs for a live stream, whose place is its end. After 32 s

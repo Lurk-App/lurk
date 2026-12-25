@@ -219,8 +219,9 @@ export class StallWatch {
       if (now - this.grewAt >= playlistStallMs) return 'playlistStalled';
     }
     const slowMs = this.live ? 0 : loadingMs;
-    // With more than 25 s still to be played the 20 s end last in any case, so nothing is late yet. After a
-    // choice by hand hls.js even drops the segment on its way and asks for none until less is loaded.
+    // With more than 25 s still to be played the 20 s end last in any case, so nothing is late yet. When a
+    // choice by hand finds that much loaded, hls.js even drops the segment on its way and asks for none until
+    // less is.
     if (this.askedAt !== null && ahead * 1000 >= nothingArrivesMs - pictureStandsMs) this.askedAt = now;
     // The segment that was on its way at the last look has failed, or hls.js gave it up for another.
     if (this.askedAt !== null && slowMs < this.loadedFor) {

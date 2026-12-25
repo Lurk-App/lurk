@@ -419,12 +419,12 @@ Built (stage 1, part 2):
     the stream is over – nothing is wrong there, and an error screen would be worse than a spinner. The
     time counts anew after a pause, a hidden break, a break the filter removes (the last segment before
     it may never have come), sleep, a seek in a video and a quality chosen by hand, and only once less
-    than 25 s are left to play: after such a choice hls.js drops the segment on its way and, with
-    minutes loaded, asks for the next one much later. 45 s, because near the live edge hls.js gets
-    over one bad segment or one quality's missing playlist by itself after 32 to 34 s. The 20 s, because
-    after a pause the picture runs far behind the live edge with up to 100 s loaded: hls.js then gives
-    up an answer that never ends only when all of that has played, and plays on up to 6 s later (both
-    measured 2026-12-24 with hls.js 1.7.4).
+    than 25 s are left to play: when such a choice finds minutes loaded, hls.js drops the segment on its way
+    and asks for the next one much later. 45 s, because near the live edge hls.js gets over one bad segment
+    or one quality's missing playlist by itself after 32 to 34 s. The 20 s, because after a pause the
+    picture runs far behind the live edge with up to 100 s loaded: hls.js then gives up an answer that never
+    ends only when all of that has played, and plays on up to 6 s later (both measured 2026-12-24 with
+    hls.js 1.7.4).
   - A slow line is no failure (E36): a video's segments hold ten seconds, 10 MB in 1080p, and may take
     minutes. For a video the 45 s therefore count the time a segment loads only once it has failed, and
     then no more than 30 s of it. The main process, which loads them for the page, gives one up when 30 s
@@ -439,8 +439,10 @@ Built (stage 1, part 2):
     stop (measured with 50 ms until the first byte and segments of one size: when their sizes vary it may
     stand for a few seconds, and when the first byte takes long 1080p comes later or needs a faster line, as
     that time counts as loading), and a chosen quality that is too much for the line comes piece by piece.
-    Live streams keep the plain 45 s: their segments hold two seconds, and one that takes so long comes when
-    the live edge has moved on (measured 2026-12-25 with hls.js 1.7.4 in fake time, 30 kB/s to 6 MB/s).
+    Whoever then goes back to a lower one does not wait for the piece on its way: Lurk ends it, where hls.js
+    would load it to its end unless more than the segment that plays is loaded. Live streams keep the plain
+    45 s: their segments hold two seconds, and one that takes so long comes when the live edge has moved on
+    (measured 2026-12-25 with hls.js 1.7.4 in fake time, 30 kB/s to 6 MB/s).
   - A segment that hls.js broke off is not loading: some of Twitch's videos have an init segment for each
     quality, and when that of a quality the viewer has left fails, or comes only then, hls.js ends whatever
     is loading by now. It asks for that again only once the loader tells it of the end, as its own does;

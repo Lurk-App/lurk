@@ -161,7 +161,8 @@ All notable changes to Lurk are listed here. The format follows
   after 60 to 80 s if its requests get no answer.
 - A video over a slow line was asked for in a quality the line could not carry and stopped again and
   again, as Lurk misjudged the line's speed, and a segment that took more than 30 s never came.
-  "Automatisch" now chooses what the line carries, and a chosen quality comes however long it takes.
+  "Automatisch" now chooses what the line carries, and a chosen quality comes however long it takes; going
+  back to a lower one takes effect at once.
 - The video of a broadcast that still runs started at its end when its first segment failed once; any
   video started at 0:00 instead of its remembered position when nothing came for the first half minute.
 - A video could stand for good after two choices of quality in quick succession, or when a quality got no

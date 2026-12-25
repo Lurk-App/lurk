@@ -1546,11 +1546,16 @@ export class PlayerEngine {
       return;
     }
     const level = entry && !audio ? levelIndexFor(hls.levels, entry) : -1;
-    // The segment on its way ends here, however well it came: what the viewer chose has its whole time.
+    // What the viewer chose has its whole time, however long the segment on its way had been loading.
     this.stallWatch?.startAgain(Date.now());
     // nextLevel switches at the next fragment without flushing what is buffered.
     hls.nextLevel = level;
+    const { frag, state } = hls.inFlightFragments.main;
     if (level === -1) hls.currentLevel = -1;
+    // Back in a lower quality whose playlist it has, and with no more loaded than the segment that plays,
+    // hls.js would first load the one on its way to its end: minutes in 1080p, if the line was too slow for
+    // it. A live stream's playlist is read again for every choice, which ends the segment.
+    else if (this.isVideo && state === 'FRAG_LOADING' && frag && frag.level > level) this.loadAnew(hls);
     // The other source follows the chosen height, as the macOS app's applyQuality opens it anew.
     this.watchOther(true);
   }
