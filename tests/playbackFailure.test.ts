@@ -188,6 +188,24 @@ describe('the stall watchdog', () => {
     }
   });
 
+  // Ten seconds in 1080p take minutes on a slow line; the main process gives up what does not come.
+  it('counts the time a video’s segment loads only once it has failed', () => {
+    const video = new StallWatch(false, 0);
+    video.playlistRead(0, true, 0);
+    video.segmentAsked(100_000);
+    stands(video, 101_000);
+    expect(video.stalled(400_000, 0, 300_000)).toBeNull();
+    // The first one failed after 30 s, and the next one has been loading since 131 s; then that one fails.
+    expect(video.stalled(160_000, 0, 29_000)).toBeNull();
+    expect(video.stalled(161_000, 0)).toBe('segmentsStalled');
+    // A live stream's are short: whatever loads for so long comes too late.
+    const stream = live(100_000);
+    stream.segmentAsked(100_000);
+    stands(stream, 101_000);
+    grow(stream, 102_000, 144_000);
+    expect(stream.stalled(145_000, 0, 45_000)).toBe('segmentsStalled');
+  });
+
   // Behind the live edge hls.js gives up a request that hangs only once the picture stands.
   it('waits 20 s more once a long buffer has played, however long a segment has been awaited', () => {
     const watch = live(100_000);

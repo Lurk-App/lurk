@@ -78,6 +78,9 @@ async function libraryLasts(owner: BrowserWindow | null): Promise<boolean> {
   return false;
 }
 
+/** What ends each segment's download, by the name the page gave it. */
+const segmentCancels = new Map<unknown, AbortController>();
+
 /** Only twitch.tv pages leave the app through this bridge. */
 function isTwitchPage(url: unknown): url is string {
   if (typeof url !== 'string') return false;
@@ -310,7 +313,16 @@ export function registerIpc(): void {
     return clipSource(slug, height);
   });
   handle(Channel.twitchPlaylist, (_event, url) => fetchPlaylist(typeof url === 'string' ? url : ''));
-  handle(Channel.twitchSegment, (_event, url) => fetchSegment(typeof url === 'string' ? url : ''));
+  handle(Channel.twitchSegment, async (_event, url, request) => {
+    const cancel = new AbortController();
+    segmentCancels.set(request, cancel);
+    try {
+      return await fetchSegment(typeof url === 'string' ? url : '', cancel.signal);
+    } finally {
+      segmentCancels.delete(request);
+    }
+  });
+  handle(Channel.twitchCancelSegment, (_event, request) => segmentCancels.get(request)?.abort());
 
   handle(Channel.chatEmotes, (_event, room) => {
     // Only while the setting is on: otherwise Lurk does not contact these services at all.

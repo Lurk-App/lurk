@@ -313,16 +313,46 @@ export async function fetchPlaylist(url: string): Promise<{ status: number; text
 }
 
 /**
- * A video's segment (VOD). Twitch's video CDN answers cross-origin requests only for twitch.tv, so
- * the page cannot load these itself; live segments come from hosts that allow any origin.
+ * How much of a segment has to come in every 30 s, else it is given up: 10 kB/s, a third of what the
+ * smallest picture needs. There is no limit for the whole segment: ten seconds in 1080p are 10 MB, which
+ * a line of 250 kB/s brings in 40 s – given up before that, they would start from nothing each time and
+ * never arrive.
  */
-export async function fetchSegment(url: string): Promise<{ status: number; data: Uint8Array | null }> {
+const segmentPace = { ms: 30_000, bytes: 300_000 } as const;
+
+/**
+ * A video's segment (VOD). Twitch's video CDN answers cross-origin requests only for twitch.tv, so
+ * the page cannot load these itself; live segments come from hosts that allow any origin. `cancel`: the
+ * page no longer waits for it (the answer then says nothing).
+ */
+export async function fetchSegment(
+  url: string,
+  cancel: AbortSignal,
+): Promise<{ status: number; data: Uint8Array | null }> {
   if (!isPlaylistHost(url)) throw new TwitchError('Not a video host');
-  const response = await net.fetch(url, { signal: AbortSignal.timeout(timeoutMs * 3) });
-  if (!response.ok) return { status: response.status, data: null };
-  const data = new Uint8Array(await response.arrayBuffer());
-  if (data.byteLength > 64_000_000) throw new LoadError({ kind: 'invalidResponse' });
-  return { status: response.status, data };
+  const tooSlow = new AbortController();
+  let size = 0;
+  let before = 0;
+  const pace = setInterval(() => {
+    if (size - before < segmentPace.bytes) tooSlow.abort(new TwitchError('The segment does not come'));
+    before = size;
+  }, segmentPace.ms);
+  try {
+    const response = await net.fetch(url, { signal: AbortSignal.any([cancel, tooSlow.signal]) });
+    if (!response.ok || !response.body) return { status: response.status, data: null };
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of response.body) {
+      chunks.push(chunk);
+      size += chunk.byteLength;
+      if (size > 64_000_000) throw new LoadError({ kind: 'invalidResponse' });
+    }
+    return { status: response.status, data: Buffer.concat(chunks) };
+  } catch (error) {
+    if (cancel.aborted) return { status: 0, data: null };
+    throw error;
+  } finally {
+    clearInterval(pace);
+  }
 }
 
 // MARK: Subscriptions

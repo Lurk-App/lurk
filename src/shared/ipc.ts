@@ -57,6 +57,7 @@ export const Channel = {
   browseTags: 'browse:tags',
   twitchVideos: 'twitch:videos',
   twitchSegment: 'twitch:segment',
+  twitchCancelSegment: 'twitch:cancel-segment',
   libraryGet: 'library:get',
   libraryChanged: 'library:changed',
   libraryRecord: 'library:record',
@@ -281,7 +282,12 @@ export interface LurkApi {
     clipSource(slug: string, maxHeight: number): Promise<string | null>;
     /** A playlist through the main process (Twitch refuses the app's origin). */
     playlist(url: string): Promise<{ status: number; text: string }>;
-    /** A video's segment through the main process (Twitch's video CDN refuses the app's origin). */
-    segment(url: string): Promise<{ status: number; data: Uint8Array | null }>;
+    /**
+     * A video's segment through the main process (Twitch's video CDN refuses the app's origin). `request`:
+     * a name of the page's own for it, to cancel it by.
+     */
+    segment(url: string, request: string): Promise<{ status: number; data: Uint8Array | null }>;
+    /** Ends a segment's download that the page no longer waits for. */
+    cancelSegment(request: string): void;
   };
 }

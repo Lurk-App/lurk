@@ -102,7 +102,8 @@ const api: LurkApi = {
     adClips: (login) => ipcRenderer.invoke(Channel.twitchAdClips, login),
     clipSource: (slug, maxHeight) => ipcRenderer.invoke(Channel.twitchClipSource, slug, maxHeight),
     playlist: (url) => ipcRenderer.invoke(Channel.twitchPlaylist, url),
-    segment: (url) => ipcRenderer.invoke(Channel.twitchSegment, url),
+    segment: (url, request) => ipcRenderer.invoke(Channel.twitchSegment, url, request),
+    cancelSegment: (request) => void ipcRenderer.invoke(Channel.twitchCancelSegment, request),
   },
 };
 

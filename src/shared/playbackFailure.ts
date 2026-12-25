@@ -118,6 +118,11 @@ export const playlistStallMs = 30_000;
  * edge 34 s after it asked for a segment whose answer does not end (later behind the live edge, see
  * pictureStandsMs), and another quality 33 s after it first asked for a playlist that gets no answer
  * (measured 2026-12-24). An error screen over a stream about to go on would be worse than the spinner.
+ *
+ * A video's segments are five times as long as a live stream's: ten seconds in 1080p are 10 MB, two
+ * minutes on a line of 80 kB/s, and they come. The main process gives up those that do not (fetchSegment),
+ * so the time a video's segment loads counts only once it has failed. If none comes at all, that is with
+ * the second one given up, after 60 to 80 s.
  */
 export const nothingArrivesMs = 45_000;
 /** What is still to be played (seconds) below which the picture counts as standing still. */
@@ -196,9 +201,9 @@ export class StallWatch {
 
   /**
    * Whether the stream has failed, asked every few seconds; `ahead`: how many seconds are still to be
-   * played.
+   * played. `loadingMs`: how much of the time the segment now on its way has been loading.
    */
-  stalled(now: number, ahead: number): StallCause | null {
+  stalled(now: number, ahead: number, loadingMs = 0): StallCause | null {
     if (ahead >= playedOutSeconds) this.stoodAt = null;
     else this.stoodAt ??= now;
     if (this.end === null) return now - this.grewAt >= nothingArrivesMs ? 'playlistStalled' : null;
@@ -207,7 +212,8 @@ export class StallWatch {
       if (this.ended) return null;
       if (now - this.grewAt >= playlistStallMs) return 'playlistStalled';
     }
-    const missing = this.askedAt !== null && now - this.askedAt >= nothingArrivesMs;
+    const slowMs = this.live ? 0 : loadingMs;
+    const missing = this.askedAt !== null && now - this.askedAt - slowMs >= nothingArrivesMs;
     const stands = this.stoodAt !== null && now - this.stoodAt >= pictureStandsMs;
     return missing && stands ? 'segmentsStalled' : null;
   }

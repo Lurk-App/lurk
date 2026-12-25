@@ -19,7 +19,9 @@ let audioPlaylist: Answer;
 let playlistMs: number;
 /** The newest segments that Twitch lists from `from` to `to` (s) are ads, which the filter removes. */
 let adBreak: { from: number; to: number };
-let quality: 'auto' | 'audio';
+let quality: 'auto' | 'audio' | '1080';
+/** How long a segment that has come takes into the picture's buffer (ms). */
+let appendMs: number;
 /** The browser hands the media source over; it does not for a window that was never shown. */
 let opens: boolean;
 /** How many seconds the picture still has to play, whatever is loaded. */
@@ -56,6 +58,7 @@ const nothing = { length: 0, start: () => 0, end: () => 0 };
 class FakeVideo extends EventTarget {
   paused = true;
   duration = Infinity;
+  playbackRate = 1;
   textTracks = Object.assign(new EventTarget(), { length: 0 });
   play = async () => void (this.paused = false);
   pause = () => void (this.paused = true);
@@ -63,8 +66,8 @@ class FakeVideo extends EventTarget {
   removeAttribute = () => undefined;
   querySelectorAll = () => [];
   getBoundingClientRect = () => ({ width: 1280, height: 720 });
-  private time = 0;
-  get readyState() {
+  protected time = 0;
+  get readyState(): number {
     return ahead(now()) > 0 ? 4 : 1;
   }
   get buffered() {
@@ -89,7 +92,7 @@ class FakeSourceBuffer extends EventTarget {
     setTimeout(() => {
       this.updating = false;
       this.dispatchEvent(new Event('updateend'));
-    }, 1);
+    }, appendMs);
   };
   remove = this.appendBuffer;
   abort = () => undefined;
@@ -151,16 +154,21 @@ const twitch = (live: boolean) => ({
     if (typeof answer !== 'number') throw new Error('no answer');
     return { status: answer, data: answer === 200 ? sound.slice() : null };
   },
+  cancelSegment: () => undefined,
 });
 
 /** Plays for that many seconds and returns what the page was told: `filter` for the filter's failure. */
-async function play(kind: 'live' | 'vod', seconds: number): Promise<{ at: number; cause: string }[]> {
+async function play(
+  kind: 'live' | 'vod',
+  seconds: number,
+  site: object = twitch(kind === 'live'),
+): Promise<{ at: number; cause: string }[]> {
   vi.stubGlobal('lurk', {
     settings: {
       get: async () => ({ blocker: { enabled: true }, player: { adSwitch: false, quality, lowLatency: true } }),
     },
     blocker: { state: async () => ({ user: { text: '' } }) },
-    twitch: twitch(kind === 'live'),
+    twitch: site,
   });
   const { PlayerEngine } = await import('../src/renderer/src/player/engine');
   const told: { at: number; cause: string }[] = [];
@@ -187,6 +195,7 @@ beforeEach(() => {
   playlistMs = 0;
   adBreak = { from: 0, to: 0 };
   quality = 'auto';
+  appendMs = 1;
   opens = true;
   ahead = () => 0;
   video = new FakeVideo();
@@ -271,8 +280,10 @@ for (const [answer, what] of [
     const since = faultAfter(5, answer);
     const told = await play('vod', 600);
     expect(told.map((event) => event.cause)).toEqual(['segmentsStalled']);
-    expect(told[0]!.at - since()).toBeGreaterThanOrEqual(45);
-    expect(told[0]!.at - since()).toBeLessThan(48);
+    // A request that may still bring something does not count: the main process has given up the second one.
+    const [from, to] = answer === 'rubbish' ? [45, 48] : [60, 64];
+    expect(told[0]!.at - since()).toBeGreaterThanOrEqual(from);
+    expect(told[0]!.at - since()).toBeLessThan(to);
   });
 }
 
@@ -351,4 +362,163 @@ it('segments that fail while the stream is paused are no failure', async () => {
   segment = () => null;
   setTimeout(() => video.pause(), 20_000);
   expect(await play('live', 300)).toEqual([]);
+});
+
+it('a video whose segments come but never get into the picture’s buffer shows the error', async () => {
+  appendMs = 3_600_000;
+  const told = await play('vod', 300);
+  expect(told.map((event) => event.cause)).toEqual(['segmentsStalled']);
+  expect(told[0]!.at).toBeGreaterThanOrEqual(45);
+  expect(told[0]!.at).toBeLessThan(50);
+});
+
+// Videos over a slow line, in the sizes Twitch's have: a segment holds 10 s, which are 10 MB in 1080p and
+// 310 kB in 160p. The picture plays what has come.
+
+const bandwidths = { '1080p': 8_000_000, '720p': 3_500_000, '480p': 1_500_000, '360p': 700_000, '160p': 250_000 };
+type Quality = keyof typeof bandwidths;
+const segmentSeconds = 10;
+
+const videoMaster = [
+  '#EXTM3U',
+  ...Object.entries(bandwidths).flatMap(([name, bandwidth]) => {
+    const height = parseInt(name);
+    const size = `RESOLUTION=${Math.round((height * 16) / 9)}x${height},FRAME-RATE=${height > 480 ? 60 : 30}`;
+    return [
+      `#EXT-X-STREAM-INF:BANDWIDTH=${bandwidth},${size},CODECS="avc1.4D401F,mp4a.40.2",VIDEO="${name}"`,
+      `https://video.ttvnw.net/${name}.m3u8`,
+    ];
+  }),
+].join('\n');
+
+const videoPlaylist = (name: string) =>
+  [
+    `#EXTM3U\n#EXT-X-TARGETDURATION:${segmentSeconds}`,
+    ...Array.from({ length: 360 }, (_, n) => `#EXTINF:${segmentSeconds}.000,\nhttps://video.ttvnw.net/${name}/${n}.ts`),
+    '#EXT-X-ENDLIST',
+  ].join('\n');
+
+/** A segment's sound, behind a tag (ID3) of private data that makes it as large as one with a picture. */
+function sizedSegment(name: Quality): Uint8Array {
+  const data = new Uint8Array((bandwidths[name] * segmentSeconds) / 8);
+  const frames = Math.round((segmentSeconds * 48_000) / 1024);
+  const tag = data.length - frames * 16;
+  /** What a tag or a part of it begins with: its name, and the size of the rest with 7 bits to a byte. */
+  const head = (at: number, title: string, size: number) =>
+    data.set([...Buffer.from(title), ...[21, 14, 7, 0].map((shift) => (size >> shift) & 127)], at);
+  head(0, 'ID3\x04\0\0', tag - 10);
+  head(10, 'PRIV', tag - 20);
+  for (let n = 0; n < frames; n++) data.set(sound.subarray(0, 16), tag + n * 16);
+  return data;
+}
+
+/** Plays what has come, from where it was put. */
+class PlayingVideo extends FakeVideo {
+  private loadedTo = 0;
+  /** For how many seconds it has had nothing to play since the first picture. */
+  stood = 0;
+  /** No data at all until the first segment has come, as in a browser: hls.js hardly ever gives that one up. */
+  override get readyState(): number {
+    return this.loadedTo > 0 ? super.readyState : 0;
+  }
+  left = () => this.loadedTo - this.time;
+  loaded = (n: number) => {
+    if (n * segmentSeconds <= this.loadedTo) this.loadedTo = Math.max(this.loadedTo, (n + 1) * segmentSeconds);
+  };
+  move = (seconds: number) => {
+    const played = Math.min(seconds, this.left());
+    if (this.time > 0) this.stood += seconds - played;
+    this.time += played;
+  };
+  /** The viewer goes to a place that is not loaded. */
+  seek = (time: number) => {
+    this.loadedTo = time;
+    this.currentTime = time;
+  };
+}
+
+/**
+ * Five minutes of a video over a line of `speed` kB/s. The request number `lost` gets no answer, and at
+ * 100 s the viewer goes to `seek`.
+ */
+async function playOver(speed: (seconds: number) => number, { lost = 0, seek = 0 } = {}) {
+  const picture = new PlayingVideo();
+  video = picture;
+  ahead = picture.left;
+  setInterval(() => picture.move(0.1), 100);
+  if (seek) setTimeout(() => picture.seek(seek), 100_000);
+  const segments = new Map<Quality, Uint8Array>();
+  const asked: Quality[] = [];
+  const open = new Set<string>();
+  let atOnce = 0;
+  const told = await play('vod', 300, {
+    ...twitch(false),
+    playlist: async (url: string) => {
+      const name = /(\w+)\.m3u8/.exec(url)![1]!;
+      return { status: 200, text: name === 'master' ? videoMaster : videoPlaylist(name) };
+    },
+    segment: async (url: string, request: string) => {
+      const name = url.split('/').at(-2) as Quality;
+      const isLost = asked.push(name) === lost;
+      open.add(request);
+      atOnce = Math.max(atOnce, open.size);
+      const data = segments.get(name) ?? sizedSegment(name);
+      segments.set(name, data);
+      const from = now();
+      for (let left = data.length; left > 0; left -= isLost ? 0 : speed(now()) * 100) {
+        if (!open.has(request)) return { status: 0, data: null };
+        if (isLost && now() - from >= 30) {
+          open.delete(request);
+          throw new Error('no answer');
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      open.delete(request);
+      picture.loaded(parseInt(url.split('/').at(-1)!));
+      return { status: 200, data };
+    },
+    cancelSegment: (request: string) => open.delete(request),
+  });
+  return { told, asked, atOnce, stood: picture.stood };
+}
+
+it.each([250, 200, 40])('a video over a line of %i kB/s starts and then plays without a stop', async (speed) => {
+  const { told, asked, stood } = await playOver(() => speed);
+  expect(told).toEqual([]);
+  expect(stood).toBeLessThan(1);
+  expect(asked).not.toContain('1080p');
+});
+
+it.each([250, 180, 110, 40])('a video goes on in a lower quality on a line that drops to %i kB/s', async (speed) => {
+  const { told, asked, atOnce, stood } = await playOver((seconds) => (seconds < 60 ? 2000 : speed));
+  expect(told).toEqual([]);
+  expect(stood).toBeLessThan(5);
+  expect(asked).toContain('1080p');
+  // What hls.js gives up ends, else it would take the line from what comes in its place.
+  expect(atOnce).toBe(1);
+});
+
+it('a video over a slow line goes on after a seek to what is not loaded', async () => {
+  const { told, stood } = await playOver((seconds) => (seconds < 60 ? 2000 : 110), { seek: 1800 });
+  expect(told).toEqual([]);
+  expect(stood).toBeLessThan(10);
+});
+
+it('a video over a slow line starts although its first segment gets no answer', async () => {
+  const { told, stood } = await playOver(() => 110, { lost: 1 });
+  expect(told).toEqual([]);
+  expect(stood).toBeLessThan(1);
+});
+
+// The viewer's choice: the picture stands again and again, but each segment comes in the end.
+it('a video in a chosen quality that is too much for the line still comes, piece by piece', async () => {
+  quality = '1080';
+  // The watchdog also looks between a segment's last byte and its way into the buffer.
+  appendMs = 3000;
+  const slow = await playOver(() => 100);
+  expect(slow.told).toEqual([]);
+  expect(slow.asked).toEqual(['1080p', '1080p', '1080p']);
+  const missed = await playOver(() => 400, { lost: 2 });
+  expect(missed.told).toEqual([]);
+  expect(missed.asked.length).toBeGreaterThan(8);
 });

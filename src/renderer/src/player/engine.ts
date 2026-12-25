@@ -168,6 +168,8 @@ const adTickMs = 500;
 const candidateRefreshMs = 60_000;
 /** How often the stall watchdog looks. */
 const stallTickMs = 2000;
+/** hls.js's states from asking for a segment until the picture's buffer has it (its State is not exported). */
+const segmentOnItsWay: readonly string[] = ['FRAG_LOADING', 'PARSING', 'PARSED'];
 /** hls.js's errorAction flag for an error it already answered with recoverMediaError (a const enum). */
 const resetMediaSourceFlag = 16;
 
@@ -310,32 +312,53 @@ function playlistLoader(source: PlaylistSource) {
   };
 }
 
+/** How long the segment on its way has been loading, or took until it was complete; 0 while none is. */
+function loadingMs(hls: Hls): number {
+  const { frag, state } = hls.inFlightFragments.main;
+  if (!frag || !segmentOnItsWay.includes(state)) return 0;
+  const { start, end } = frag.stats.loading;
+  return (end || performance.now()) - start;
+}
+
 /** hls.js fragment loader for videos: each segment through the main process. */
 function segmentLoader() {
   return class SegmentLoader {
     context: LoaderContext | null = null;
     stats: LoaderStats = freshStats();
-    private aborted = false;
+    /** The request on its way; null while there is none. */
+    private request: string | null = null;
 
     constructor(_config: HlsConfig) {}
 
     destroy() {
-      this.aborted = true;
+      this.cancel();
     }
 
     abort() {
-      this.aborted = true;
+      this.cancel();
       this.stats.aborted = true;
+    }
+
+    /** The download ends as well: on a slow line it would hold up what hls.js asks for instead. */
+    private cancel() {
+      if (this.request !== null) window.lurk.twitch.cancelSegment(this.request);
+      this.request = null;
     }
 
     load(context: LoaderContext, _config: LoaderConfiguration, callbacks: LoaderCallbacks<LoaderContext>) {
       this.context = context;
       const stats = this.stats;
-      stats.loading.start = performance.now();
-      window.lurk.twitch.segment(context.url).then(
+      const request = crypto.randomUUID();
+      this.request = request;
+      // The segment comes in one piece, so nobody knows when its first byte did. hls.js takes the time
+      // before that for waiting and measures the line by the rest: with the first byte at the end every
+      // line seemed endlessly fast to it. From the start on, the line seems at most a little slower.
+      stats.loading.first = stats.loading.start = performance.now();
+      window.lurk.twitch.segment(context.url, request).then(
         ({ status, data }) => {
-          if (this.aborted) return;
-          stats.loading.first = stats.loading.end = performance.now();
+          if (this.request !== request) return;
+          this.request = null;
+          stats.loading.end = performance.now();
           if (!data) {
             callbacks.onError({ code: status, text: `HTTP ${status}` }, context, null, stats);
             return;
@@ -345,7 +368,9 @@ function segmentLoader() {
           callbacks.onSuccess({ url: context.url, data: buffer, code: status }, stats, context, null);
         },
         (error: unknown) => {
-          if (!this.aborted) callbacks.onError({ code: 0, text: String(error) }, context, null, stats);
+          if (this.request !== request) return;
+          this.request = null;
+          callbacks.onError({ code: 0, text: String(error) }, context, null, stats);
         },
       );
     }
@@ -1138,11 +1163,12 @@ export class PlayerEngine {
    * The stall watchdog: failures hls.js never reports, or never for good (shared/playbackFailure.ts,
    * StallWatch) – a live playlist without a new segment for 30 s (AVPlayer's rule with a longer wait,
    * see playlistStallMs; hls.js would wait for ever), no playlist at all for 45 s, or segments that
-   * were asked for and have not come for 45 s, once the picture has stood for 20 s. Its clocks run only
-   * while the picture should move: not while paused (by the viewer or a hidden break) – before hls.js
-   * has a playlist, though, the video is paused only because nothing has started it yet –, and they
-   * start again after a late look (a window the system throttles, the computer asleep), when hls.js's
-   * own requests were held back as well.
+   * were asked for and have not come for 45 s, once the picture has stood for 20 s (a video's segment
+   * may take longer than that on a slow line, see nothingArrivesMs). Its clocks run only while the
+   * picture should move: not while paused (by the viewer or a hidden break) – before hls.js has a
+   * playlist, though, the video is paused only because nothing has started it yet –, and they start
+   * again after a late look (a window the system throttles, the computer asleep), when hls.js's own
+   * requests were held back as well.
    */
   private checkStall(): void {
     const now = Date.now();
@@ -1154,7 +1180,7 @@ export class PlayerEngine {
       this.stallWatch.startAgain(now);
       return;
     }
-    const cause = this.stallWatch.stalled(now, hls.mainForwardBufferInfo?.len ?? 0);
+    const cause = this.stallWatch.stalled(now, hls.mainForwardBufferInfo?.len ?? 0, loadingMs(hls));
     if (!cause) return;
     this.failure = cause;
     this.fallBack();
