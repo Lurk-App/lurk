@@ -1154,7 +1154,10 @@ export class PlayerEngine {
     if (this.isVideo) {
       // All the stall watchdog asks of a video's playlist is that it came.
       this.stallWatch?.playlistRead(0, true, Date.now());
-      return { text, isEmpty: false };
+      // hls.js takes the video of a broadcast that still runs for a live stream: when its first segment
+      // fails, it drops startPosition and goes to the end, unless the playlist names a start itself.
+      const start = `#EXT-X-START:TIME-OFFSET=${this.startPosition}`;
+      return { text: text.replace('#EXTM3U', `#EXTM3U\n${start}`), isEmpty: false };
     }
     if (this.isLivePlayer) {
       // What plays, as Twitch sent it: the breaks and the stall watchdog judge from this.
@@ -1331,7 +1334,7 @@ export class PlayerEngine {
         window.clearTimeout(this.recoveryTimer);
         this.recoveryTimer = window.setTimeout(
           () => {
-            if (hls === this.hls && !this.stopped && !this.hiding?.afterFailure) hls.startLoad();
+            if (hls === this.hls && !this.stopped && !this.hiding?.afterFailure) this.loadAnew(hls);
           },
           networkRestartDelaysMs[restarts.used - 1]!,
         );
@@ -1350,6 +1353,14 @@ export class PlayerEngine {
     });
     hls.loadSource(url);
     hls.attachMedia(this.video);
+  }
+
+  /**
+   * hls.js ends what it is loading and asks again. Once there is a picture it goes on from there; before
+   * that it has to be told where a video starts, or it begins at 0.
+   */
+  private loadAnew(hls: Hls): void {
+    hls.startLoad(this.isVideo && !hls.hasEnoughToStart ? hls.startPosition : -1);
   }
 
   /**

@@ -165,6 +165,7 @@ async function play(
   kind: 'live' | 'vod',
   seconds: number,
   site: object = twitch(kind === 'live'),
+  startPosition: number | null = null,
 ): Promise<{ at: number; cause: string }[]> {
   vi.stubGlobal('lurk', {
     settings: {
@@ -185,7 +186,7 @@ async function play(
     onFilterFailed: () => told.push({ at: now(), cause: 'filter' }),
   };
   const engine = new PlayerEngine(video as unknown as HTMLVideoElement, callbacks);
-  void engine.start(kind === 'live' ? { kind, login: 'channel' } : { kind, id: '1' });
+  void engine.start(kind === 'live' ? { kind, login: 'channel' } : { kind, id: '1' }, { startPosition });
   for (const { at, height } of choices) {
     setTimeout(() => engine.setLevel(menu.find((level) => level.height === height)?.index ?? -1), at * 1000);
   }
@@ -399,12 +400,12 @@ const videoMaster = [
   }),
 ].join('\n');
 
-/** With an init segment for each quality, as some of Twitch's have. */
-const videoPlaylist = (name: string) =>
+/** With an init segment for each quality, as some of Twitch's have; no end while the broadcast still runs. */
+const videoPlaylist = (name: string, running: boolean) =>
   [
     `#EXTM3U\n#EXT-X-TARGETDURATION:${segmentSeconds}\n#EXT-X-MAP:URI="https://video.ttvnw.net/${name}/init.mp4"`,
     ...Array.from({ length: 360 }, (_, n) => `#EXTINF:${segmentSeconds}.000,\nhttps://video.ttvnw.net/${name}/${n}.ts`),
-    '#EXT-X-ENDLIST',
+    ...(running ? [] : ['#EXT-X-ENDLIST']),
   ].join('\n');
 
 /** A segment's sound, behind a tag (ID3) of private data that makes it as large as one with a picture. */
@@ -431,8 +432,10 @@ class PlayingVideo extends FakeVideo {
     return this.loadedTo > 0 ? super.readyState : 0;
   }
   left = () => this.loadedTo - this.time;
+  /** Segment `n` has come; the first one may be anywhere. */
   loaded = (n: number) => {
-    if (n * segmentSeconds <= this.loadedTo) this.loadedTo = Math.max(this.loadedTo, (n + 1) * segmentSeconds);
+    if (!this.loadedTo || n * segmentSeconds <= this.loadedTo)
+      this.loadedTo = Math.max(this.loadedTo, (n + 1) * segmentSeconds);
   };
   move = (seconds: number) => {
     const played = Math.min(seconds, this.left());
@@ -448,12 +451,13 @@ class PlayingVideo extends FakeVideo {
 
 /**
  * Five minutes of a video over a line of `speed` kB/s. The request number `lost` gets no answer, nor does
- * the first one for the init segment of `noInit`; at 100 s the viewer goes to `seek`, and what is asked for
- * from `brokenFrom` (s) on cannot be read.
+ * the first one for the init segment of `noInit`; at 100 s the viewer goes to `seek`, what is asked for
+ * from `brokenFrom` (s) on cannot be read, and until `downUntil` (s) every segment gets a 503. It starts at
+ * `start`, and the broadcast may still be `running`.
  */
 async function playOver(
   speed: (seconds: number) => number,
-  { lost = 0, noInit = '', seek = 0, brokenFrom = Infinity } = {},
+  { lost = 0, noInit = '', seek = 0, brokenFrom = Infinity, downUntil = 0, start = 0, running = false } = {},
 ) {
   const picture = new PlayingVideo();
   video = picture;
@@ -462,15 +466,17 @@ async function playOver(
   if (seek) setTimeout(() => picture.seek(seek), 100_000);
   const segments = new Map<Quality, Uint8Array>();
   const asked: Quality[] = [];
+  /** The places of the segments asked for: 0 is the first one of the video. */
+  const places: number[] = [];
   const names = new Set<string>();
   const open = new Set<string>();
   const inits = new Set<string>();
   let atOnce = 0;
-  const told = await play('vod', 300, {
+  const site = {
     ...twitch(false),
     playlist: async (url: string) => {
       const name = /(\w+)\.m3u8/.exec(url)![1]!;
-      return { status: 200, text: name === 'master' ? videoMaster : videoPlaylist(name) };
+      return { status: 200, text: name === 'master' ? videoMaster : videoPlaylist(name, running) };
     },
     segment: async (url: string, request: string, onProgress: (loaded: number) => void) => {
       const name = url.split('/').at(-2) as Quality;
@@ -482,6 +488,9 @@ async function playOver(
         return { status: 200, data: new Uint8Array(1200) };
       }
       const isLost = asked.push(name) === lost;
+      const place = parseInt(url.split('/').at(-1)!);
+      places.push(place);
+      if (now() < downUntil) return { status: 503, data: null };
       const isBroken = now() >= brokenFrom;
       names.add(request);
       open.add(request);
@@ -505,12 +514,13 @@ async function playOver(
       }
       open.delete(request);
       if (isBroken) return { status: 200, data: new Uint8Array(data.length) };
-      picture.loaded(parseInt(url.split('/').at(-1)!));
+      picture.loaded(place);
       return { status: 200, data };
     },
     cancelSegment: (request: string) => open.delete(request),
-  });
-  return { told, asked, names, atOnce, stood: picture.stood, time: picture.currentTime };
+  };
+  const told = await play('vod', 300, site, start);
+  return { told, asked, places, names, atOnce, stood: picture.stood, time: picture.currentTime };
 }
 
 it.each([250, 200, 40])('a video over a line of %i kB/s starts and then plays without a stop', async (speed) => {
@@ -581,6 +591,19 @@ it.each([null, 360])('a choice by hand on a slow line is no failure (%s)', async
   expect(asked.slice(0, 3)).toEqual(['1080p', '1080p', '1080p']);
   expect(asked.slice(4)).not.toContain('1080p');
   expect(time).toBeGreaterThan(200);
+});
+
+// hls.js takes the video of a broadcast that still runs for a live stream, whose place is its end. After 32 s
+// it gives up and Lurk starts it again.
+it.each([
+  { running: true, start: 0, downUntil: 1 },
+  { running: true, start: 1805, downUntil: 1 },
+  { running: false, start: 1805, downUntil: 35 },
+])('a video whose first segment fails still starts where it is to start (%o)', async (course) => {
+  const { told, places } = await playOver(() => 2000, course);
+  expect(told).toEqual([]);
+  const place = Math.floor(course.start / segmentSeconds);
+  expect([...new Set(places)].slice(0, 3)).toEqual([place, place + 1, place + 2]);
 });
 
 // With minutes loaded in a low quality hls.js asks for the higher one only when they have nearly played.

@@ -446,6 +446,9 @@ Built (stage 1, part 2):
     is loading by now. It asks for that again only once the loader tells it of the end, as its own does;
     Lurk's does so, too, and the video plays on. Before the first segment of a video has come hls.js asks
     for nothing more even so; what it broke off then counts as missing, and the error comes after 45 s.
+  - A video starts where it is to start, also when its first segment fails: hls.js takes the video of a
+    broadcast that still runs for a live stream and would then go to its end, so Lurk writes the start into
+    its playlist (EXT-X-START); and when Lurk starts hls.js again before the first picture, it names it too.
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
     seit" (VODs: length, date, views); the avatar's ring follows the stream. While a stream plays,
     title, category, viewers and uptime are asked again every 60 s, as on macOS, without restarting
