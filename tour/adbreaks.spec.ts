@@ -31,6 +31,7 @@ import {
   pictureInPicture,
   playFromSearch,
   playsAgain,
+  publicText,
   searchableLiveStreams,
   type TourTwitch,
   type TwitchNotes,
@@ -1118,7 +1119,7 @@ test('a failure while a break is hidden keeps it hidden; after the break the str
   await goneWhileHidden();
   // Hidden on the first source: on the second, the 404s would have reached Lurk's background reads
   // alone, and nothing would have failed.
-  expect(await switchTimes(mark), `no switch before the failure (${order})`).toEqual([]);
+  expect(await switchTimes(mark), publicText(`no switch before the failure (${order})`)).toEqual([]);
   await setFault('none');
   // The break stays hidden after the failure, without the error screen.
   await expect(banners()).toContainText(player.midrollTitle);
@@ -1133,7 +1134,10 @@ test('a failure while a break is hidden keeps it hidden; after the break the str
   await expect.poll(videoSource, { timeout: 30_000 }).not.toBe(before);
   const resumed = await currentTime();
   await expect.poll(currentTime, { timeout: 30_000 }).toBeGreaterThan(resumed + 1);
-  expect(await switchTimes(mark), `the stream went on from the first source, without a switch (${order})`).toEqual([]);
+  expect(
+    await switchTimes(mark),
+    publicText(`the stream went on from the first source, without a switch (${order})`),
+  ).toEqual([]);
   await expect(page.getByText(player.failedTitle)).toHaveCount(0);
   await expect.poll(async () => (await ads()).end < Date.now(), { timeout: 60_000 }).toBe(true);
 });
@@ -1146,7 +1150,7 @@ test('a break hidden after a failure whose stream can no longer be read ends in 
   const order = await planAdOnBoth(60);
   await goneWhileHidden();
   // Hidden on the first source, as in the step before.
-  expect(await switchTimes(mark), `no switch before the failure (${order})`).toEqual([]);
+  expect(await switchTimes(mark), publicText(`no switch before the failure (${order})`)).toEqual([]);
   // From now on the first source's playlists get no answer: read on in the background, it can no
   // longer be read. After 10 s the break ends in the error screen (unlike macOS, which stays
   // hidden): a playback failure, so the title and "Erneut versuchen" alone (D9). Without the

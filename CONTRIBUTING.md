@@ -34,6 +34,17 @@ npm run tour
 `check` runs types, lint, formatting and the offline tests. `tour` builds the app and clicks
 through it; look at the screenshots in `tour/out/<system>/`.
 
+GitHub's log is public, and the tour plays real channels. With `CI` set, `tour/publicLog.ts` writes
+the log: a failure shows its step, file and line, the check that failed and that check's message –
+never what a page said (expected and received values, locators, the tests' output). Those details
+lie in the run's artifact `tour-<system>`. To see on your own machine what the log would say, run
+`CI=1 npx playwright test`. For the messages this means:
+
+- Give a check a message when its line does not say enough: `expect(value, 'what is checked')`. Text
+  in plain quotes is printed as it stands.
+- A message built from values is printed only if it goes through `publicText` (`tour/live.ts`). It
+  is for numbers and words of Lurk's own – never for a channel, a title or an address.
+
 CI runs the same on Windows and Linux. Lurk runs on Macs with an Apple chip only, and macOS is
 checked on such a Mac: `npm run check` and `npm run tour` before every merge. **A pull request is
 merged only when Windows and Linux are green on GitHub and both are green on the Mac.**

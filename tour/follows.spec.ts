@@ -15,7 +15,7 @@ import deShell from '../locales/de/shell.json' with { type: 'json' };
 import enBrowse from '../locales/en/browse.json' with { type: 'json' };
 import enFollows from '../locales/en/follows.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
-import { askAgain } from './live';
+import { askAgain, publicText } from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 const clientId = 'lurktourclient0001';
@@ -353,10 +353,12 @@ test('"Fenster schließen" is in the menu, and the sign-in leaves no trace on di
     }
   };
   walk(dataDir);
-  for (const file of files) {
+  const found = files.flatMap((file) => {
     const bytes = readFileSync(file);
-    for (const secret of ['tourAccess', 'tourRefresh', 'TourDeviceCode']) {
-      expect(bytes.includes(secret), `${secret} in ${path.relative(dataDir, file)}`).toBe(false);
-    }
-  }
+    const secrets = ['tourAccess', 'tourRefresh', 'TourDeviceCode'].filter((secret) => bytes.includes(secret));
+    return secrets.map((secret) => `${secret} in ${path.relative(dataDir, file)}`);
+  });
+  expect(found, publicText(`none of the login's secrets on the disk (${found.join(', ') || 'none found'})`)).toEqual(
+    [],
+  );
 });

@@ -17,8 +17,19 @@ import enShell from '../locales/en/shell.json' with { type: 'json' };
 import type { BrowseStream } from '../src/shared/browse';
 import { parseMedia, type MediaSegment } from '../src/shared/m3u8';
 import type { ChannelRef } from '../src/shared/models';
+import { publicTextType } from './publicLog';
 
 const german = async (page: Page) => (await page.evaluate(() => document.documentElement.lang)) === 'de';
+
+/**
+ * Vouches for a check's message that is built from values: GitHub's public log prints a message only if it
+ * stands in quotes in the tour's code or came through here (publicLog.ts). For numbers, times and words of
+ * Lurk's or the tour's own – never for a name, a title, an address or anything else from Twitch.
+ */
+export function publicText(text: string): string {
+  test.info().annotations.push({ type: publicTextType, description: text });
+  return text;
+}
 
 /** The page in front; covered pages stay mounted, hidden and inert. */
 export const front = (page: Page): Locator => page.locator('.page-layer:not(.is-covered)');
@@ -86,7 +97,7 @@ export async function offlineChannel(page: Page): Promise<ChannelRef> {
     const found = results?.channels.find((channel) => channel.ref.login === login);
     if (found && !found.stream) return found.ref;
   }
-  throw new Error(`The search found none of these channels offline: ${names.join(', ')}`);
+  throw new Error('The search found none of the well-known channels offline');
 }
 
 /**
@@ -122,10 +133,10 @@ export async function playFromSearch(page: Page, twitch: TwitchNotes, login: str
   await playing(page, twitch, login, 2);
 }
 
-/** Clicks what is found by a channel's name. Playwright's own error would print it; the CI's log is public. */
+/** Clicks what is found by a channel's name. Playwright's own error would only say so by that name. */
 async function clickUnnamed(target: Locator, what: string): Promise<void> {
   await target.click({ timeout: 30_000 }).catch(() => {
-    throw new Error(`${what} could not be clicked within 30 s`);
+    throw new Error(publicText(`${what} could not be clicked within 30 s`));
   });
 }
 
@@ -520,7 +531,7 @@ async function pictureRuns(
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   const sessions = await orNull(twitch.sessions(channel));
-  const facts = [
+  const lines = [
     `the picture past ${wait.past} s, and playing on`,
     `The stage: ${course.slice(-12).join('; ')}`,
     `The error screen: ${last && last.failure !== null ? failureWords(last.failure, words) : 'none'}; ` +
@@ -529,7 +540,8 @@ async function pictureRuns(
     `The stream's video: ${last?.video ?? 'not seen'}`,
     `Twitch: ${sessions ? sessionsNow(sessions).map(sessionFacts).join('. ') || 'no session' : 'no answer from the main process'}`,
     `Waited ${((lookedAt - started) / 1000).toFixed(1)} s, ${(stood / 1000).toFixed(1)} s of them for Twitch's own ad`,
-  ].join('\n');
+  ];
+  const facts = publicText(lines.join('\n'));
   if (wait.filterHolds) expect(last?.filterFailures ?? 0, facts).toBe(0);
   expect(last?.time ?? 0, facts).toBeGreaterThan(wait.past);
   expect(played, facts).toBeGreaterThanOrEqual(1);

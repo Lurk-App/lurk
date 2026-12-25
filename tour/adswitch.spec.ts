@@ -29,6 +29,7 @@ import {
   pictureInPicture,
   playFromSearch,
   playing,
+  publicText,
   searchableLiveStreams,
   type TourTwitch,
   type TwitchNotes,
@@ -434,8 +435,8 @@ async function watchDetour(title: string, note: string): Promise<void> {
         if (tour.tourDetourLeft !== null) return;
         const titles = texts('.banners .banner-title');
         const notes = texts('.chat-note');
-        if (!titles.includes(banner)) tour.tourDetourLeft = `banner: ${titles.join(' | ') || 'none'}`;
-        else if (!notes.includes(line)) tour.tourDetourLeft = `chat note: ${notes.join(' | ') || 'none'}`;
+        if (!titles.includes(banner)) tour.tourDetourLeft = titles.length > 0 ? 'another banner' : 'no banner';
+        else if (!notes.includes(line)) tour.tourDetourLeft = notes.length > 0 ? 'another chat note' : 'no chat note';
       };
       check();
       tour.tourDetourWatch = new MutationObserver(check);
@@ -484,7 +485,7 @@ test('at a break the channel watched longest shows, and the player comes back by
   await expect(quality).not.toContainText(player.auto, { timeout: 10_000 });
   const chosen = ((await quality.textContent()) ?? '').trim();
   const chosenHeight = Number(/(\d{3,4})p/.exec(chosen)?.[1]);
-  expect(chosenHeight, `the level "${chosen}"`).toBeGreaterThan(0);
+  expect(chosenHeight, 'the height in the chosen level').toBeGreaterThan(0);
   await expect.poll(videoHeight, { timeout: 30_000 }).toBe(chosenHeight);
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await favouriteClear();
@@ -494,7 +495,7 @@ test('at a break the channel watched longest shows, and the player comes back by
   await expect(banners()).toContainText(detourTitle(primary.displayName, favourite.displayName), { timeout: 45_000 });
   // B in the variant its session was read in, not in A's choice; the bar keeps naming A's.
   const height = await candidatePictureHeight(favourite.login);
-  await expect.poll(videoHeight, { timeout: 30_000, message: `the favourite at ${height}p` }).toBe(height);
+  await expect.poll(videoHeight, { timeout: 30_000, message: publicText(`the favourite at ${height}p`) }).toBe(height);
   expect(await pictureInPicture(page), 'picture-in-picture while the favourite shows').toEqual({
     stream: true,
     open: true,
@@ -563,7 +564,9 @@ test('the shield while B shows plays B again and keeps it, with the chat note', 
     await expect.poll(videoSource, { timeout: 30_000 }).not.toBe(before);
     const started = await currentTime();
     await expect.poll(currentTime, { timeout: 30_000 }).toBeGreaterThan(started + 1);
-    await expect.poll(videoHeight, { timeout: 30_000, message: `B at ${height}p after the shield` }).toBe(height);
+    await expect
+      .poll(videoHeight, { timeout: 30_000, message: publicText(`B at ${height}p after the shield`) })
+      .toBe(height);
     await expect(banners().locator('.banner-title').first()).toHaveText(banner);
     await expect(chatNote()).toHaveText(note);
     await expect(page.locator('.info-strip')).toContainText(primary.displayName);

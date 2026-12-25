@@ -37,6 +37,7 @@ import {
   offlineChannel,
   pictureInPicture,
   playFromSearch,
+  publicText,
   searchableLiveStreams,
   shown,
   type TourTwitch,
@@ -520,7 +521,7 @@ test('with "Nur Audio" preferred, a stream starts with sound alone; a level brin
   // level ("Nur Audio" again changes nothing and answers with the menu).
   const smallest = (await chooseQuality(app, page, player.audioOnly)).slice(1, -1).at(-1) ?? '';
   const height = Number(/^(\d{3,4})p/.exec(smallest)?.[1]);
-  expect(height, `the smallest level "${smallest}"`).toBeGreaterThan(0);
+  expect(height, 'the height in the smallest level').toBeGreaterThan(0);
   await chooseQuality(app, page, smallest);
   await expect(page.getByTitle(player.quality)).toHaveText(smallest);
   await expect.poll(async () => (await media()).height, { timeout: 30_000 }).toBe(height);
@@ -606,7 +607,7 @@ test("by keyboard: the picture has a name and a ring, Tab reaches the bar throug
     presses += 1;
     // Straight on to the bar: Tab that passed a hidden bar, left the stage and came round the
     // window into it again would reach the bar all the same.
-    expect(await focusInStage(), `the focus in the stage after Tab ${presses}`).toBe(true);
+    expect(await focusInStage(), publicText(`the focus in the stage after Tab ${presses}`)).toBe(true);
   }
   test
     .info()
@@ -653,7 +654,7 @@ test("by keyboard: the picture has a name and a ring, Tab reaches the bar throug
     // Every Tab stays in the stage: one that left it and came round the window into it again – as a
     // key the page hears, which keeps the bar open by itself – would pass without the main
     // process's Tab.
-    expect(await focusInStage(), `the focus in the stage after real Tab ${tabs}`).toBe(true);
+    expect(await focusInStage(), publicText(`the focus in the stage after real Tab ${tabs}`)).toBe(true);
   }
   test
     .info()
@@ -1001,7 +1002,7 @@ test('picture-in-picture from the video: the shield keeps it, another channel an
       await expect.poll(time, { timeout: 10_000 }).toBeGreaterThan(0);
       const start = await time();
       await expect.poll(time, { timeout: 20_000 }).toBeGreaterThan(start + 1);
-      expect(await pictureInPicture(page), `picture-in-picture after "${detail}"`).toEqual({
+      expect(await pictureInPicture(page), publicText(`picture-in-picture after "${detail}"`)).toEqual({
         stream: true,
         open: true,
         left: 0,

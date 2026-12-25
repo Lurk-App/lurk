@@ -28,6 +28,7 @@ import enMenu from '../locales/en/menu.json' with { type: 'json' };
 import enSettings from '../locales/en/settings.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
 import { restartLurk, startLurk } from './launch';
+import { publicText } from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 // One data folder for all steps, started more than once: a failing step skips the rest.
@@ -257,7 +258,10 @@ const keptFrames = () =>
 /** Sizes and places go through the screen's scale (125 % on Windows) and back: 2 px either way. */
 function expectNear(actual: Partial<Frame>, expected: Partial<Frame>): void {
   for (const key of Object.keys(expected) as (keyof Frame)[])
-    expect(Math.abs(actual[key]! - expected[key]!), `${key}: ${actual[key]}, not ${expected[key]}`).toBeLessThan(3);
+    expect(
+      Math.abs(actual[key]! - expected[key]!),
+      publicText(`${key}: ${actual[key]}, not ${expected[key]}`),
+    ).toBeLessThan(3);
 }
 
 /** Linux in CI has no window manager (xvfb), and Wayland lets no program place a window: the size only. */
