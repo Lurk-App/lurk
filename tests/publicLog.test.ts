@@ -68,7 +68,46 @@ describe('what the public log says of an error', () => {
       'click(…), has been closed',
     ]);
     expect(said('Error: page.evaluate: TypeError: Geheimname')).toEqual(['evaluate(…), TypeError']);
+    expect(said("Error: page.evaluate: Error: Error invoking remote method 'x': LoadError: service error")).toEqual([
+      'evaluate(…), service error',
+    ]);
+    // In the tour's own code the kind of the error stands first.
+    expect(said("TypeError: Cannot read properties of undefined (reading 'Geheimname')")).toEqual([
+      leftOut,
+      'TypeError',
+    ]);
     expect(said('Error: page.Geheimname: Geheimname')).toEqual([leftOut]);
+  });
+
+  it('tells a click on nothing from one on something covered, disabled or on the move', () => {
+    const click = (...lines: string[]) =>
+      ['locator.click: Timeout 700ms exceeded.', 'Call log:', "  - waiting for getByText('Geheimname')", ...lines].join(
+        '\n',
+      );
+    const found = "    - locator resolved to <button title='Geheimname'>Geheimname</button>";
+    const covered = click(found, '    - <div>Geheimname</div> from <main>…</main> subtree intercepts pointer events');
+    expect(said(`TimeoutError: ${click()}`)).toEqual(['click(…), time limit 700 ms']);
+    expect(said(`TimeoutError: ${covered}`)).toEqual([
+      'click(…), locator resolved to, intercepts pointer events, time limit 700 ms',
+    ]);
+    for (const state of ['visible', 'enabled', 'stable'])
+      expect(said(`TimeoutError: ${click(found, `    - element is not ${state}`)}`)).toEqual([
+        `click(…), locator resolved to, element is not ${state}, time limit 700 ms`,
+      ]);
+    // An error of the tour's own that stands for one of these.
+    const own = { message: 'Error: the tile could not be clicked', cause: { message: `TimeoutError: ${covered}` } };
+    expect(publicError(own, ['the tile could not be clicked'], tour).said).toEqual([
+      'the tile could not be clicked',
+      'locator resolved to, intercepts pointer events',
+    ]);
+  });
+
+  it('takes a time limit only from Playwright, not from what a page said', () => {
+    const waited = `${check('toBe', 'received')}Received: 1\n\nCall Log:\n- Timeout 700ms exceeded while waiting on the predicate`;
+    expect(said(`Error: ${waited}`)).toEqual(['expect(…).toBe(…), time limit 700 ms']);
+    expect(said(`Error: ${check('toBe', 'received')}Received: "Geheimname, Timeout: 9ms"`)).toEqual([
+      'expect(…).toBe(…)',
+    ]);
   });
 
   it('prints whole what Playwright says of time limits and of a worker that ended, and no more', () => {
@@ -84,6 +123,8 @@ describe('what the public log says of an error', () => {
       leftOut,
       'time limit 60000 ms',
     ]);
+    expect(said('Worker teardown timeout of 60000ms exceeded. Geheimname')).toEqual([leftOut]);
+    expect(said('worker process exited unexpectedly (code=1, signal=null) Geheimname')).toEqual([leftOut]);
   });
 
   it('is not taken in by a text that looks like a check, a call or a place', () => {
@@ -103,20 +144,38 @@ describe('what the public log says of an error', () => {
       '    at /home/Geheimname/lurk/node_modules/x/index.js:1:1',
       '    at D:\\a\\Geheimname\\tour\\player.spec.ts:240:7',
       '    at D:\\a\\Geheimname\\tour\\player.spec.ts:240:7',
+      '\u001b[90m    at /home/Geheimname/lurk/tour/live.ts:15:5\u001b[39m',
     ].join('\n');
-    expect(publicError({ stack }, [], tour).places).toEqual(['tour/live.ts:12', 'tour/player.spec.ts:240']);
+    expect(publicError({ stack }, [], tour).places).toEqual([
+      'tour/live.ts:12',
+      'tour/player.spec.ts:240',
+      'tour/live.ts:15',
+    ]);
     const location = { file: '/home/Geheimname/lurk/tour/live.ts', line: 3, column: 1 };
     expect(publicError({ location }, [], tour).places).toEqual(['tour/live.ts:3']);
   });
 });
 
 describe('the public log', () => {
-  it('writes the step, the place and the vouched message, and nothing else a run hands to it', () => {
+  /** What the reporter writes while `run` tells it of a run with these steps. */
+  function logOf(tests: TestCase[], run: (reporter: PublicLog) => void): string {
     let log = '';
     const write = vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
       log += String(chunk);
       return true;
     });
+    try {
+      const reporter = new PublicLog();
+      reporter.onBegin({} as FullConfig, { allTests: () => tests } as unknown as Suite);
+      run(reporter);
+      reporter.onEnd({ status: 'failed', startTime: new Date(), duration: 60_000 });
+    } finally {
+      write.mockRestore();
+    }
+    return log;
+  }
+
+  it('writes the step, the place and the vouched message, and nothing else a run hands to it', () => {
     const test = {
       location: { file: '/lurk/tour/player.spec.ts', line: 7, column: 1 },
       titlePath: () => ['', '', 'player.spec.ts', 'the picture, at last'],
@@ -141,16 +200,11 @@ describe('the public log', () => {
       attachments: [{ name: 'Geheimname', contentType: 'text/plain', body: Buffer.from('Geheimname') }],
       stdout: ['Geheimname'],
     } as unknown as TestResult;
-    try {
-      const reporter = new PublicLog();
-      reporter.onBegin({} as FullConfig, { allTests: () => [test] } as unknown as Suite);
+    const log = logOf([test], (reporter) => {
       reporter.onStdOut();
       reporter.onTestEnd(test, result);
       reporter.onError({ message: 'Error: Geheimname' });
-      reporter.onEnd({ status: 'failed', startTime: new Date(), duration: 60_000 });
-    } finally {
-      write.mockRestore();
-    }
+    });
     expect(log).not.toContain('Geheimname');
     expect(log).toContain('FAILED (failed) tour/player.spec.ts:7 › the picture, at last (1.5 s, retry 1)');
     expect(log).toContain(
@@ -160,5 +214,31 @@ describe('the public log', () => {
     expect(log).toContain(`\n::error title=Outside a step::${leftOut}\n`);
     expect(log).toContain('1 failed, 0 flaky, 0 skipped, 0 did not run,\n0 passed, errors outside a step: 1 (1.0 min)');
     expect(log).toContain('Output of the tests is left out here too (1 times)');
+  });
+
+  it('says how a step without an error ended, and how many did not run', () => {
+    const step = (title: string, results: unknown[]) =>
+      ({
+        location: { file: '/lurk/tour/player.spec.ts', line: 7, column: 1 },
+        titlePath: () => ['', '', 'player.spec.ts', title],
+        expectedStatus: 'passed',
+        outcome: () => (results.length > 0 ? 'unexpected' : 'skipped'),
+        results,
+      }) as unknown as TestCase;
+    const cutOff = step('the volume at 50 %', [{}]);
+    const log = logOf([cutOff, step('the picture', [])], (reporter) => {
+      reporter.onTestEnd(cutOff, {
+        status: 'interrupted',
+        retry: 0,
+        duration: 1_500,
+        errors: [],
+        annotations: [],
+      } as unknown as TestResult);
+    });
+    expect(log).toContain(
+      '\n::error file=tour/player.spec.ts,line=7,title=tour/player.spec.ts%3A7 › the volume at 50 %25::' +
+        'It ended as "interrupted"\n',
+    );
+    expect(log).toContain('1 failed, 0 flaky, 0 skipped, 1 did not run,');
   });
 });

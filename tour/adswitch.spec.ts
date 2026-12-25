@@ -435,8 +435,8 @@ async function watchDetour(title: string, note: string): Promise<void> {
         if (tour.tourDetourLeft !== null) return;
         const titles = texts('.banners .banner-title');
         const notes = texts('.chat-note');
-        if (!titles.includes(banner)) tour.tourDetourLeft = titles.length > 0 ? 'another banner' : 'no banner';
-        else if (!notes.includes(line)) tour.tourDetourLeft = notes.length > 0 ? 'another chat note' : 'no chat note';
+        if (!titles.includes(banner)) tour.tourDetourLeft = `banner: ${titles.join(' | ') || 'none'}`;
+        else if (!notes.includes(line)) tour.tourDetourLeft = `chat note: ${notes.join(' | ') || 'none'}`;
       };
       check();
       tour.tourDetourWatch = new MutationObserver(check);

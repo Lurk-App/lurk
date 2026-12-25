@@ -31,11 +31,25 @@ const ownErrors = [
   /^worker process exited unexpectedly \(code=(-?\d+|null), signal=(SIG[A-Z]+|null)\)$/,
 ];
 
-/** What tells two failures of the same check or call apart. */
+/**
+ * What tells two failures of the same check or call apart. A click that never found its element shows none of
+ * the lines about the element; Lurk's bridge hands on what Twitch answers ("service error").
+ */
 const causes = [
   'element(s) not found',
   'strict mode violation',
+  'locator resolved to',
+  'element is not visible',
+  'element is not enabled',
+  'element is not stable',
+  'element is outside of the viewport',
+  'intercepts pointer events',
+  'element was detached from the DOM',
   'has been closed',
+  'Page crashed',
+  'Target crashed',
+  'service error',
+  'service timeout',
   'TypeError',
   'NotAllowedError',
   'ENOENT',
@@ -45,11 +59,18 @@ const causes = [
 
 /** What the log says of an error, and the places in the tour it came through, the innermost first. */
 export function publicError(error: TestError, vouched: string[], tour: TourCode): { said: string[]; places: string[] } {
-  const text = stripVTControlCharacters(error.message ?? '').replace(/^\w*Error: /, '');
-  return { said: wordsOf(text, vouched, tour), places: placesOf(error, tour) };
+  return { said: wordsOf(error, vouched, tour), places: placesOf(error, tour) };
 }
 
-function wordsOf(text: string, vouched: string[], { code }: TourCode): string[] {
+/**
+ * The time limits as Playwright writes them, each at the start of its line: "Timeout: 700ms", "locator.click:
+ * Timeout 700ms exceeded", "- Timeout 700ms exceeded while …", "Test timeout of 700ms exceeded".
+ */
+const timeLimit = /^(?:- |\w+\.\w+: |Test )?timeout(?::| of)? +(\d+)ms(?:$| exceeded)/im;
+
+function wordsOf(error: TestError, vouched: string[], { code }: TourCode): string[] {
+  const whole = stripVTControlCharacters(error.message ?? '');
+  const text = whole.replace(/^\w*Error: /, '');
   // Playwright puts a check's own message first, then an empty line, then the check.
   const first = text.split('\n\n')[0]!;
   if (ownErrors.some((own) => own.test(first))) return [first];
@@ -62,8 +83,10 @@ function wordsOf(text: string, vouched: string[], { code }: TourCode): string[] 
   if (method && code.includes(`.${method}(`)) said.push(`${method}(…)`);
   // Without a message of its own the text starts with the check or the call.
   const without = said.length > 0 && text.startsWith(call ?? check!);
-  said.push(...causes.filter((cause) => text.includes(cause)));
-  const limit = /\btimeout\D{1,6}(\d+)ms/i.exec(text)?.[1];
+  // An error of the tour's own may stand for one of Playwright's (clickUnnamed in live.ts).
+  const all = `${whole}\n${error.cause?.message ?? ''}`;
+  said.push(...causes.filter((cause) => all.includes(cause)));
+  const limit = timeLimit.exec(text)?.[1];
   if (limit) said.push(`time limit ${limit} ms`);
   const kind = said.length > 0 ? [said.join(', ')] : [];
   return without ? kind : [message ?? 'a message that is left out here', ...kind];

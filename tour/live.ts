@@ -133,10 +133,13 @@ export async function playFromSearch(page: Page, twitch: TwitchNotes, login: str
   await playing(page, twitch, login, 2);
 }
 
-/** Clicks what is found by a channel's name. Playwright's own error would only say so by that name. */
+/**
+ * Clicks what is found by a channel's name. Playwright's own error names the target only by that name, which
+ * the public log leaves out; as the cause it still says here, and in the run's artifact, what was wrong.
+ */
 async function clickUnnamed(target: Locator, what: string): Promise<void> {
-  await target.click({ timeout: 30_000 }).catch(() => {
-    throw new Error(publicText(`${what} could not be clicked within 30 s`));
+  await target.click({ timeout: 30_000 }).catch((cause: unknown) => {
+    throw new Error(publicText(`${what} could not be clicked within 30 s`), { cause });
   });
 }
 
