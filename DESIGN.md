@@ -429,18 +429,18 @@ Built (stage 1, part 2):
     minutes. For a video the 45 s therefore count the time a segment loads only once it has failed, and
     then no more than 30 s of it. The main process, which loads them for the page, gives one up when 30 s
     bring less than 300 kB (10 kB/s, a third of what 160p needs), no longer after 30 s in all; a video
-    whose segments never come shows the error after 60 to 80 s, when the second one is given up. One
-    alone is no failure, however long it had been coming before the line had a gap. hls.js learns how
-    long a segment loaded – told that all of it was waiting, it took every line for fast and asked for
-    1080p at 250 kB/s –, and once a second how much of it has come: without that it gave up segments that
-    were nearly there, at 14 to 16 Mbit/s the first one in 1080p. What it gives up for a lower quality
-    ends in the main process as well, so that it takes nothing of the line. On a steady line "Automatisch"
-    then plays from about 40 kB/s on without a stop (measured with 50 ms until the first byte and segments
-    of one size: when their sizes vary it may stand for a few seconds, and when the first byte takes long
-    1080p comes later or needs a faster line, as that time counts as loading), and a chosen quality that is
-    too much for the line comes piece by piece. Live streams keep the plain 45 s: their segments hold two
-    seconds, and one that takes so long comes when the live edge has moved on (measured 2026-12-25 with
-    hls.js 1.7.4 in fake time, 30 kB/s to 6 MB/s).
+    whose segments get no answer shows the error after 60 to 80 s, when the second one is given up, and
+    after up to about two minutes when each brings a part and then stops. One alone is no failure, however
+    long it had been coming before the line had a gap. hls.js learns how long a segment loaded – told that
+    all of it was waiting, it took every line for fast and asked for 1080p at 250 kB/s –, and once a second
+    how much of it has come: without that it gave up segments that were nearly there, at 14 to 16 Mbit/s the
+    first one in 1080p. What it gives up for a lower quality ends in the main process as well, so that it
+    takes nothing of the line. On a steady line "Automatisch" then plays from about 40 kB/s on without a
+    stop (measured with 50 ms until the first byte and segments of one size: when their sizes vary it may
+    stand for a few seconds, and when the first byte takes long 1080p comes later or needs a faster line, as
+    that time counts as loading), and a chosen quality that is too much for the line comes piece by piece.
+    Live streams keep the plain 45 s: their segments hold two seconds, and one that takes so long comes when
+    the live edge has moved on (measured 2026-12-25 with hls.js 1.7.4 in fake time, 30 kB/s to 6 MB/s).
   - A segment that hls.js broke off is not loading: some of Twitch's videos have an init segment for each
     quality, and when that of a quality the viewer has left fails, or comes only then, hls.js ends whatever
     is loading by now. It asks for that again only once the loader tells it of the end, as its own does;

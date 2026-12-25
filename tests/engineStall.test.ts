@@ -255,6 +255,15 @@ for (const answer of [null, 503]) {
   });
 }
 
+// hls.js asks for each of them again for 32 s. Taken for requests without an answer, they would then be started
+// again until the 45 s are over.
+it('a video whose segments Twitch no longer has shows the error with hls.js’s own cause', async () => {
+  segment = () => 404;
+  const told = await play('vod', 300);
+  expect(told.map((event) => event.cause)).toEqual(['fragLoadError']);
+  expect(told[0]!.at).toBeLessThan(45);
+});
+
 /** So many segments come, and every later one gets `answer`; returns when the first of those was asked for. */
 function faultAfter(count: number, answer: SegmentAnswer): () => number {
   let asked = 0;

@@ -123,7 +123,8 @@ export const playlistStallMs = 30_000;
  * minutes on a line of 80 kB/s, and they come. The main process gives up those that do not (segmentWaitMs),
  * so the time a video's segment loads counts only once it has failed, and then no more of it than that
  * wait: it may have come well for minutes before the line had a gap, and the next request gets it. If none
- * comes at all, the video has failed with the second one given up, after 60 to 80 s.
+ * gets an answer, the video has failed with the second one given up, after 60 to 80 s; if each brings a part
+ * and then stops, after up to about two minutes.
  */
 export const nothingArrivesMs = 45_000;
 /** How long the main process waits while a video's segment brings next to nothing (fetchSegment). */
