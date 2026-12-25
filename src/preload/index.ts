@@ -2,7 +2,7 @@
 // else: no ipcRenderer, no Node modules, no generic "send anything" function.
 
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import { Channel, type AppCommand, type LurkApi, type SettingsTab } from '@shared/ipc';
+import { Channel, type AppCommand, type LurkApi, type SegmentProgress, type SettingsTab } from '@shared/ipc';
 import type { Settings } from '@shared/settings';
 import type { LibraryState } from '@shared/library';
 import type { BlockerState } from '@shared/blocker';
@@ -102,7 +102,12 @@ const api: LurkApi = {
     adClips: (login) => ipcRenderer.invoke(Channel.twitchAdClips, login),
     clipSource: (slug, maxHeight) => ipcRenderer.invoke(Channel.twitchClipSource, slug, maxHeight),
     playlist: (url) => ipcRenderer.invoke(Channel.twitchPlaylist, url),
-    segment: (url, request) => ipcRenderer.invoke(Channel.twitchSegment, url, request),
+    segment: (url, request, onProgress) => {
+      const stop = subscribe<SegmentProgress>(Channel.twitchSegmentProgress, (progress) => {
+        if (progress.request === request) onProgress(progress.loaded);
+      });
+      return ipcRenderer.invoke(Channel.twitchSegment, url, request).finally(stop);
+    },
     cancelSegment: (request) => void ipcRenderer.invoke(Channel.twitchCancelSegment, request),
   },
 };

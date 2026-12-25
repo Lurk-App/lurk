@@ -320,15 +320,18 @@ export async function fetchPlaylist(url: string): Promise<{ status: number; text
  * never arrive.
  */
 const segmentPace = { ms: segmentWaitMs, bytes: 300_000 } as const;
+/** How often the page hears how much of a segment has come. */
+const segmentProgressMs = 1000;
 
 /**
  * A video's segment (VOD). Twitch's video CDN answers cross-origin requests only for twitch.tv, so
  * the page cannot load these itself; live segments come from hosts that allow any origin. `cancel`: the
- * page no longer waits for it (the answer then says nothing).
+ * page no longer waits for it (the answer then says nothing). `onProgress`: how many bytes have come.
  */
 export async function fetchSegment(
   url: string,
   cancel: AbortSignal,
+  onProgress: (loaded: number) => void,
 ): Promise<{ status: number; data: Uint8Array | null }> {
   if (!isPlaylistHost(url)) throw new TwitchError('Not a video host');
   const tooSlow = new AbortController();
@@ -342,10 +345,14 @@ export async function fetchSegment(
     const response = await net.fetch(url, { signal: AbortSignal.any([cancel, tooSlow.signal]) });
     if (!response.ok || !response.body) return { status: response.status, data: null };
     const chunks: Uint8Array[] = [];
+    let toldAt = Date.now();
     for await (const chunk of response.body) {
       chunks.push(chunk);
       size += chunk.byteLength;
       if (size > 64_000_000) throw new LoadError({ kind: 'invalidResponse' });
+      if (Date.now() - toldAt < segmentProgressMs) continue;
+      toldAt = Date.now();
+      onProgress(size);
     }
     return { status: response.status, data: Buffer.concat(chunks) };
   } catch (error) {

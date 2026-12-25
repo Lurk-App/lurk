@@ -8,7 +8,15 @@ import {
   type IpcMainInvokeEvent,
   type MenuItemConstructorOptions,
 } from 'electron';
-import { Channel, settingsTabs, type AppInfo, type MenuEntry, type Platform, type SettingsTab } from '@shared/ipc';
+import {
+  Channel,
+  settingsTabs,
+  type AppInfo,
+  type MenuEntry,
+  type Platform,
+  type SegmentProgress,
+  type SettingsTab,
+} from '@shared/ipc';
 import type { PlayTarget } from '@shared/models';
 import { parseFolderTarget, type DataState } from '@shared/dataFiles';
 import { defaultAppearance } from '@shared/theme';
@@ -79,7 +87,7 @@ async function libraryLasts(owner: BrowserWindow | null): Promise<boolean> {
 }
 
 /** What ends each segment's download, by the name the page gave it. */
-const segmentCancels = new Map<unknown, AbortController>();
+const segmentCancels = new Map<string, AbortController>();
 
 /** Only twitch.tv pages leave the app through this bridge. */
 function isTwitchPage(url: unknown): url is string {
@@ -313,16 +321,20 @@ export function registerIpc(): void {
     return clipSource(slug, height);
   });
   handle(Channel.twitchPlaylist, (_event, url) => fetchPlaylist(typeof url === 'string' ? url : ''));
-  handle(Channel.twitchSegment, async (_event, url, request) => {
+  handle(Channel.twitchSegment, async (event, url, name) => {
+    const request = String(name);
     const cancel = new AbortController();
     segmentCancels.set(request, cancel);
     try {
-      return await fetchSegment(typeof url === 'string' ? url : '', cancel.signal);
+      return await fetchSegment(typeof url === 'string' ? url : '', cancel.signal, (loaded) => {
+        if (event.sender.isDestroyed()) return;
+        event.sender.send(Channel.twitchSegmentProgress, { request, loaded } satisfies SegmentProgress);
+      });
     } finally {
       segmentCancels.delete(request);
     }
   });
-  handle(Channel.twitchCancelSegment, (_event, request) => segmentCancels.get(request)?.abort());
+  handle(Channel.twitchCancelSegment, (_event, name) => segmentCancels.get(String(name))?.abort());
 
   handle(Channel.chatEmotes, (_event, room) => {
     // Only while the setting is on: otherwise Lurk does not contact these services at all.

@@ -465,7 +465,7 @@ async function playOver(speed: (seconds: number) => number, { lost = 0, seek = 0
       const name = /(\w+)\.m3u8/.exec(url)![1]!;
       return { status: 200, text: name === 'master' ? videoMaster : videoPlaylist(name) };
     },
-    segment: async (url: string, request: string) => {
+    segment: async (url: string, request: string, onProgress: (loaded: number) => void) => {
       const name = url.split('/').at(-2) as Quality;
       const isLost = asked.push(name) === lost;
       const isBroken = now() >= brokenFrom;
@@ -479,6 +479,7 @@ async function playOver(speed: (seconds: number) => number, { lost = 0, seek = 0
         if (!open.has(request)) return { status: 0, data: null };
         came += isLost ? 0 : speed(now()) * 100;
         await new Promise((resolve) => setTimeout(resolve, 100));
+        if (tenths % 10 === 0 && came > 0 && came < data.length) onProgress(came);
         if (tenths % 300 > 0) continue;
         // As the main process gives up what brings next to nothing in 30 s.
         if (came - cameBefore < 300_000) {
@@ -511,6 +512,16 @@ it.each([250, 180, 110, 40])('a video goes on in a lower quality on a line that 
   expect(asked).toContain('1080p');
   // What hls.js gives up ends, else it would take the line from what comes in its place.
   expect(atOnce).toBe(1);
+});
+
+// hls.js measures the line by how long each segment loaded, and half-way through one by what has come.
+it.each([1650, 6000])('a video over a line of %i kB/s goes straight to 1080p and stays there', async (speed) => {
+  const { told, asked, stood } = await playOver(() => speed);
+  expect(told).toEqual([]);
+  expect(stood).toBe(0);
+  expect(asked[0]).toBe('480p');
+  expect(asked.length).toBeGreaterThan(20);
+  expect(new Set(asked.slice(1))).toEqual(new Set(['1080p']));
 });
 
 it('a video over a slow line goes on after a seek to what is not loaded', async () => {

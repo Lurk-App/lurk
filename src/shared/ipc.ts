@@ -57,6 +57,7 @@ export const Channel = {
   browseTags: 'browse:tags',
   twitchVideos: 'twitch:videos',
   twitchSegment: 'twitch:segment',
+  twitchSegmentProgress: 'twitch:segment-progress',
   twitchCancelSegment: 'twitch:cancel-segment',
   libraryGet: 'library:get',
   libraryChanged: 'library:changed',
@@ -98,6 +99,12 @@ export const Channel = {
 } as const;
 
 export type Channel = (typeof Channel)[keyof typeof Channel];
+
+/** How much of a segment has come, by the name the page gave the request. */
+export interface SegmentProgress {
+  request: string;
+  loaded: number;
+}
 
 export type Platform = 'darwin' | 'win32' | 'linux';
 
@@ -284,9 +291,14 @@ export interface LurkApi {
     playlist(url: string): Promise<{ status: number; text: string }>;
     /**
      * A video's segment through the main process (Twitch's video CDN refuses the app's origin). `request`:
-     * a name of the page's own for it, to cancel it by.
+     * a name of the page's own for it, to cancel it by. `onProgress` hears about once a second how many
+     * bytes have come so far.
      */
-    segment(url: string, request: string): Promise<{ status: number; data: Uint8Array | null }>;
+    segment(
+      url: string,
+      request: string,
+      onProgress: (loaded: number) => void,
+    ): Promise<{ status: number; data: Uint8Array | null }>;
     /** Ends a segment's download that the page no longer waits for. */
     cancelSegment(request: string): void;
   };

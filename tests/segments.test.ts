@@ -17,10 +17,13 @@ vi.mock('electron', () => ({
 }));
 vi.mock('../src/main/security', () => ({ isTrustedSender: () => true, openExternal: () => undefined }));
 
-const call = (channel: Channel, ...args: unknown[]) => electron.handlers.get(channel)!({}, ...args);
+/** What the page hears while a segment loads. */
+const send = vi.fn();
+const page = { sender: { isDestroyed: vi.fn(() => false), send } };
+const call = (channel: Channel, ...args: unknown[]) => electron.handlers.get(channel)!(page, ...args);
 const segment = (request: string) => call(Channel.twitchSegment, 'https://video.ttvnw.net/1.ts', request);
 
-/** Every segment has `bytes`, of which `speed(second)` come each second; an aborted request ends. */
+/** Every segment has `bytes`, of which `speed(second)` come each second, in two parts; an aborted request ends. */
 function line(bytes: number, speed: (second: number) => number): void {
   electron.fetch.mockImplementation(async (_url: string, { signal }: { signal: AbortSignal }) => {
     let second = 0;
@@ -30,7 +33,7 @@ function line(bytes: number, speed: (second: number) => number): void {
         const timer = setInterval(() => {
           const size = Math.min(left, speed(second++));
           left -= size;
-          if (size) controller.enqueue(new Uint8Array(size));
+          if (size) for (let part = 0; part < 2; part++) controller.enqueue(new Uint8Array(size / 2));
           if (left) return;
           clearInterval(timer);
           controller.close();
@@ -71,6 +74,8 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  send.mockClear();
+  page.sender.isDestroyed.mockReset();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -78,6 +83,18 @@ afterEach(() => {
 it('ten seconds in 1080p come over a slow line, however long that takes', async () => {
   line(10_000_000, () => 80_000);
   expect(await ending(segment('slow'))).toEqual({ after: 125, what: 10_000_000 });
+});
+
+it('the page hears once a second how much of a segment has come, while there is a page', async () => {
+  line(400_000, () => 80_000);
+  await ending(segment('told'));
+  expect(send.mock.calls).toEqual(
+    [40, 120, 200, 280, 360].map((kB) => [Channel.twitchSegmentProgress, { request: 'told', loaded: kB * 1000 }]),
+  );
+  send.mockClear();
+  page.sender.isDestroyed.mockReturnValue(true);
+  await ending(segment('told to nobody'));
+  expect(send).not.toHaveBeenCalled();
 });
 
 it('a segment that never begins, hardly comes or stops on the way is given up', async () => {

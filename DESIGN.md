@@ -432,12 +432,13 @@ Built (stage 1, part 2):
     whose segments never come shows the error after 60 to 80 s, when the second one is given up. One
     alone is no failure, however long it had been coming before the line had a gap. hls.js learns how
     long a segment loaded – told that all of it was waiting, it took every line for fast and asked for
-    1080p at 250 kB/s –, and what it gives up for a lower quality ends in the main process as well, so
-    that it takes nothing of the line. "Automatisch" then plays from about 40 kB/s on, at times with stops
-    of one to two seconds where the line lies between two qualities (hls.js tries the higher one and gives
-    it up), and a chosen quality that is too much for the line comes piece by piece. Live streams keep the
-    plain 45 s: their segments hold two seconds, and one that takes so long comes when the live edge has
-    moved on (measured 2026-12-25 with hls.js 1.7.4, 30 kB/s to 2 MB/s).
+    1080p at 250 kB/s –, and once a second how much of it has come: without that it gave up segments that
+    were nearly there, at 14 to 16 Mbit/s the first one in 1080p. What it gives up for a lower quality
+    ends in the main process as well, so that it takes nothing of the line. On a steady line "Automatisch"
+    then plays from about 40 kB/s on without a stop, and a chosen quality that is too much for the line
+    comes piece by piece. Live streams keep the plain 45 s: their segments hold two seconds, and one that
+    takes so long comes when the live edge has moved on (measured 2026-12-25 with hls.js 1.7.4 in fake
+    time, 30 kB/s to 6 MB/s).
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
     seit" (VODs: length, date, views); the avatar's ring follows the stream. While a stream plays,
     title, category, viewers and uptime are asked again every 60 s, as on macOS, without restarting

@@ -354,7 +354,12 @@ function segmentLoader() {
       // before that for waiting and measures the line by the rest: with the first byte at the end every
       // line seemed endlessly fast to it. From the start on, the line seems at most a little slower.
       stats.loading.first = stats.loading.start = performance.now();
-      window.lurk.twitch.segment(context.url, request).then(
+      // Half-way through a segment hls.js asks whether the rest comes in time. Without a word of what
+      // has come it takes the whole segment for the rest, and gives up one that is nearly there.
+      const onProgress = (loaded: number) => {
+        if (this.request === request) stats.loaded = loaded;
+      };
+      window.lurk.twitch.segment(context.url, request, onProgress).then(
         ({ status, data }) => {
           if (this.request !== request) return;
           this.request = null;
