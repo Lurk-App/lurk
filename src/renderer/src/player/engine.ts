@@ -1510,6 +1510,8 @@ export class PlayerEngine {
       return;
     }
     const level = entry && !audio ? levelIndexFor(hls.levels, entry) : -1;
+    // The segment on its way ends here, however well it came: what the viewer chose has its whole time.
+    this.stallWatch?.startAgain(Date.now());
     // nextLevel switches at the next fragment without flushing what is buffered.
     hls.nextLevel = level;
     if (level === -1) hls.currentLevel = -1;

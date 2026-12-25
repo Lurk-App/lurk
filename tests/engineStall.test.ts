@@ -5,7 +5,7 @@
 // that is well.
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { EngineCallbacks } from '../src/renderer/src/player/engine';
+import type { EngineCallbacks, QualityLevel } from '../src/renderer/src/player/engine';
 
 /**
  * An HTTP status, or null for a refused request, which fails at once; a segment's request may also stay
@@ -19,7 +19,7 @@ let audioPlaylist: Answer;
 let playlistMs: number;
 /** The newest segments that Twitch lists from `from` to `to` (s) are ads, which the filter removes. */
 let adBreak: { from: number; to: number };
-let quality: 'auto' | 'audio' | '1080';
+let quality: 'auto' | 'audio' | '1080' | '160';
 /** How long a segment that has come takes into the picture's buffer (ms). */
 let appendMs: number;
 /** The browser hands the media source over; it does not for a window that was never shown. */
@@ -27,6 +27,8 @@ let opens: boolean;
 /** How many seconds the picture still has to play, whatever is loaded. */
 let ahead: (seconds: number) => number;
 let video: FakeVideo;
+/** When the viewer chooses another quality (s), by its height; null is "Automatisch". */
+let choice: { at: number; height: number | null } | null;
 let startedAt: number;
 const now = () => (Date.now() - startedAt) / 1000;
 
@@ -172,16 +174,21 @@ async function play(
   });
   const { PlayerEngine } = await import('../src/renderer/src/player/engine');
   const told: { at: number; cause: string }[] = [];
+  let menu: QualityLevel[] = [];
   const callbacks: EngineCallbacks = {
     onPreroll: () => undefined,
     onPlaying: () => undefined,
-    onLevels: () => undefined,
+    onLevels: (levels) => (menu = levels),
     onLevel: () => undefined,
     onFatal: (cause) => told.push({ at: now(), cause }),
     onFilterFailed: () => told.push({ at: now(), cause: 'filter' }),
   };
   const engine = new PlayerEngine(video as unknown as HTMLVideoElement, callbacks);
   void engine.start(kind === 'live' ? { kind, login: 'channel' } : { kind, id: '1' });
+  if (choice) {
+    const { at, height } = choice;
+    setTimeout(() => engine.setLevel(menu.find((level) => level.height === height)?.index ?? -1), at * 1000);
+  }
   await vi.advanceTimersByTimeAsync(seconds * 1000);
   engine.destroy();
   return told;
@@ -199,6 +206,7 @@ beforeEach(() => {
   opens = true;
   ahead = () => 0;
   video = new FakeVideo();
+  choice = null;
   vi.stubGlobal('self', globalThis);
   vi.stubGlobal('window', globalThis);
   vi.stubGlobal('location', new URL('lurk://app/index.html'));
@@ -438,10 +446,10 @@ class PlayingVideo extends FakeVideo {
 }
 
 /**
- * Five minutes of a video over a line of `speed` kB/s. The request number `lost` gets no answer, and at
- * 100 s the viewer goes to `seek`.
+ * Five minutes of a video over a line of `speed` kB/s. The request number `lost` gets no answer, at
+ * 100 s the viewer goes to `seek`, and what is asked for from `brokenFrom` (s) on cannot be read.
  */
-async function playOver(speed: (seconds: number) => number, { lost = 0, seek = 0 } = {}) {
+async function playOver(speed: (seconds: number) => number, { lost = 0, seek = 0, brokenFrom = Infinity } = {}) {
   const picture = new PlayingVideo();
   video = picture;
   ahead = picture.left;
@@ -460,26 +468,33 @@ async function playOver(speed: (seconds: number) => number, { lost = 0, seek = 0
     segment: async (url: string, request: string) => {
       const name = url.split('/').at(-2) as Quality;
       const isLost = asked.push(name) === lost;
+      const isBroken = now() >= brokenFrom;
       open.add(request);
       atOnce = Math.max(atOnce, open.size);
       const data = segments.get(name) ?? sizedSegment(name);
       segments.set(name, data);
-      const from = now();
-      for (let left = data.length; left > 0; left -= isLost ? 0 : speed(now()) * 100) {
+      let came = 0;
+      let cameBefore = 0;
+      for (let tenths = 1; came < data.length; tenths++) {
         if (!open.has(request)) return { status: 0, data: null };
-        if (isLost && now() - from >= 30) {
+        came += isLost ? 0 : speed(now()) * 100;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        if (tenths % 300 > 0) continue;
+        // As the main process gives up what brings next to nothing in 30 s.
+        if (came - cameBefore < 300_000) {
           open.delete(request);
           throw new Error('no answer');
         }
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        cameBefore = came;
       }
       open.delete(request);
+      if (isBroken) return { status: 200, data: new Uint8Array(data.length) };
       picture.loaded(parseInt(url.split('/').at(-1)!));
       return { status: 200, data };
     },
     cancelSegment: (request: string) => open.delete(request),
   });
-  return { told, asked, atOnce, stood: picture.stood };
+  return { told, asked, atOnce, stood: picture.stood, time: picture.currentTime };
 }
 
 it.each([250, 200, 40])('a video over a line of %i kB/s starts and then plays without a stop', async (speed) => {
@@ -521,4 +536,75 @@ it('a video in a chosen quality that is too much for the line still comes, piece
   const missed = await playOver(() => 400, { lost: 2 });
   expect(missed.told).toEqual([]);
   expect(missed.asked.length).toBeGreaterThan(8);
+});
+
+// Whoever sees the picture stand chooses a lower quality. The segment on its way had come well until then.
+it.each([null, 360])('a choice by hand on a slow line is no failure (%s)', async (height) => {
+  quality = '1080';
+  choice = { at: 90, height };
+  const { told, asked, time } = await playOver((seconds) => (seconds < 10 ? 2000 : 120));
+  expect(told).toEqual([]);
+  expect(asked.slice(0, 3)).toEqual(['1080p', '1080p', '1080p']);
+  expect(asked.slice(4)).not.toContain('1080p');
+  expect(time).toBeGreaterThan(200);
+});
+
+// With minutes loaded in a low quality hls.js asks for the higher one only when they have nearly played.
+it('a higher quality by hand on a slow line is no failure, however much was loaded', async () => {
+  quality = '160';
+  choice = { at: 5, height: 1080 };
+  const { told, asked, time } = await playOver((seconds) => (seconds < 3 ? 2000 : 88));
+  expect(told).toEqual([]);
+  expect(asked.at(-1)).toBe('1080p');
+  expect(time).toBeGreaterThan(150);
+});
+
+it('a choice by hand gives a video its whole time, although a segment had failed before', async () => {
+  quality = '1080';
+  choice = { at: 110, height: 360 };
+  const { told, asked } = await playOver(lineWithGap(120));
+  expect(told).toEqual([]);
+  // The second segment failed at 62 s, and the choice ended the next request for it.
+  expect(asked.slice(0, 4)).toEqual(['1080p', '1080p', '1080p', '360p']);
+});
+
+it('a choice by hand does not save a video whose segments cannot be read', async () => {
+  quality = '1080';
+  choice = { at: 90, height: 720 };
+  const { told } = await playOver((seconds) => (seconds < 10 ? 2000 : 150), { brokenFrom: 10 });
+  expect(told).toHaveLength(1);
+});
+
+it('a choice by hand gives a live stream its whole time as well', async () => {
+  let since = NaN;
+  segment = (seconds) => {
+    if (seconds > 20 && Number.isNaN(since)) since = seconds;
+    return seconds > 20 && seconds < 64 ? 'unfinished' : 200;
+  };
+  choice = { at: 64, height: 360 };
+  const slow = {
+    ...twitch(true),
+    playlist: async (url: string) => {
+      if (url.includes('usher')) return { status: 200, text: videoMaster };
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      return { status: 200, text: playlist(true) };
+    },
+  };
+  expect(await play('live', 200, slow)).toEqual([]);
+  expect(since).toBeLessThan(24);
+});
+
+/** A slow line on which nothing comes for half a minute. */
+const lineWithGap = (after: number) => (seconds: number) => {
+  if (seconds < 2) return 5000;
+  return seconds > 31 && seconds < 64 ? 0 : after;
+};
+
+it('a gap in a slow line is no failure: the segment is asked for again, and comes', async () => {
+  quality = '1080';
+  const { told, asked, time } = await playOver(lineWithGap(200));
+  expect(told).toEqual([]);
+  // The second one twice; it had loaded for 60 s when the main process gave it up.
+  expect(asked).toHaveLength(7);
+  expect(time).toBeGreaterThan(30);
 });

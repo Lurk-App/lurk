@@ -14,6 +14,7 @@ import {
   ReadGrowth,
   RecoveryBudget,
   retryUnanswered,
+  segmentWaitMs,
   StallWatch,
 } from '@shared/playbackFailure';
 
@@ -98,6 +99,8 @@ describe('recovery budgets', () => {
     expect(nothingArrivesMs).toBe(45_000);
     // Longer than hls.js takes to go on once a long buffer has played (6 s, measured).
     expect(pictureStandsMs).toBe(20_000);
+    // Two of a video's segments have to be given up, not one.
+    expect(segmentWaitMs).toBe(30_000);
   });
 });
 
@@ -195,15 +198,48 @@ describe('the stall watchdog', () => {
     video.segmentAsked(100_000);
     stands(video, 101_000);
     expect(video.stalled(400_000, 0, 300_000)).toBeNull();
-    // The first one failed after 30 s, and the next one has been loading since 131 s; then that one fails.
-    expect(video.stalled(160_000, 0, 29_000)).toBeNull();
-    expect(video.stalled(161_000, 0)).toBe('segmentsStalled');
+    // A gap in the line, and it has failed: of the 300 s only the 30 count that the main process waits.
+    expect(video.stalled(402_000, 0)).toBeNull();
+    // The next one has the whole time as well, and has failed at 431 s.
+    expect(video.stalled(430_000, 0, 28_000)).toBeNull();
+    expect(video.stalled(432_000, 0)).toBe('segmentsStalled');
     // A live stream's are short: whatever loads for so long comes too late.
     const stream = live(100_000);
     stream.segmentAsked(100_000);
     stands(stream, 101_000);
     grow(stream, 102_000, 144_000);
     expect(stream.stalled(145_000, 0, 45_000)).toBe('segmentsStalled');
+  });
+
+  it('counts nothing of a video’s segment from before a pause, once it has failed', () => {
+    const video = new StallWatch(false, 0);
+    video.playlistRead(0, true, 0);
+    video.segmentAsked(100_000);
+    stands(video, 101_000);
+    video.startAgain(300_000);
+    stands(video, 301_000);
+    expect(video.stalled(302_000, 0, 202_000)).toBeNull();
+    expect(video.stalled(304_000, 0)).toBeNull();
+    expect(video.stalled(344_999, 0)).toBeNull();
+    expect(video.stalled(345_000, 0)).toBe('segmentsStalled');
+  });
+
+  // A choice by hand drops the segment on its way, and with a long buffer hls.js asks for the next much later.
+  it('counts nothing from before the last 25 s of what is loaded, and is no later for it', () => {
+    const [slow, broken] = [new StallWatch(false, 0), new StallWatch(false, 0)];
+    for (const watch of [slow, broken]) {
+      watch.playlistRead(0, true, 0);
+      watch.segmentAsked(100_000);
+      // 120 s are loaded.
+      for (let at = 102_000; at < 220_000; at += 2000) {
+        const loadingMs = watch === slow ? Math.max(0, at - 160_000) : 0;
+        expect(watch.stalled(at, 220 - at / 1000, loadingMs)).toBeNull();
+      }
+      stands(watch, 220_000);
+    }
+    expect(slow.stalled(300_000, 0, 140_000)).toBeNull();
+    expect(broken.stalled(239_999, 0)).toBeNull();
+    expect(broken.stalled(240_000, 0)).toBe('segmentsStalled');
   });
 
   // Behind the live edge hls.js gives up a request that hangs only once the picture stands.

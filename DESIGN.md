@@ -418,23 +418,26 @@ Built (stage 1, part 2):
     for, and none is asked for in a break the filter removes, in a window that was never shown or once
     the stream is over – nothing is wrong there, and an error screen would be worse than a spinner. The
     time counts anew after a pause, a hidden break, a break the filter removes (the last segment before
-    it may never have come), sleep and a seek in a video. 45 s, because near the live edge hls.js gets
+    it may never have come), sleep, a seek in a video and a quality chosen by hand, and only once less
+    than 25 s are left to play: after such a choice hls.js drops the segment on its way and, with
+    minutes loaded, asks for the next one much later. 45 s, because near the live edge hls.js gets
     over one bad segment or one quality's missing playlist by itself after 32 to 34 s. The 20 s, because
     after a pause the picture runs far behind the live edge with up to 100 s loaded: hls.js then gives
     up an answer that never ends only when all of that has played, and plays on up to 6 s later (both
     measured 2026-12-24 with hls.js 1.7.4).
   - A slow line is no failure (E36): a video's segments hold ten seconds, 10 MB in 1080p, and may take
-    minutes. For a video the 45 s therefore count the time a segment loads only once it has failed. The
-    main process, which loads them for the page, gives one up when 30 s bring less than 300 kB (10 kB/s,
-    a third of what 160p needs), no longer after 30 s in all; a video whose segments never come shows the
-    error after 60 to 80 s, when the second one is given up. hls.js learns how long a segment loaded –
-    told that all of it was waiting, it took every line for fast and asked for 1080p at 250 kB/s –, and
-    what it gives up for a lower quality ends in the main process as well, so that it takes nothing of
-    the line. "Automatisch" then plays from about 40 kB/s on, at times with stops of one to two seconds
-    where the line lies between two qualities (hls.js tries the higher one and gives it up), and a chosen
-    quality that is too much for the line comes piece by piece. Live streams keep the plain 45 s: their
-    segments hold two seconds, and one that takes so long comes when the live edge has moved on (measured
-    2026-12-25 with hls.js 1.7.4, 30 kB/s to 2 MB/s).
+    minutes. For a video the 45 s therefore count the time a segment loads only once it has failed, and
+    then no more than 30 s of it. The main process, which loads them for the page, gives one up when 30 s
+    bring less than 300 kB (10 kB/s, a third of what 160p needs), no longer after 30 s in all; a video
+    whose segments never come shows the error after 60 to 80 s, when the second one is given up. One
+    alone is no failure, however long it had been coming before the line had a gap. hls.js learns how
+    long a segment loaded – told that all of it was waiting, it took every line for fast and asked for
+    1080p at 250 kB/s –, and what it gives up for a lower quality ends in the main process as well, so
+    that it takes nothing of the line. "Automatisch" then plays from about 40 kB/s on, at times with stops
+    of one to two seconds where the line lies between two qualities (hls.js tries the higher one and gives
+    it up), and a chosen quality that is too much for the line comes piece by piece. Live streams keep the
+    plain 45 s: their segments hold two seconds, and one that takes so long comes when the live edge has
+    moved on (measured 2026-12-25 with hls.js 1.7.4, 30 kB/s to 2 MB/s).
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
     seit" (VODs: length, date, views); the avatar's ring follows the stream. While a stream plays,
     title, category, viewers and uptime are asked again every 60 s, as on macOS, without restarting

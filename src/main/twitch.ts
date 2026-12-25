@@ -19,6 +19,7 @@ import type {
 } from '@shared/models';
 import { isLogin } from '@shared/links';
 import { LoadError, readFailure, type LoadFailure } from '@shared/loadFailure';
+import { segmentWaitMs } from '@shared/playbackFailure';
 import { channelName } from '@shared/search';
 import { twitchWebClientId as clientId } from '@shared/twitchClient';
 import { asksLowLatency, isPlaylistHost, usherUrl, type PlaybackToken } from '@shared/usher';
@@ -318,7 +319,7 @@ export async function fetchPlaylist(url: string): Promise<{ status: number; text
  * a line of 250 kB/s brings in 40 s – given up before that, they would start from nothing each time and
  * never arrive.
  */
-const segmentPace = { ms: 30_000, bytes: 300_000 } as const;
+const segmentPace = { ms: segmentWaitMs, bytes: 300_000 } as const;
 
 /**
  * A video's segment (VOD). Twitch's video CDN answers cross-origin requests only for twitch.tv, so

@@ -120,11 +120,14 @@ export const playlistStallMs = 30_000;
  * (measured 2026-12-24). An error screen over a stream about to go on would be worse than the spinner.
  *
  * A video's segments are five times as long as a live stream's: ten seconds in 1080p are 10 MB, two
- * minutes on a line of 80 kB/s, and they come. The main process gives up those that do not (fetchSegment),
- * so the time a video's segment loads counts only once it has failed. If none comes at all, that is with
- * the second one given up, after 60 to 80 s.
+ * minutes on a line of 80 kB/s, and they come. The main process gives up those that do not (segmentWaitMs),
+ * so the time a video's segment loads counts only once it has failed, and then no more of it than that
+ * wait: it may have come well for minutes before the line had a gap, and the next request gets it. If none
+ * comes at all, the video has failed with the second one given up, after 60 to 80 s.
  */
 export const nothingArrivesMs = 45_000;
+/** How long the main process waits while a video's segment brings next to nothing (fetchSegment). */
+export const segmentWaitMs = 30_000;
 /** What is still to be played (seconds) below which the picture counts as standing still. */
 export const playedOutSeconds = 1;
 /**
@@ -155,6 +158,8 @@ export class StallWatch {
   private grewAt: number;
   /** Since when segments are awaited (the first asked for since the last one came); null while none is. */
   private askedAt: number | null = null;
+  /** How long the segment on its way in a video had been loading at the last look. */
+  private loadedFor = 0;
   /** Since when the picture has had nothing left to play; null while it has. */
   private stoodAt: number | null = null;
 
@@ -191,7 +196,7 @@ export class StallWatch {
 
   /**
    * The picture is not to move now (paused, hidden), could not be watched, or goes on elsewhere (a
-   * seek): every clock starts again.
+   * seek) or in another quality: every clock starts again.
    */
   startAgain(now: number): void {
     this.grewAt = now;
@@ -213,6 +218,14 @@ export class StallWatch {
       if (now - this.grewAt >= playlistStallMs) return 'playlistStalled';
     }
     const slowMs = this.live ? 0 : loadingMs;
+    // With more than 25 s still to be played the 20 s end last in any case, so nothing is late yet. After a
+    // choice by hand hls.js even drops the segment on its way and asks for none until less is loaded.
+    if (this.askedAt !== null && ahead * 1000 >= nothingArrivesMs - pictureStandsMs) this.askedAt = now;
+    // The segment that was on its way at the last look has failed, or hls.js gave it up for another.
+    if (this.askedAt !== null && slowMs < this.loadedFor) {
+      this.askedAt += Math.max(0, Math.min(this.loadedFor, now - this.askedAt) - segmentWaitMs);
+    }
+    this.loadedFor = slowMs;
     const missing = this.askedAt !== null && now - this.askedAt - slowMs >= nothingArrivesMs;
     const stands = this.stoodAt !== null && now - this.stoodAt >= pictureStandsMs;
     return missing && stands ? 'segmentsStalled' : null;
