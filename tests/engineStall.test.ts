@@ -15,6 +15,8 @@ type Answer = number | null;
 type SegmentAnswer = Answer | 'silence' | 'unfinished' | 'rubbish';
 let segment: (seconds: number) => SegmentAnswer;
 let audioPlaylist: Answer;
+/** How long Twitch takes to answer a playlist's request (ms). */
+let playlistMs: number;
 /** The newest segments that Twitch lists from `from` to `to` (s) are ads, which the filter removes. */
 let adBreak: { from: number; to: number };
 let quality: 'auto' | 'audio';
@@ -135,6 +137,7 @@ const twitch = (live: boolean) => ({
   playback: async () => 'https://usher.ttvnw.net/master.m3u8',
   playlist: async (url: string) => {
     if (url.includes('usher')) return { status: 200, text: master };
+    if (playlistMs) await new Promise((resolve) => setTimeout(resolve, playlistMs));
     if (!url.includes('audio')) return { status: 200, text: playlist(live) };
     if (audioPlaylist === null) throw new Error('no answer');
     return { status: audioPlaylist, text: audioPlaylist === 200 ? playlist(live) : '' };
@@ -170,7 +173,7 @@ async function play(kind: 'live' | 'vod', seconds: number): Promise<{ at: number
     onFilterFailed: () => told.push({ at: now(), cause: 'filter' }),
   };
   const engine = new PlayerEngine(video as unknown as HTMLVideoElement, callbacks);
-  await engine.start(kind === 'live' ? { kind, login: 'channel' } : { kind, id: '1' });
+  void engine.start(kind === 'live' ? { kind, login: 'channel' } : { kind, id: '1' });
   await vi.advanceTimersByTimeAsync(seconds * 1000);
   engine.destroy();
   return told;
@@ -181,6 +184,7 @@ beforeEach(() => {
   startedAt = Date.now();
   segment = () => 200;
   audioPlaylist = 200;
+  playlistMs = 0;
   adBreak = { from: 0, to: 0 };
   quality = 'auto';
   opens = true;
@@ -210,6 +214,8 @@ for (const answer of [null, 503]) {
     const told = await play('live', 300);
     expect(told.map((event) => event.cause)).toEqual(['filter', 'segmentsStalled']);
     expect(told[0]!.at).toBeGreaterThanOrEqual(45);
+    // Unfiltered it has the whole time again.
+    expect(told[1]!.at - told[0]!.at).toBeGreaterThanOrEqual(45);
     expect(told[1]!.at).toBeLessThan(100);
   });
 
@@ -316,7 +322,9 @@ it('the last segment before a break that the filter removes may hang: no failure
   expect(asked.at(-1)).toBe(200);
 });
 
+// The watchdog may look before the network has answered again.
 it('a stream that plays on after sleep is no failure', async () => {
+  playlistMs = 300;
   setTimeout(() => vi.setSystemTime(Date.now() + 10 * 60_000), 60_000);
   expect(await play('live', 300)).toEqual([]);
 });
