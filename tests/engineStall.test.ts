@@ -4,7 +4,7 @@
 // test says otherwise the picture never has anything left to play – the harshest case for a stream
 // that is well.
 
-import type { HlsConfig, LoaderConfiguration, LoaderContext } from 'hls.js';
+import type { FragmentLoaderContext, HlsConfig, LoaderConfiguration } from 'hls.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { EngineCallbacks, QualityLevel } from '../src/renderer/src/player/engine';
 
@@ -29,7 +29,7 @@ let opens: boolean;
 let ahead: (seconds: number) => number;
 let video: FakeVideo;
 /** When the viewer chooses another quality (s), by its height; null is "Automatisch". */
-let choice: { at: number; height: number | null } | null;
+let choices: { at: number; height: number | null }[];
 let startedAt: number;
 const now = () => (Date.now() - startedAt) / 1000;
 
@@ -186,8 +186,7 @@ async function play(
   };
   const engine = new PlayerEngine(video as unknown as HTMLVideoElement, callbacks);
   void engine.start(kind === 'live' ? { kind, login: 'channel' } : { kind, id: '1' });
-  if (choice) {
-    const { at, height } = choice;
+  for (const { at, height } of choices) {
     setTimeout(() => engine.setLevel(menu.find((level) => level.height === height)?.index ?? -1), at * 1000);
   }
   await vi.advanceTimersByTimeAsync(seconds * 1000);
@@ -207,7 +206,7 @@ beforeEach(() => {
   opens = true;
   ahead = () => 0;
   video = new FakeVideo();
-  choice = null;
+  choices = [];
   vi.stubGlobal('self', globalThis);
   vi.stubGlobal('window', globalThis);
   vi.stubGlobal('location', new URL('lurk://app/index.html'));
@@ -400,9 +399,10 @@ const videoMaster = [
   }),
 ].join('\n');
 
+/** With an init segment for each quality, as some of Twitch's have. */
 const videoPlaylist = (name: string) =>
   [
-    `#EXTM3U\n#EXT-X-TARGETDURATION:${segmentSeconds}`,
+    `#EXTM3U\n#EXT-X-TARGETDURATION:${segmentSeconds}\n#EXT-X-MAP:URI="https://video.ttvnw.net/${name}/init.mp4"`,
     ...Array.from({ length: 360 }, (_, n) => `#EXTINF:${segmentSeconds}.000,\nhttps://video.ttvnw.net/${name}/${n}.ts`),
     '#EXT-X-ENDLIST',
   ].join('\n');
@@ -447,10 +447,14 @@ class PlayingVideo extends FakeVideo {
 }
 
 /**
- * Five minutes of a video over a line of `speed` kB/s. The request number `lost` gets no answer, at
- * 100 s the viewer goes to `seek`, and what is asked for from `brokenFrom` (s) on cannot be read.
+ * Five minutes of a video over a line of `speed` kB/s. The request number `lost` gets no answer, nor does
+ * the first one for the init segment of `noInit`; at 100 s the viewer goes to `seek`, and what is asked for
+ * from `brokenFrom` (s) on cannot be read.
  */
-async function playOver(speed: (seconds: number) => number, { lost = 0, seek = 0, brokenFrom = Infinity } = {}) {
+async function playOver(
+  speed: (seconds: number) => number,
+  { lost = 0, noInit = '', seek = 0, brokenFrom = Infinity } = {},
+) {
   const picture = new PlayingVideo();
   video = picture;
   ahead = picture.left;
@@ -460,6 +464,7 @@ async function playOver(speed: (seconds: number) => number, { lost = 0, seek = 0
   const asked: Quality[] = [];
   const names = new Set<string>();
   const open = new Set<string>();
+  const inits = new Set<string>();
   let atOnce = 0;
   const told = await play('vod', 300, {
     ...twitch(false),
@@ -469,6 +474,13 @@ async function playOver(speed: (seconds: number) => number, { lost = 0, seek = 0
     },
     segment: async (url: string, request: string, onProgress: (loaded: number) => void) => {
       const name = url.split('/').at(-2) as Quality;
+      if (url.endsWith('init.mp4')) {
+        const isLost = name === noInit && !inits.has(name);
+        inits.add(name);
+        await new Promise((resolve) => setTimeout(resolve, isLost ? 30_000 : 100));
+        if (isLost) throw new Error('no answer');
+        return { status: 200, data: new Uint8Array(1200) };
+      }
       const isLost = asked.push(name) === lost;
       const isBroken = now() >= brokenFrom;
       names.add(request);
@@ -556,7 +568,7 @@ it('a video in a chosen quality that is too much for the line still comes, piece
 // Whoever sees the picture stand chooses a lower quality. The segment on its way had come well until then.
 it.each([null, 360])('a choice by hand on a slow line is no failure (%s)', async (height) => {
   quality = '1080';
-  choice = { at: 90, height };
+  choices = [{ at: 90, height }];
   const { told, asked, time } = await playOver((seconds) => (seconds < 10 ? 2000 : 120));
   expect(told).toEqual([]);
   expect(asked.slice(0, 3)).toEqual(['1080p', '1080p', '1080p']);
@@ -567,7 +579,7 @@ it.each([null, 360])('a choice by hand on a slow line is no failure (%s)', async
 // With minutes loaded in a low quality hls.js asks for the higher one only when they have nearly played.
 it('a higher quality by hand on a slow line is no failure, however much was loaded', async () => {
   quality = '160';
-  choice = { at: 5, height: 1080 };
+  choices = [{ at: 5, height: 1080 }];
   const { told, asked, time } = await playOver((seconds) => (seconds < 3 ? 2000 : 88));
   expect(told).toEqual([]);
   expect(asked.at(-1)).toBe('1080p');
@@ -576,16 +588,44 @@ it('a higher quality by hand on a slow line is no failure, however much was load
 
 it('a choice by hand gives a video its whole time, although a segment had failed before', async () => {
   quality = '1080';
-  choice = { at: 110, height: 360 };
+  choices = [{ at: 110, height: 360 }];
   const { told, asked } = await playOver(lineWithGap(120));
   expect(told).toEqual([]);
   // The second segment failed at 62 s, and the choice ended the next request for it.
   expect(asked.slice(0, 4)).toEqual(['1080p', '1080p', '1080p', '360p']);
 });
 
+// hls.js then breaks off what is loading now, the new quality's segment, and has to be told so to go on.
+it('a video plays on when the init segment of a quality fails that the viewer has left', async () => {
+  quality = '160';
+  choices = [
+    { at: 9, height: 480 },
+    { at: 28, height: 160 },
+  ];
+  const { told, asked, stood, time } = await playOver(() => 180, { noInit: '480p' });
+  expect(told).toEqual([]);
+  expect(asked.filter((name) => name === '480p')).toHaveLength(1);
+  expect(stood).toBeLessThan(5);
+  expect(time).toBeGreaterThan(280);
+});
+
+// Before the first segment has come hls.js does not go on even so. What it broke off is not loading any more.
+it('a video shows the error when hls.js breaks off its first segment and asks for no other', async () => {
+  choices = [
+    { at: 5, height: 160 },
+    { at: 10, height: null },
+  ];
+  const { told, asked } = await playOver(() => 20, { noInit: '160p' });
+  expect(asked).toEqual(['480p', '160p', '480p']);
+  expect(told.map((event) => event.cause)).toEqual(['segmentsStalled']);
+  // 45 s from the last choice on.
+  expect(told[0]!.at).toBeGreaterThanOrEqual(55);
+  expect(told[0]!.at).toBeLessThan(58);
+});
+
 it('a choice by hand does not save a video whose segments cannot be read', async () => {
   quality = '1080';
-  choice = { at: 90, height: 720 };
+  choices = [{ at: 90, height: 720 }];
   const { told } = await playOver((seconds) => (seconds < 10 ? 2000 : 150), { brokenFrom: 10 });
   expect(told).toHaveLength(1);
 });
@@ -596,7 +636,7 @@ it('a choice by hand gives a live stream its whole time as well', async () => {
     if (seconds > 20 && Number.isNaN(since)) since = seconds;
     return seconds > 20 && seconds < 64 ? 'unfinished' : 200;
   };
-  choice = { at: 64, height: 360 };
+  choices = [{ at: 64, height: 360 }];
   const slow = {
     ...twitch(true),
     playlist: async (url: string) => {
@@ -624,7 +664,7 @@ it('a gap in a slow line is no failure: the segment is asked for again, and come
   expect(time).toBeGreaterThan(30);
 });
 
-it('a segment that hls.js gave up says nothing more, and one that is over is not given up', async () => {
+it('a segment that hls.js gave up says only that, and one that is over is not given up', async () => {
   type Request = { name: string; onProgress: (loaded: number) => void; answer: (a: object) => void; fail: () => void };
   const requests: Request[] = [];
   const cancelled: string[] = [];
@@ -636,10 +676,11 @@ it('a segment that hls.js gave up says nothing more, and one that is over is not
     },
   });
   const { segmentLoader } = await import('../src/renderer/src/player/engine');
-  const load = () => {
+  const load = (sn: number | 'initSegment' = 1) => {
     const loader = new (segmentLoader())({} as HlsConfig);
-    const callbacks = { onSuccess: vi.fn(), onError: vi.fn(), onTimeout: vi.fn() };
-    loader.load({ url: 'https://video.ttvnw.net/1.ts' } as LoaderContext, {} as LoaderConfiguration, callbacks);
+    const callbacks = { onSuccess: vi.fn(), onError: vi.fn(), onTimeout: vi.fn(), onAbort: vi.fn() };
+    const context = { url: 'https://video.ttvnw.net/1.ts', frag: { sn } } as FragmentLoaderContext;
+    loader.load(context, {} as LoaderConfiguration, callbacks);
     return { loader, callbacks, request: requests.at(-1)! };
   };
   const answer = { status: 200, data: new Uint8Array(9) };
@@ -655,7 +696,14 @@ it('a segment that hls.js gave up says nothing more, and one that is over is not
     expect(loader.stats).toMatchObject({ aborted: true, loaded: 0 });
     expect(callbacks.onSuccess).not.toHaveBeenCalled();
     expect(callbacks.onError).not.toHaveBeenCalled();
+    expect(callbacks.onAbort).toHaveBeenCalledOnce();
   }
+
+  // hls.js would break off the next init segment and its segment for it, again and again.
+  const init = load('initSegment');
+  init.loader.abort();
+  expect(cancelled.splice(0)).toEqual([init.request.name]);
+  expect(init.callbacks.onAbort).not.toHaveBeenCalled();
 
   const [came, failed] = [load(), load()];
   came.request.answer(answer);
@@ -663,7 +711,10 @@ it('a segment that hls.js gave up says nothing more, and one that is over is not
   await settled();
   expect(came.callbacks.onSuccess).toHaveBeenCalledOnce();
   expect(failed.callbacks.onError).toHaveBeenCalledOnce();
-  came.loader.destroy();
-  failed.loader.destroy();
+  for (const { loader, callbacks } of [came, failed]) {
+    loader.destroy();
+    loader.abort();
+    expect(callbacks.onAbort).not.toHaveBeenCalled();
+  }
   expect(cancelled).toEqual([]);
 });

@@ -162,6 +162,8 @@ All notable changes to Lurk are listed here. The format follows
 - A video over a slow line was asked for in a quality the line could not carry and stopped again and
   again, as Lurk misjudged the line's speed, and a segment that took more than 30 s never came.
   "Automatisch" now chooses what the line carries, and a chosen quality comes however long it takes.
+- A video could stand for good after two choices of quality in quick succession, or when a quality got no
+  answer and the viewer chose another one meanwhile. It now plays on.
 - At a break with the ad filter on, a playlist with nothing but ads could stop the stream; Lurk now
   waits up to 12 s for content, as the macOS app does.
 - During a hidden ad break the stream could be started from the keyboard, the picture-in-picture

@@ -439,6 +439,11 @@ Built (stage 1, part 2):
     comes piece by piece. Live streams keep the plain 45 s: their segments hold two seconds, and one that
     takes so long comes when the live edge has moved on (measured 2026-12-25 with hls.js 1.7.4 in fake
     time, 30 kB/s to 6 MB/s).
+  - A segment that hls.js broke off is not loading: some of Twitch's videos have an init segment for each
+    quality, and when that of a quality the viewer has left fails, or comes only then, hls.js ends whatever
+    is loading by now. It asks for that again only once the loader tells it of the end, as its own does;
+    Lurk's does so, too, and the video plays on. Before the first segment of a video has come hls.js asks
+    for nothing more even so; what it broke off then counts as missing, and the error comes after 45 s.
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
     seit" (VODs: length, date, views); the avatar's ring follows the stream. While a stream plays,
     title, category, viewers and uptime are asked again every 60 s, as on macOS, without restarting

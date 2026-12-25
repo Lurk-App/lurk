@@ -37,6 +37,7 @@
 
 import Hls, {
   type ErrorData,
+  type FragmentLoaderContext,
   type HlsConfig,
   type LoaderCallbacks,
   type LoaderConfiguration,
@@ -312,10 +313,14 @@ function playlistLoader(source: PlaylistSource) {
   };
 }
 
-/** How long the segment on its way has been loading, or took until it was complete; 0 while none is. */
+/**
+ * How long the segment on its way has been loading, or took until it was complete; 0 while none is. One
+ * that hls.js broke off is not on its way, although hls.js may still name it and ask for no other: until
+ * a first segment has come it takes no notice of the end (see segmentLoader, abort).
+ */
 function loadingMs(hls: Hls): number {
   const { frag, state } = hls.inFlightFragments.main;
-  if (!frag || !segmentOnItsWay.includes(state)) return 0;
+  if (!frag || frag.stats.aborted || !segmentOnItsWay.includes(state)) return 0;
   const { start, end } = frag.stats.loading;
   return (end || performance.now()) - start;
 }
@@ -323,20 +328,28 @@ function loadingMs(hls: Hls): number {
 /** hls.js fragment loader for videos: each segment through the main process. */
 export function segmentLoader() {
   return class SegmentLoader {
-    context: LoaderContext | null = null;
+    context: FragmentLoaderContext | null = null;
     stats: LoaderStats = freshStats();
     /** The request on its way; null while there is none. */
     private request: string | null = null;
+    /** Tells hls.js that the segment was broken off; null for an init segment, and once hls.js is done. */
+    private tellAborted: (() => void) | null = null;
 
     constructor(_config: HlsConfig) {}
 
     destroy() {
+      this.tellAborted = null;
       this.cancel();
     }
 
+    /**
+     * hls.js also breaks off a segment that it wants: when the init segment of a quality it has left fails
+     * or comes too late, it ends whatever is loading now, and asks again only once it hears of the end.
+     */
     abort() {
       this.cancel();
       this.stats.aborted = true;
+      this.tellAborted?.();
     }
 
     /** The download ends as well: on a slow line it would hold up what hls.js asks for instead. */
@@ -345,11 +358,18 @@ export function segmentLoader() {
       this.request = null;
     }
 
-    load(context: LoaderContext, _config: LoaderConfiguration, callbacks: LoaderCallbacks<LoaderContext>) {
+    load(
+      context: FragmentLoaderContext,
+      _config: LoaderConfiguration,
+      callbacks: LoaderCallbacks<FragmentLoaderContext>,
+    ) {
       this.context = context;
       const stats = this.stats;
       const request = crypto.randomUUID();
       this.request = request;
+      // Not for an init segment: hls.js breaks it off for the next one, would take that end for a failure and
+      // break off the segment and the init segment it had just asked for, and so on without end.
+      if (context.frag.sn !== 'initSegment') this.tellAborted = () => callbacks.onAbort?.(stats, context, null);
       // The segment comes in one piece, so nobody knows when its first byte did. hls.js takes the time
       // before that for waiting and measures the line by the rest: with the first byte at the end every
       // line seemed endlessly fast to it. From the start on, the line seems at most a little slower.
