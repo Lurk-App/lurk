@@ -565,6 +565,13 @@ it('a video in a chosen quality that is too much for the line still comes, piece
   expect(missed.asked.length).toBeGreaterThan(8);
 });
 
+// It has come, and only the buffer is slow: none of the 100 s it took may count then as if it had failed.
+it('a segment that took long to come is no failure while the picture’s buffer takes it in', async () => {
+  quality = '1080';
+  appendMs = 25_000;
+  expect((await playOver(() => 100)).told).toEqual([]);
+});
+
 // Whoever sees the picture stand chooses a lower quality. The segment on its way had come well until then.
 it.each([null, 360])('a choice by hand on a slow line is no failure (%s)', async (height) => {
   quality = '1080';

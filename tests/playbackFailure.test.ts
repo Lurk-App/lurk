@@ -242,6 +242,22 @@ describe('the stall watchdog', () => {
     expect(broken.stalled(240_000, 0)).toBe('segmentsStalled');
   });
 
+  // What is loaded may go at once: the picture goes elsewhere, or hls.js throws it away for another quality.
+  it('counts from when less than 25 s were left, however suddenly they went', () => {
+    for (const [ahead, failsAt] of [
+      [25, 205_000],
+      [24, 182_000],
+    ] as const) {
+      const watch = new StallWatch(false, 0);
+      watch.playlistRead(0, true, 0);
+      watch.segmentAsked(100_000);
+      for (let at = 102_000; at <= 160_000; at += 2000) expect(watch.stalled(at, ahead)).toBeNull();
+      stands(watch, 162_000);
+      expect(watch.stalled(failsAt - 1, 0)).toBeNull();
+      expect(watch.stalled(failsAt, 0)).toBe('segmentsStalled');
+    }
+  });
+
   // Behind the live edge hls.js gives up a request that hangs only once the picture stands.
   it('waits 20 s more once a long buffer has played, however long a segment has been awaited', () => {
     const watch = live(100_000);
@@ -272,9 +288,10 @@ describe('the stall watchdog', () => {
 
   // A full buffer (after a pause), a break the filter removes, a window never shown: none is asked for.
   it('takes a stream that gets no segment for well while none is asked for', () => {
-    const watch = live(100_000);
-    stands(watch, 100_000);
-    grow(watch, 102_000, 600_000);
+    const watch = live(160_000);
+    expect(watch.stalled(100_000, 60)).toBeNull();
+    stands(watch, 160_000);
+    grow(watch, 162_000, 600_000);
     expect(watch.stalled(600_000, 0)).toBeNull();
     watch.startAgain(601_000);
     stands(watch, 602_000);
