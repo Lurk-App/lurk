@@ -321,7 +321,7 @@ function loadingMs(hls: Hls): number {
 }
 
 /** hls.js fragment loader for videos: each segment through the main process. */
-function segmentLoader() {
+export function segmentLoader() {
   return class SegmentLoader {
     context: LoaderContext | null = null;
     stats: LoaderStats = freshStats();

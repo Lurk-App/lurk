@@ -21,16 +21,17 @@ vi.mock('../src/main/security', () => ({ isTrustedSender: () => true, openExtern
 const send = vi.fn();
 const page = { sender: { isDestroyed: vi.fn(() => false), send } };
 const call = (channel: Channel, ...args: unknown[]) => electron.handlers.get(channel)!(page, ...args);
-const segment = (request: string) => call(Channel.twitchSegment, 'https://video.ttvnw.net/1.ts', request);
+const segment = (request: string, url = 'https://video.ttvnw.net/1.ts') => call(Channel.twitchSegment, url, request);
 
 /** Every segment has `bytes`, of which `speed(second)` come each second, in two parts; an aborted request ends. */
 function line(bytes: number, speed: (second: number) => number): void {
   electron.fetch.mockImplementation(async (_url: string, { signal }: { signal: AbortSignal }) => {
     let second = 0;
     let left = bytes;
+    let timer: NodeJS.Timeout;
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
-        const timer = setInterval(() => {
+        timer = setInterval(() => {
           const size = Math.min(left, speed(second++));
           left -= size;
           if (size) for (let part = 0; part < 2; part++) controller.enqueue(new Uint8Array(size / 2));
@@ -43,6 +44,7 @@ function line(bytes: number, speed: (second: number) => number): void {
           controller.error(signal.reason);
         });
       },
+      cancel: () => clearInterval(timer),
     });
     return new Response(body);
   });
@@ -83,6 +85,11 @@ afterEach(() => {
 it('ten seconds in 1080p come over a slow line, however long that takes', async () => {
   line(10_000_000, () => 80_000);
   expect(await ending(segment('slow'))).toEqual({ after: 125, what: 10_000_000 });
+  // Nothing goes on counting once it is here.
+  expect(vi.getTimerCount()).toBe(0);
+  // Slower than the smallest quality needs, but it comes.
+  line(1_500_000, () => 15_000);
+  expect(await ending(segment('slower'))).toEqual({ after: 100, what: 1_500_000 });
 });
 
 it('the page hears once a second how much of a segment has come, while there is a page', async () => {
@@ -112,4 +119,18 @@ it('a segment the page gives up ends its own download, and no other', async () =
   setTimeout(() => void call(Channel.twitchCancelSegment, 'first'), 20_000);
   expect(await first).toEqual({ after: 20, what: null });
   expect(await second).toEqual({ after: 125, what: 10_000_000 });
+  // What is over is forgotten.
+  const abort = vi.spyOn(AbortController.prototype, 'abort');
+  await call(Channel.twitchCancelSegment, 'second');
+  expect(abort).not.toHaveBeenCalled();
+});
+
+it('only a segment gets to the page: no error page, nothing from elsewhere, nothing endless', async () => {
+  electron.fetch.mockImplementation(async () => new Response('Not found', { status: 404 }));
+  expect(await segment('gone')).toEqual({ status: 404, data: null });
+  electron.fetch.mockClear();
+  await expect(segment('elsewhere', 'https://example.com/1.ts')).rejects.toThrow('Not a video host');
+  expect(electron.fetch).not.toHaveBeenCalled();
+  line(100_000_000, () => 10_000_000);
+  expect(await ending(segment('endless'))).toEqual({ after: 7, what: 'failed' });
 });

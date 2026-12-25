@@ -4,6 +4,7 @@
 // test says otherwise the picture never has anything left to play – the harshest case for a stream
 // that is well.
 
+import type { HlsConfig, LoaderConfiguration, LoaderContext } from 'hls.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { EngineCallbacks, QualityLevel } from '../src/renderer/src/player/engine';
 
@@ -457,6 +458,7 @@ async function playOver(speed: (seconds: number) => number, { lost = 0, seek = 0
   if (seek) setTimeout(() => picture.seek(seek), 100_000);
   const segments = new Map<Quality, Uint8Array>();
   const asked: Quality[] = [];
+  const names = new Set<string>();
   const open = new Set<string>();
   let atOnce = 0;
   const told = await play('vod', 300, {
@@ -469,6 +471,7 @@ async function playOver(speed: (seconds: number) => number, { lost = 0, seek = 0
       const name = url.split('/').at(-2) as Quality;
       const isLost = asked.push(name) === lost;
       const isBroken = now() >= brokenFrom;
+      names.add(request);
       open.add(request);
       atOnce = Math.max(atOnce, open.size);
       const data = segments.get(name) ?? sizedSegment(name);
@@ -495,7 +498,7 @@ async function playOver(speed: (seconds: number) => number, { lost = 0, seek = 0
     },
     cancelSegment: (request: string) => open.delete(request),
   });
-  return { told, asked, atOnce, stood: picture.stood, time: picture.currentTime };
+  return { told, asked, names, atOnce, stood: picture.stood, time: picture.currentTime };
 }
 
 it.each([250, 200, 40])('a video over a line of %i kB/s starts and then plays without a stop', async (speed) => {
@@ -506,12 +509,13 @@ it.each([250, 200, 40])('a video over a line of %i kB/s starts and then plays wi
 });
 
 it.each([250, 180, 110, 40])('a video goes on in a lower quality on a line that drops to %i kB/s', async (speed) => {
-  const { told, asked, atOnce, stood } = await playOver((seconds) => (seconds < 60 ? 2000 : speed));
+  const { told, asked, names, atOnce, stood } = await playOver((seconds) => (seconds < 60 ? 2000 : speed));
   expect(told).toEqual([]);
   expect(stood).toBeLessThan(5);
   expect(asked).toContain('1080p');
   // What hls.js gives up ends, else it would take the line from what comes in its place.
   expect(atOnce).toBe(1);
+  expect(names.size).toBe(asked.length);
 });
 
 // hls.js measures the line by how long each segment loaded, and half-way through one by what has come.
@@ -618,4 +622,48 @@ it('a gap in a slow line is no failure: the segment is asked for again, and come
   // The second one twice; it had loaded for 60 s when the main process gave it up.
   expect(asked).toHaveLength(7);
   expect(time).toBeGreaterThan(30);
+});
+
+it('a segment that hls.js gave up says nothing more, and one that is over is not given up', async () => {
+  type Request = { name: string; onProgress: (loaded: number) => void; answer: (a: object) => void; fail: () => void };
+  const requests: Request[] = [];
+  const cancelled: string[] = [];
+  vi.stubGlobal('lurk', {
+    twitch: {
+      segment: (_url: string, name: string, onProgress: Request['onProgress']) =>
+        new Promise((answer, fail) => requests.push({ name, onProgress, answer, fail })),
+      cancelSegment: (name: string) => cancelled.push(name),
+    },
+  });
+  const { segmentLoader } = await import('../src/renderer/src/player/engine');
+  const load = () => {
+    const loader = new (segmentLoader())({} as HlsConfig);
+    const callbacks = { onSuccess: vi.fn(), onError: vi.fn(), onTimeout: vi.fn() };
+    loader.load({ url: 'https://video.ttvnw.net/1.ts' } as LoaderContext, {} as LoaderConfiguration, callbacks);
+    return { loader, callbacks, request: requests.at(-1)! };
+  };
+  const answer = { status: 200, data: new Uint8Array(9) };
+  const settled = () => vi.advanceTimersByTimeAsync(1);
+
+  for (const end of [(late: Request) => late.answer(answer), (late: Request) => late.fail()]) {
+    const { loader, callbacks, request } = load();
+    loader.abort();
+    request.onProgress(5);
+    end(request);
+    await settled();
+    expect(cancelled.splice(0)).toEqual([request.name]);
+    expect(loader.stats).toMatchObject({ aborted: true, loaded: 0 });
+    expect(callbacks.onSuccess).not.toHaveBeenCalled();
+    expect(callbacks.onError).not.toHaveBeenCalled();
+  }
+
+  const [came, failed] = [load(), load()];
+  came.request.answer(answer);
+  failed.request.fail();
+  await settled();
+  expect(came.callbacks.onSuccess).toHaveBeenCalledOnce();
+  expect(failed.callbacks.onError).toHaveBeenCalledOnce();
+  came.loader.destroy();
+  failed.loader.destroy();
+  expect(cancelled).toEqual([]);
 });
