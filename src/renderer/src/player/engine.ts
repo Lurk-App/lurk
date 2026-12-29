@@ -1397,13 +1397,14 @@ export class PlayerEngine {
 
   /**
    * Keeps where the viewer is in a video, for whenever hls.js starts. The time is 0 until the first picture, and
-   * again while the media source is new; the place noted last holds then. In a video that has ended it is a second
-   * before the end: told to start at the very end, hls.js begins at 0.
+   * again while the media source is new; the place noted last holds then. In the last second it is a second before
+   * the end: told to start at the playlist's end or after it, hls.js begins at 0. `ended` does not tell of that, as
+   * a video is some ms longer than its playlist says.
    */
   private notePlace(): void {
     if (!this.isVideo) return;
-    const { currentTime, duration, ended } = this.video;
-    this.startPosition = ended ? duration - 1 : currentTime || this.startPosition;
+    const { currentTime, duration } = this.video;
+    this.startPosition = currentTime > duration - 1 ? duration - 1 : currentTime || this.startPosition;
   }
 
   /**

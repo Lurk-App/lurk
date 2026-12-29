@@ -481,6 +481,8 @@ function sizedSegment(name: Quality): Uint8Array {
 
 /** Plays what has come, from where it was put. */
 class PlayingVideo extends FakeVideo {
+  /** hls.js names the playlist's end, also while the broadcast still runs. */
+  override duration = segmentCount * segmentSeconds;
   /** What has come: from where to where, in more than one part when a segment is missing. */
   private parts: [number, number][] = [];
   /** From the viewer's jump until there is something to play again, as in a browser. */
@@ -513,9 +515,11 @@ class PlayingVideo extends FakeVideo {
     this.seeking = false;
     return undefined;
   };
-  /** Segment `n` has come; the first one may be anywhere. */
+  /** Segment `n` has come; the first one may be anywhere. The last is longer than the playlist says, as Twitch's are. */
   loaded = (n: number) => {
-    const [from, to] = [n * segmentSeconds, (n + 1) * segmentSeconds];
+    const from = n * segmentSeconds;
+    const to = from + segmentSeconds + (n === segmentCount - 1 ? 0.04 : 0);
+    this.duration = Math.max(this.duration, to);
     const part = this.parts.find((known) => known[0] < to && from <= known[1]);
     if (part) part[1] = Math.max(part[1], to);
     else this.parts.push([from, to]);
@@ -523,7 +527,7 @@ class PlayingVideo extends FakeVideo {
   };
   move = (seconds: number) => {
     // hls.js goes to where the video starts once there is something to play.
-    if (this.time < (this.parts[0]?.[0] ?? 0) || this.ended) return;
+    if (this.paused || this.time < (this.parts[0]?.[0] ?? 0) || this.ended) return;
     const played = Math.min(seconds, this.left());
     if (this.time > 0) this.stood += seconds - played;
     if (played === 0) return;
@@ -566,7 +570,6 @@ async function playOver(
 ) {
   startedAt = Date.now();
   const picture = new PlayingVideo();
-  if (!running) picture.duration = segmentCount * segmentSeconds;
   video = picture;
   ahead = picture.left;
   setInterval(() => picture.move(0.1), 100);
@@ -817,7 +820,23 @@ it.each([
     [0, 3535],
     [3600, 3599],
   ]);
-  expect(time).toBe(3600);
+  expect(time).toBeCloseTo(3600.04);
+});
+
+// Whoever drags the slider to its right end is at the playlist's end. Once the last segment has come, that is some ms
+// before the video's, and the video has not ended.
+it.each([
+  ['the ad blocker', 120],
+  ['"Nur Audio"', { 120: 'audio' }],
+] as const)('a video paused at its end stays there when it is started again: %s', async (_what, course) => {
+  viewerDoes(course);
+  for (const running of [false, true]) {
+    setTimeout(() => video.pause(), 99_000);
+    const { told, jumps, time } = await playOver(() => 2000, { start: 1200, seek: 3600, running });
+    expect(told).toEqual([]);
+    expect(jumps.slice(1).map(([, to]) => to)).toEqual([3599]);
+    expect(time).toBeCloseTo(3600.04);
+  }
 });
 
 // hls.js takes it for a live stream, and by its segments' own times the first one begins some ms after 0.
