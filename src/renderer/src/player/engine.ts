@@ -1598,7 +1598,13 @@ export class PlayerEngine {
   private onPlaying = () => this.callbacks.onPlaying();
 
   private get moment(): PlayerMoment {
-    return { unseen: document.hidden, live: this.isLivePlayer, adBreak: this.hiding !== null, now: Date.now() };
+    return {
+      unseen: document.hidden,
+      live: this.isLivePlayer,
+      pausable: this.video.muted && document.pictureInPictureElement !== this.video,
+      adBreak: this.hiding !== null,
+      now: Date.now(),
+    };
   }
 
   private onVisibility = () => this.unseen.visibilityChanged(this.moment);

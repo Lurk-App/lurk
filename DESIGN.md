@@ -507,8 +507,9 @@ Built (stage 1, part 2):
       see above) does not run meanwhile and begins anew at the return.
     - Only what Chromium itself paused catches up. The viewer's own pause keeps its place, whether it came
       before or meanwhile (a media key), and so does a video. With sound, with the volume at 0 and in
-      picture-in-picture the stream plays on unseen (measured on macOS), and nothing jumps. Less than 2 s
-      behind, it stays where it is. Whoever was behind on purpose and still played, as some time after a
+      picture-in-picture the stream plays on unseen (measured on macOS), and nothing jumps; a pause there is
+      the viewer's own, and ad breaks are looked for all the same, as in a window that can be seen. Less than
+      2 s behind, it stays where it is. Whoever was behind on purpose and still played, as some time after a
       pause, is at the live edge after the return, too: also after a few seconds.
     - Under Playwright a page always counts as visible. The tour imitates the window, the pause and the start
       after it; that they come as described needs a look by hand, with the display on (with it off, a hidden

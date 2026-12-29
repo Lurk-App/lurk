@@ -22,6 +22,8 @@ export interface PlayerMoment {
   unseen: boolean;
   /** The player shows a live stream; a video keeps its place. */
   live: boolean;
+  /** Without sound and not in picture-in-picture: any other stream Chromium lets play on unseen. */
+  pausable: boolean;
   /** An ad break is hidden: Lurk itself keeps the stream paused, and goes on at the live edge after it. */
   adBreak: boolean;
   /** ms since epoch. */
@@ -29,7 +31,7 @@ export interface PlayerMoment {
 }
 
 export class UnseenStream {
-  /** The stream was paused while nobody could see it. By whom shows only when the window is back. */
+  /** Paused while nobody could see it, and Chromium may have done it. Who did shows once the window is back. */
   private paused = false;
   /** When the window came back; null while nobody can see it. */
   private backAt: number | null = null;
@@ -40,9 +42,9 @@ export class UnseenStream {
     this.backAt = moment.unseen ? null : moment.now;
   }
 
-  /** The stream's video was paused. */
-  videoPaused({ unseen, live }: PlayerMoment): void {
-    this.paused = unseen && live;
+  /** The stream's video was paused. Where Chromium pauses nothing, that was the viewer. */
+  videoPaused({ unseen, live, pausable }: PlayerMoment): void {
+    this.paused = unseen && live && pausable;
     if (unseen) this.backAt = null;
   }
 

@@ -1226,7 +1226,7 @@ describe('a stream nobody can see', () => {
     };
 
     unseen(): void {
-      if (!this.muted || this.paused) return;
+      if (!this.muted || document.pictureInPictureElement === (this as unknown) || this.paused) return;
       this.pause();
       this.pausedByWindow = true;
     }
@@ -1334,6 +1334,21 @@ describe('a stream nobody can see', () => {
     near(behind() - (await between), 110);
   });
 
+  it('does so when the viewer paused it by closing picture-in-picture', async () => {
+    Object.assign(document, { pictureInPictureElement: seenVideo });
+    const before = behindAt(19);
+    at(20, hide);
+    at(40, () => {
+      // Gone before Lurk hears of the pause, which could then be Chromium's; but that does not play on.
+      Object.assign(document, { pictureInPictureElement: null });
+      seenVideo.pause();
+    });
+    at(140, show);
+    at(150, () => void seenVideo.play());
+    await play('live', 160);
+    near(behind() - (await before), 110);
+  });
+
   it('plays on with sound, without a jump', async () => {
     seenVideo.muted = false;
     const before = behindAt(29);
@@ -1389,6 +1404,22 @@ describe('a stream nobody can see', () => {
     expect(causes(told)).toEqual(['second source']);
     expect(told[0]!.at).toBeCloseTo(260, 1);
   });
+
+  for (const [way, choose] of [
+    ['with sound', () => (seenVideo.muted = false)],
+    ['in picture-in-picture', () => Object.assign(document, { pictureInPictureElement: seenVideo })],
+  ] as const) {
+    it(`goes on from the second source at once when the viewer has paused it ${way}`, async () => {
+      ad = (seconds, session) => session === 'channel-primary' && seconds >= 70 && seconds < 250;
+      choose();
+      at(20, hide);
+      at(50, () => seenVideo.pause());
+      at(110, () => void seenVideo.play());
+      const told = await play('live', 130);
+      expect(causes(told)).toEqual(['second source']);
+      expect(told[0]!.at).toBeLessThan(80);
+    });
+  }
 
   it('keeps a hidden ad break paused, and catches up when that ended unseen', async () => {
     ad = (seconds) => (seconds >= 40 && seconds < 80) || (seconds >= 200 && seconds < 240);
