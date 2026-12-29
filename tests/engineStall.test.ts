@@ -859,6 +859,13 @@ it('one segment that Twitch no longer has costs its ten seconds in the video of 
   expect(again.told).toEqual([]);
   expect(again.jumps.at(-1)).toEqual([1890, 1900]);
   expect(again.stood).toBeLessThan(10);
+  // So does the next lone one.
+  const apart = await playOver(() => 2000, { ...course, missing: [189, 195] });
+  expect(apart.told).toEqual([]);
+  expect(apart.jumps.slice(1)).toEqual([
+    [1890, 1900],
+    [1950, 1960],
+  ]);
   // Two in a row are no lone segment: left out one by one they would take the viewer to the end.
   const two = await playOver(() => 2000, { ...course, missing: [189, 190] });
   expect(two.told.map((event) => event.cause)).toEqual(['fragLoadError']);
@@ -897,8 +904,12 @@ it.each([
 
 // These it may leave out: asked for again, they would be no better.
 it('segments that cannot be read for a while are no failure in the video of a broadcast that still runs', async () => {
-  const course = { start: 1805, running: true, brokenFrom: 20, brokenUntil: 40 };
-  expect((await playOver(() => 2000, course)).told).toEqual([]);
+  const course = { start: 1805, running: true, brokenFrom: 20 };
+  const { told, stood } = await playOver(() => 2000, { ...course, brokenUntil: 40 });
+  expect(told).toEqual([]);
+  expect(stood).toBeLessThan(10);
+  // Only the missing error counts here: hls.js's times for the stub's sound no longer fit the picture's after so many.
+  expect((await playOver(() => 2000, { ...course, brokenUntil: 60 })).told).toEqual([]);
 });
 
 // With minutes loaded in a low quality hls.js asks for the higher one only when they have nearly played.
