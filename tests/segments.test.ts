@@ -82,6 +82,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('a segment is asked for without cookies and past Chromium’s cache', async () => {
+  line(1000, () => 1000);
+  expect(await ending(segment('any'))).toEqual({ after: 1, what: 1000 });
+  const request = expect.objectContaining({ credentials: 'omit', cache: 'no-store' });
+  expect(electron.fetch).toHaveBeenLastCalledWith(expect.any(String), request);
+});
+
 it('ten seconds in 1080p come over a slow line, however long that takes', async () => {
   line(10_000_000, () => 80_000);
   expect(await ending(segment('slow'))).toEqual({ after: 125, what: 10_000_000 });
