@@ -474,7 +474,7 @@ const adAllowance = 200_000;
  * the wait fails at once: a press would hide a failure of Lurk's. With `filterHolds` it also fails at once
  * when Lurk says that its filter failed: the picture that comes then is unfiltered.
  */
-async function pictureRuns(
+export async function pictureRuns(
   page: Page,
   twitch: TwitchNotes,
   channel: string | null,

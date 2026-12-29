@@ -29,6 +29,7 @@ import {
   noteTwitch,
   openFromSearch,
   pictureInPicture,
+  pictureRuns,
   playFromSearch,
   playsAgain,
   publicText,
@@ -1231,9 +1232,8 @@ test('a stream that is over while its channel is live plays from a new session, 
   await expect.poll(sessions, { timeout: 150_000 }).toBe(before + 1);
   await expect(failed).toHaveCount(0);
   await expect(page.locator('.offline-title')).toHaveCount(0);
-  await expect.poll(currentTime, { timeout: 90_000 }).toBeGreaterThan(2);
-  const started = await currentTime();
-  await expect.poll(currentTime, { timeout: 30_000 }).toBeGreaterThan(started + 1);
+  // Not playing(): that wants the filter, which a step above made fail for this channel.
+  await pictureRuns(page, twitch, login, { past: 2, limit: 90_000 });
   // The same broadcast is over once more: now the viewer decides.
   await setFault('ended');
   await expect(failed).toBeVisible({ timeout: 150_000 });
