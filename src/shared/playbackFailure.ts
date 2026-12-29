@@ -125,7 +125,7 @@ export const playlistStallMs = 30_000;
  * wait: it may have come well for minutes before the line had a gap, and the next request gets it. If none
  * gets an answer, the video has failed with the second one given up, after 60 to 80 s; if each brings a part
  * and then stops, after up to about two minutes, or later in a quality chosen by hand that is too much for the
- * line (four minutes for 1080p at 60 kB/s).
+ * line: twice the time the part takes and up to a minute each (up to about seven minutes for 1080p at 60 kB/s).
  */
 export const nothingArrivesMs = 45_000;
 /** How long the main process waits while a video's segment brings next to nothing (fetchSegment). */

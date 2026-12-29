@@ -431,9 +431,9 @@ Built (stage 1, part 2):
     bring less than 300 kB (10 kB/s, a third of what 160p needs), no longer after 30 s in all; a video
     whose segments get no answer shows the error after 60 to 80 s, when the second one is given up, and
     after up to about two minutes when each brings a part and then stops, later when a quality chosen by
-    hand is too much for the line (four minutes for 1080p at 60 kB/s: twice the time the part takes, and
-    each time up to a minute until it is given up). One alone is no failure, however long it had been
-    coming before the line had a gap. hls.js learns how long a segment loaded – told that all of it was
+    hand is too much for the line (up to about seven minutes for 1080p at 60 kB/s: twice the time the
+    part takes, each time up to a minute until it is given up). One alone is no failure, however long it had
+    been coming before the line had a gap. hls.js learns how long a segment loaded – told that all of it was
     waiting, it took every line for fast and asked for 1080p at 250 kB/s –, and once a second how much of
     it has come: without that it gave up segments that were nearly there, at 14 to 16 Mbit/s the first one
     in 1080p. What it gives up for a lower quality ends in the main process as well, so that it takes

@@ -14,7 +14,8 @@ import type { EngineCallbacks, QualityLevel } from '../src/renderer/src/player/e
  */
 type Answer = number | null;
 type SegmentAnswer = Answer | 'silence' | 'unfinished' | 'rubbish';
-let segment: (seconds: number) => SegmentAnswer;
+/** What a segment asked for then gets, by its number in the playlist. */
+let segment: (seconds: number, n: number) => SegmentAnswer;
 let audioPlaylist: Answer;
 /** How long Twitch takes to answer a playlist's request (ms). */
 let playlistMs: number;
@@ -46,6 +47,8 @@ const master = `#EXTM3U
 https://video.ttvnw.net/720p.m3u8
 #EXT-X-STREAM-INF:BANDWIDTH=160000,CODECS="mp4a.40.2",VIDEO="audio_only"
 https://video.ttvnw.net/audio.m3u8`;
+
+const numberIn = (url: string) => parseInt(url.split('/').at(-1)!);
 
 /** 30 s of a live stream that goes on, or a whole video. */
 function playlist(live: boolean): string {
@@ -130,15 +133,19 @@ class FakeMediaSource extends EventTarget {
 
 /** A live stream's segments, which hls.js loads itself. */
 class FakeRequest {
-  readyState = 1;
+  readyState = 0;
   status = 0;
   response: ArrayBuffer | null = null;
   onreadystatechange: (() => void) | null = null;
-  open = () => undefined;
+  private n = NaN;
+  open = (_method: string, url: string) => {
+    this.n = numberIn(url);
+    this.readyState = 1;
+  };
   abort = () => void (this.onreadystatechange = null);
   getAllResponseHeaders = () => '';
   send = () => {
-    const answer = segment(now());
+    const answer = segment(now(), this.n);
     if (answer === 'silence') return;
     setTimeout(() => {
       this.status = typeof answer === 'number' ? answer : answer === null ? 0 : 200;
@@ -159,8 +166,8 @@ const twitch = (live: boolean) => ({
     if (audioPlaylist === null) throw new Error('no answer');
     return { status: audioPlaylist, text: audioPlaylist === 200 ? playlist(live) : '' };
   },
-  segment: async () => {
-    const answer = segment(now());
+  segment: async (url: string) => {
+    const answer = segment(now(), numberIn(url));
     // The main process gives a request up after 30 s.
     const wait = answer === 'silence' || answer === 'unfinished' ? 30_000 : 500;
     await new Promise((resolve) => setTimeout(resolve, wait));
@@ -388,6 +395,20 @@ it('segments that fail for a while and come again are no failure', async () => {
   expect(await play('live', 300)).toEqual([]);
 });
 
+// hls.js leaves them out, one after the other. In a video that is a jump, in a live stream it is right: the live
+// edge moves on, and the stream with it.
+it.each([404, 403])('a live stream stays at its edge while Twitch refuses its segments (%i)', async (status) => {
+  let newest = 0;
+  segment = (seconds, n) => {
+    if (seconds < 45) newest = Math.max(newest, n);
+    return seconds > 20 && seconds < 60 ? status : 200;
+  };
+  ahead = () => 8;
+  expect(await play('live', 300)).toEqual([]);
+  // By then Twitch lists 1036, and hls.js keeps 18 s behind that.
+  expect((1036 - newest) * 2).toBeLessThan(25);
+});
+
 it('nothing is asked for in a window that was never shown, and that is no failure', async () => {
   opens = false;
   expect(await play('live', 300)).toEqual([]);
@@ -555,7 +576,7 @@ async function playOver(
         return { status: 200, data: new Uint8Array(1200) };
       }
       const isLost = asked.push(name) === lost;
-      const place = parseInt(url.split('/').at(-1)!);
+      const place = numberIn(url);
       places.push(place);
       if (now() >= downFrom && now() < downUntil) return { status: 503, data: null };
       const isBroken = now() >= brokenFrom && now() < brokenUntil;
@@ -763,8 +784,9 @@ it('a video keeps its place when the browser had to take a new media source', as
 
 // hls.js takes it for a live stream, and by its segments' own times the first one begins some ms after 0.
 it('the video of a broadcast that still runs plays from its beginning when the viewer goes there', async () => {
-  const { places, time } = await playOver(() => 2000, { start: 1200, seek: 0, running: true });
+  const { places, time, jumps } = await playOver(() => 2000, { start: 1200, seek: 0, running: true });
   expect(askedSince(places, 0).slice(0, 3)).toEqual([0, 1, 2]);
+  expect(jumps.at(-1)![1]).toBe(0);
   expect(time).toBeGreaterThan(190);
   expect(time).toBeLessThan(201);
 });
