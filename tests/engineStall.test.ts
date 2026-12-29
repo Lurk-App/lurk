@@ -8,6 +8,9 @@ import type { FragmentLoaderContext, HlsConfig, LoaderConfiguration } from 'hls.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { EngineCallbacks, QualityLevel } from '../src/renderer/src/player/engine';
 
+// Some play long videos in fake time: 1.5 s on a fast Mac, too near vitest's limit of 5 s for a slow machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 /**
  * An HTTP status, or null for a refused request, which fails at once; a segment's request may also stay
  * without a word, get an answer that begins and never ends, or one that holds rubbish.
