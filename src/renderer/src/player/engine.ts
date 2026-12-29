@@ -492,7 +492,7 @@ export class PlayerEngine {
   private pruners = new Map<string, HlsPruner>();
   /** The filters while the ad blocker is on; null while it is off. */
   private filters: FilterEngine | null = null;
-  /** Seconds a video starts at (its remembered position); -1 is the start, as hls.js counts. */
+  /** Seconds a video starts at: its remembered position, then the viewer's place (notePlace); -1 for a live stream. */
   private startPosition = -1;
   private isVideo = false;
   private target: PlayTarget | null = null;
@@ -1105,6 +1105,7 @@ export class PlayerEngine {
    */
   private rebuild(url: string, options: { reattach: boolean; audio: boolean }): void {
     window.clearTimeout(this.recoveryTimer);
+    this.notePlace();
     this.hls?.destroy();
     this.hls = null;
     this.raw = null;
@@ -1202,6 +1203,8 @@ export class PlayerEngine {
     const now = Date.now();
     const late = now - this.lastStallCheck > 3 * stallTickMs;
     this.lastStallCheck = now;
+    // hls.js answers some media errors with a new media source, and Lurk hears of it when the time is 0 already.
+    this.notePlace();
     const hls = this.hls;
     if (this.stopped || !hls || !this.stallWatch) return;
     if (late || this.hiding || (this.video.paused && hls.levels.length > 0)) {
@@ -1356,11 +1359,20 @@ export class PlayerEngine {
   }
 
   /**
-   * hls.js ends what it is loading and asks again. Once there is a picture it goes on from there; before
-   * that it has to be told where a video starts, or it begins at 0.
+   * Keeps where the viewer is in a video, for whenever hls.js starts. The time is 0 until the first picture, and
+   * again while the media source is new; the place noted last holds then.
+   */
+  private notePlace(): void {
+    if (this.isVideo) this.startPosition = this.video.currentTime || this.startPosition;
+  }
+
+  /**
+   * hls.js ends what it is loading and asks again. In a video it has to be told where the viewer is: by itself it
+   * would begin at 0 before the first picture, and after a seek back whose place has not come yet where the picture
+   * had played before.
    */
   private loadAnew(hls: Hls): void {
-    hls.startLoad(this.isVideo && !hls.hasEnoughToStart ? hls.startPosition : -1);
+    hls.startLoad(this.startPosition);
   }
 
   /**
@@ -1489,7 +1501,13 @@ export class PlayerEngine {
    * to the live edge again and again meanwhile.
    */
   private onSeeking = () => {
-    if (this.isVideo) this.stallWatch?.startAgain(Date.now());
+    if (!this.isVideo) return;
+    // By its segments' own times a video begins some ms after 0. In that of a broadcast that still runs hls.js
+    // loads the end for a place before the beginning, and the picture stood for good.
+    const beginning = this.hls?.latestLevelDetails?.fragmentStart ?? 0;
+    if (this.video.currentTime < beginning) this.video.currentTime = beginning + 0.01;
+    this.startPosition = this.video.currentTime;
+    this.stallWatch?.startAgain(Date.now());
   };
 
   /**
@@ -1540,8 +1558,6 @@ export class PlayerEngine {
       // From the picture to the audio-only playlist or back: the first source plays anew, from the
       // other playlist (as the macOS app's applyQuality plays the chosen variant); a video keeps its
       // place, as there.
-      const position = this.video.currentTime;
-      if (this.isVideo && Number.isFinite(position) && position > 1) this.startPosition = position;
       this.playSession('primary');
       return;
     }

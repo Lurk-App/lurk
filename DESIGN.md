@@ -452,7 +452,13 @@ Built (stage 1, part 2):
     for nothing more even so; what it broke off then counts as missing, and the error comes after 45 s.
   - A video starts where it is to start, also when its first segment fails: hls.js takes the video of a
     broadcast that still runs for a live stream and would then go to its end, so Lurk writes the start into
-    its playlist (EXT-X-START); and when Lurk starts hls.js again before the first picture, it names it too.
+    its playlist (EXT-X-START).
+  - A video goes on where the viewer is (E38), whatever starts hls.js again – a lower quality chosen, a
+    network restart, "Nur Audio" and back, the ad blocker's switch: Lurk notes the place and names it. By
+    itself hls.js begins at 0 before the first picture, and goes back to where the picture had played before
+    as long as the place of a seek back has not come: on a slow line it first loaded a segment nobody waited
+    for. The beginning of a running broadcast's video is a step of its own: by its segments' own times it lies
+    some ms after 0, and for a place before it hls.js loads the end; Lurk moves such a seek to it.
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
     seit" (VODs: length, date, views); the avatar's ring follows the stream. While a stream plays,
     title, category, viewers and uptime are asked again every 60 s, as on macOS, without restarting

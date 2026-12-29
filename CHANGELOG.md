@@ -167,6 +167,10 @@ All notable changes to Lurk are listed here. The format follows
   video started at 0:00 instead of its remembered position when nothing came for the first half minute.
 - A video could stand for good after two choices of quality in quick succession, or when a quality got no
   answer and the viewer chose another one meanwhile. It now plays on.
+- The video of a broadcast that still runs stood for good when the viewer went back to its very beginning.
+- Turning the ad blocker off or on took a video back to where it had started, as "Nur Audio" did at its very
+  beginning, and after a jump back over a slow line a change of quality could first load the old place. A
+  video now goes on where the viewer is.
 - At a break with the ad filter on, a playlist with nothing but ads could stop the stream; Lurk now
   waits up to 12 s for content, as the macOS app does.
 - During a hidden ad break the stream could be started from the keyboard, the picture-in-picture

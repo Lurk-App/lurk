@@ -29,7 +29,11 @@ let opens: boolean;
 let ahead: (seconds: number) => number;
 let video: FakeVideo;
 /** When the viewer chooses another quality (s), by its height; null is "Automatisch". */
-let choices: { at: number; height: number | null }[];
+let choices: { at: number; height: number | 'audio' | null }[];
+/** When the viewer turns the ad blocker off (s), with which what is on screen plays anew. */
+let shieldAt: number;
+/** The browser refuses what is to go into the picture's buffer from then on (s), until the media source is new. */
+let refusedFrom: number;
 let startedAt: number;
 const now = () => (Date.now() - startedAt) / 1000;
 
@@ -89,15 +93,21 @@ class FakeVideo extends EventTarget {
 
 class FakeSourceBuffer extends EventTarget {
   updating = false;
-  buffered = { length: 1, start: () => 0, end: () => 1e6 };
-  appendBuffer = () => {
+  buffered: Pick<TimeRanges, 'length' | 'start' | 'end'> = nothing;
+  private change(buffered: FakeSourceBuffer['buffered']) {
     this.updating = true;
     setTimeout(() => {
+      this.buffered = buffered;
       this.updating = false;
       this.dispatchEvent(new Event('updateend'));
     }, appendMs);
+  }
+  appendBuffer = () => {
+    if (now() >= refusedFrom) throw new Error('refused');
+    this.change({ length: 1, start: () => 0, end: () => 1e6 });
   };
-  remove = this.appendBuffer;
+  /** hls.js empties it for "Automatisch"; what it only cuts off does not show. */
+  remove = (from: number, to: number) => this.change(from === 0 && to === Infinity ? nothing : this.buffered);
   abort = () => undefined;
 }
 
@@ -109,6 +119,7 @@ class FakeMediaSource extends EventTarget {
   endOfStream = () => undefined;
   constructor() {
     super();
+    if (now() >= refusedFrom) refusedFrom = Infinity;
     if (!opens) return;
     setTimeout(() => {
       this.readyState = 'open';
@@ -188,8 +199,12 @@ async function play(
   const engine = new PlayerEngine(video as unknown as HTMLVideoElement, callbacks);
   void engine.start(kind === 'live' ? { kind, login: 'channel' } : { kind, id: '1' }, { startPosition });
   for (const { at, height } of choices) {
-    setTimeout(() => engine.setLevel(menu.find((level) => level.height === height)?.index ?? -1), at * 1000);
+    // The menu knows no height for "Nur Audio".
+    const wanted = height === 'audio' ? null : height;
+    const index = () => (height === null ? -1 : menu.find((level) => level.height === wanted)!.index);
+    setTimeout(() => engine.setLevel(index()), at * 1000);
   }
+  if (shieldAt < seconds) setTimeout(() => void engine.reload(), shieldAt * 1000);
   await vi.advanceTimersByTimeAsync(seconds * 1000);
   engine.destroy();
   return told;
@@ -208,6 +223,8 @@ beforeEach(() => {
   ahead = () => 0;
   video = new FakeVideo();
   choices = [];
+  shieldAt = Infinity;
+  refusedFrom = Infinity;
   vi.stubGlobal('self', globalThis);
   vi.stubGlobal('window', globalThis);
   vi.stubGlobal('location', new URL('lurk://app/index.html'));
@@ -393,7 +410,14 @@ it('a video whose segments come but never get into the picture’s buffer shows 
 // Videos over a slow line, in the sizes Twitch's have: a segment holds 10 s, which are 10 MB in 1080p and
 // 310 kB in 160p. The picture plays what has come.
 
-const bandwidths = { '1080p': 8_000_000, '720p': 3_500_000, '480p': 1_500_000, '360p': 700_000, '160p': 250_000 };
+const bandwidths = {
+  '1080p': 8_000_000,
+  '720p': 3_500_000,
+  '480p': 1_500_000,
+  '360p': 700_000,
+  '160p': 250_000,
+  audio_only: 160_000,
+};
 type Quality = keyof typeof bandwidths;
 const segmentSeconds = 10;
 
@@ -402,10 +426,8 @@ const videoMaster = [
   ...Object.entries(bandwidths).flatMap(([name, bandwidth]) => {
     const height = parseInt(name);
     const size = `RESOLUTION=${Math.round((height * 16) / 9)}x${height},FRAME-RATE=${height > 480 ? 60 : 30}`;
-    return [
-      `#EXT-X-STREAM-INF:BANDWIDTH=${bandwidth},${size},CODECS="avc1.4D401F,mp4a.40.2",VIDEO="${name}"`,
-      `https://video.ttvnw.net/${name}.m3u8`,
-    ];
+    const what = height ? `${size},CODECS="avc1.4D401F,mp4a.40.2"` : 'CODECS="mp4a.40.2"';
+    return [`#EXT-X-STREAM-INF:BANDWIDTH=${bandwidth},${what},VIDEO="${name}"`, `https://video.ttvnw.net/${name}.m3u8`];
   }),
 ].join('\n');
 
@@ -433,46 +455,69 @@ function sizedSegment(name: Quality): Uint8Array {
 
 /** Plays what has come, from where it was put. */
 class PlayingVideo extends FakeVideo {
+  private loadedFrom = 0;
   private loadedTo = 0;
+  /** From the viewer's jump until there is something to play again, as in a browser. */
+  seeking = false;
   /** For how many seconds it has had nothing to play since the first picture. */
   stood = 0;
+  /** Where it has played last. */
+  place = 0;
+  /** From where to where it has jumped, in whole seconds. */
+  jumps: [number, number][] = [];
   /** No data at all until the first segment has come, as in a browser: hls.js hardly ever gives that one up. */
   override get readyState(): number {
     return this.loadedTo > 0 ? super.readyState : 0;
   }
-  left = () => this.loadedTo - this.time;
+  left = () => Math.max(0, this.loadedTo - this.time);
+  /** The media source is gone, and with it the place. */
+  override load = () => {
+    this.time = this.loadedTo = 0;
+    this.seeking = false;
+    return undefined;
+  };
   /** Segment `n` has come; the first one may be anywhere. */
   loaded = (n: number) => {
+    if (!this.loadedTo) this.loadedFrom = n * segmentSeconds;
     if (!this.loadedTo || n * segmentSeconds <= this.loadedTo)
       this.loadedTo = Math.max(this.loadedTo, (n + 1) * segmentSeconds);
+    if (this.left() > 0) this.seeking = false;
   };
   move = (seconds: number) => {
+    // hls.js goes to where the video starts once there is something to play.
+    if (this.time < this.loadedFrom) return;
     const played = Math.min(seconds, this.left());
     if (this.time > 0) this.stood += seconds - played;
+    if (played === 0) return;
+    if (Math.abs(this.time - this.place) > 0.5) this.jumps.push([Math.round(this.place), Math.round(this.time)]);
     this.time += played;
+    this.place = this.time;
+    this.dispatchEvent(new Event('timeupdate'));
   };
   /** The viewer goes to a place that is not loaded. */
   seek = (time: number) => {
-    this.loadedTo = time;
+    this.loadedFrom = this.loadedTo = time;
+    this.seeking = true;
     this.currentTime = time;
   };
 }
 
 /**
  * Five minutes of a video over a line of `speed` kB/s. The request number `lost` gets no answer, nor does
- * the first one for the init segment of `noInit`; at 100 s the viewer goes to `seek`, what is asked for
- * from `brokenFrom` (s) on cannot be read, and until `downUntil` (s) every segment gets a 503. It starts at
- * `start`, and the broadcast may still be `running`.
+ * the first one for the init segment of `noInit`; at 100 s the viewer goes to `seek`. What is asked for from
+ * `brokenFrom` (s) on cannot be read, and until `downUntil` (s) every segment gets a 503. It starts at `start`,
+ * and the broadcast may still be `running`.
  */
 async function playOver(
   speed: (seconds: number) => number,
-  { lost = 0, noInit = '', seek = 0, brokenFrom = Infinity, downUntil = 0, start = 0, running = false } = {},
+  { lost = 0, noInit = '', seek = NaN, brokenFrom = Infinity, downUntil = 0, start = 0, running = false } = {},
 ) {
+  startedAt = Date.now();
   const picture = new PlayingVideo();
   video = picture;
   ahead = picture.left;
   setInterval(() => picture.move(0.1), 100);
-  if (seek) setTimeout(() => picture.seek(seek), 100_000);
+  if (!Number.isNaN(seek)) setTimeout(() => picture.seek(seek), 100_000);
   const segments = new Map<Quality, Uint8Array>();
   const asked: Quality[] = [];
   /** The places of the segments asked for: 0 is the first one of the video. */
@@ -529,7 +574,8 @@ async function playOver(
     cancelSegment: (request: string) => open.delete(request),
   };
   const told = await play('vod', 300, site, start);
-  return { told, asked, places, names, atOnce, stood: picture.stood, time: picture.currentTime };
+  const { stood, place: time, jumps } = picture;
+  return { told, asked, places, names, atOnce, stood, time, jumps };
 }
 
 it.each([250, 200, 40])('a video over a line of %i kB/s starts and then plays without a stop', async (speed) => {
@@ -621,6 +667,12 @@ it.each([
   expect(time).toBeGreaterThan(270);
 });
 
+/** The qualities chosen, by the time (s); a number alone is when the ad blocker is turned off. */
+function viewerDoes(course: number | Record<number, (typeof choices)[number]['height']>): void {
+  if (typeof course === 'number') shieldAt = course;
+  else choices = Object.entries(course).map(([at, height]) => ({ at: Number(at), height }));
+}
+
 // It is given up only for a lower quality, and only while it loads.
 it.each([
   ['in a lower quality', '1080', 60, { 40: 360, 52: 1080 }, [0, 0, 1]],
@@ -629,7 +681,7 @@ it.each([
 ] as const)('a segment %s is not given up for a choice by hand', async (_what, from, speed, chosen, expected) => {
   quality = from;
   appendMs = 3000;
-  choices = Object.entries(chosen).map(([at, height]) => ({ at: Number(at), height }));
+  viewerDoes(chosen);
   const { places } = await playOver(() => speed);
   expect(places.slice(0, 3)).toEqual(expected);
 });
@@ -645,6 +697,63 @@ it.each([
   expect(told).toEqual([]);
   const place = Math.floor(course.start / segmentSeconds);
   expect([...new Set(places)].slice(0, 3)).toEqual([place, place + 1, place + 2]);
+});
+
+/** The segments asked for since the viewer went to `seek`, which was not loaded. */
+const askedSince = (places: number[], seek: number) => places.slice(places.indexOf(Math.floor(seek / segmentSeconds)));
+
+// Until the place of a seek back has come, hls.js itself goes on where the picture had played before.
+it.each([
+  ['a lower quality', 303, { 103: null, 106: 360 }],
+  ['"Nur Audio"', 0, { 103: 'audio' }],
+  ['the ad blocker', 303, 103],
+] as const)('a video goes on where the viewer went, whatever starts it again: %s', async (_what, seek, course) => {
+  quality = '1080';
+  viewerDoes(course);
+  for (const running of [false, true]) {
+    const { told, places } = await playOver((s) => (s < 60 ? 2000 : 100), { start: 1200, seek, running });
+    expect(told).toEqual([]);
+    const since = askedSince(places, seek);
+    expect(since.length).toBeGreaterThan(2);
+    expect(Math.max(...since)).toBeLessThan(60);
+  }
+});
+
+it.each([
+  // The watchdog has looked two seconds ago.
+  ['the ad blocker', 41.9],
+  // The picture stands, and "Automatisch" has thrown away what had played.
+  ['a lower quality', { 90: 360, 92: null, 94: 1080, 96: 360 }],
+] as const)('a video that plays goes on exactly there when it is started again: %s', async (_what, course) => {
+  quality = '1080';
+  viewerDoes(course);
+  const { places, jumps } = await playOver((s) => (s < 30 ? 2000 : 100), { start: 1200 });
+  expect(jumps).toEqual([[0, 1200]]);
+  expect(places.lastIndexOf(120)).toBe(0);
+  expect(places.length).toBeGreaterThan(9);
+});
+
+// The viewer turns the ad blocker off before the first segment after that has come.
+it('a video keeps its place when the browser had to take a new media source', async () => {
+  quality = '1080';
+  refusedFrom = 20;
+  shieldAt = 38.3;
+  let renewed = false;
+  setTimeout(() => (renewed = refusedFrom === Infinity), 38_000);
+  const { told, jumps } = await playOver(() => 2000, { start: 1200 });
+  expect(renewed).toBe(true);
+  expect(told).toEqual([]);
+  // As the watchdog had noted it, at most two seconds before.
+  expect(jumps).toHaveLength(2);
+  expect(jumps[1]![1]).toBeGreaterThanOrEqual(jumps[1]![0] - 2);
+});
+
+// hls.js takes it for a live stream, and by its segments' own times the first one begins some ms after 0.
+it('the video of a broadcast that still runs plays from its beginning when the viewer goes there', async () => {
+  const { places, time } = await playOver(() => 2000, { start: 1200, seek: 0, running: true });
+  expect(askedSince(places, 0).slice(0, 3)).toEqual([0, 1, 2]);
+  expect(time).toBeGreaterThan(190);
+  expect(time).toBeLessThan(201);
 });
 
 // With minutes loaded in a low quality hls.js asks for the higher one only when they have nearly played.
