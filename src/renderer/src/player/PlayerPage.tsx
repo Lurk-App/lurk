@@ -146,10 +146,15 @@ export function PlayerPage({
 
   const targetKey = target.kind === 'live' ? `live:${target.login.toLowerCase()}` : `vod:${target.id}`;
   /**
-   * The filter failed for this target (the macOS app's blockerFailed): the next player of the same
-   * target – "Erneut versuchen" – starts unfiltered too; the shield's switch keeps it as well.
+   * What the next player of the same target – "Erneut versuchen" – takes over: that the filter failed
+   * (the macOS app's blockerFailed; the shield's switch keeps it as well), and where the viewer was in a
+   * video that failed, perhaps after a jump to a place that never came. The library knows only what played.
    */
-  const unfiltered = useRef({ key: targetKey, on: false });
+  const carried = useRef<{ key: string; unfiltered: boolean; place: number | null }>({
+    key: targetKey,
+    unfiltered: false,
+    place: null,
+  });
 
   // Load the channel or video, then start a session. Only the page on top is mounted, so leaving
   // or covering the player stops it and frees hls.js.
@@ -157,7 +162,7 @@ export function PlayerPage({
     const element = video.current;
     if (!element) return;
     let cancelled = false;
-    if (unfiltered.current.key !== targetKey) unfiltered.current = { key: targetKey, on: false };
+    if (carried.current.key !== targetKey) carried.current = { key: targetKey, unfiltered: false, place: null };
     // Ends the channel refresh with the session (a new target, "Erneut versuchen", leaving).
     const refresh = new AbortController();
     setPhase('loading');
@@ -246,15 +251,16 @@ export function PlayerPage({
       // A playback failure names no cause (D9), whichever the engine reports – hls.js's error name, a
       // stalled or unreadable playlist, the filter's error: nothing a person can act on, and the
       // title says it.
-      onFatal: () => {
+      onFatal: (_cause, place) => {
         if (cancelled) return;
+        carried.current.place = place;
         setFailure(null);
         setPhase('failed');
       },
       // As the macOS app: once per player and channel, as a warning; the stream restarts unfiltered.
       onFilterFailed: () => {
         if (cancelled) return;
-        unfiltered.current.on = true;
+        carried.current.unfiltered = true;
         toast.show({ text: t('blockerFailed'), error: true });
       },
     });
@@ -280,7 +286,7 @@ export function PlayerPage({
             thumbnailURL: details.ref.profileImageURL,
             duration: null,
           };
-          await session.start(target, { channelId: details.ref.id, unfiltered: unfiltered.current.on });
+          await session.start(target, { channelId: details.ref.id, unfiltered: carried.current.unfiltered });
           if (cancelled) return;
           setRaidChannel(details.ref.id);
           // As the macOS app: once the stream plays, the channel is asked again every minute –
@@ -309,10 +315,10 @@ export function PlayerPage({
             thumbnailURL: details.thumbnailURL,
             duration: details.lengthSeconds || null,
           };
-          // A video starts where it was left ("Position in Videos merken").
+          // A video starts where it was left ("Position in Videos merken"), after a failure where it failed.
           const resume = await window.lurk.library.resumePosition(target.id, details.lengthSeconds || null);
           if (cancelled) return;
-          await session.start(target, { startPosition: resume });
+          await session.start(target, { startPosition: carried.current.place ?? resume });
         }
       } catch (error) {
         if (cancelled) return;

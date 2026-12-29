@@ -560,7 +560,7 @@ export async function playing(page: Page, twitch: TwitchNotes, channel: string |
 }
 
 /** "Erneut versuchen" at the error screen a step brought about: the error goes, and the stream plays. */
-export async function playsAgain(page: Page, twitch: TwitchNotes, channel: string): Promise<void> {
+export async function playsAgain(page: Page, twitch: TwitchNotes, channel: string | null): Promise<void> {
   const words = await texts(page);
   await page.getByRole('button', { name: words.player.retry }).click();
   const pressedAt = Date.now();

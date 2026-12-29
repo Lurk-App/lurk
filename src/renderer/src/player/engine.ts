@@ -120,9 +120,10 @@ export interface EngineCallbacks {
    * new segment for 30 s, or no playlist for 45 s), 'segmentsStalled' (none of the segments asked for
    * has come for 45 s), 'playlistUnreadable' (a break hidden after a failure whose stream could no
    * longer be read) or 'filterError' (the filter threw) – for diagnosis; the page names no cause for
-   * any of them, only the title and "Erneut versuchen" (D9: a playback failure).
+   * any of them, only the title and "Erneut versuchen" (D9: a playback failure). `place`: where the
+   * viewer is in a video (s), also when that place never came; null for a live stream.
    */
-  onFatal(cause: string): void;
+  onFatal(cause: string, place: number | null): void;
   /**
    * The filter failed: what plays restarts unfiltered, and stays so for this player (the macOS app's
    * blockerFailed). The page hands it to the next player of the same target ("Erneut versuchen").
@@ -1382,10 +1383,13 @@ export class PlayerEngine {
 
   /**
    * Keeps where the viewer is in a video, for whenever hls.js starts. The time is 0 until the first picture, and
-   * again while the media source is new; the place noted last holds then.
+   * again while the media source is new; the place noted last holds then. In a video that has ended it is a second
+   * before the end: told to start at the very end, hls.js begins at 0.
    */
   private notePlace(): void {
-    if (this.isVideo) this.startPosition = this.video.currentTime || this.startPosition;
+    if (!this.isVideo) return;
+    const { currentTime, duration, ended } = this.video;
+    this.startPosition = ended ? duration - 1 : currentTime || this.startPosition;
   }
 
   /**
@@ -1500,6 +1504,7 @@ export class PlayerEngine {
     this.video.removeEventListener('playing', this.onPlaying);
     this.video.removeEventListener('play', this.keepHidden);
     this.video.removeEventListener('seeking', this.onSeeking);
+    this.notePlace();
     this.hls?.destroy();
     this.hls = null;
     this.video.pause();
@@ -1512,7 +1517,7 @@ export class PlayerEngine {
       this.showing = null;
       this.callbacks.onDetourEnd?.();
     }
-    this.callbacks.onFatal(this.failure);
+    this.callbacks.onFatal(this.failure, this.isVideo ? this.startPosition : null);
   }
 
   private onPlaying = () => this.callbacks.onPlaying();

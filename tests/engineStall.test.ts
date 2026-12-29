@@ -63,7 +63,8 @@ function playlist(live: boolean): string {
   return [...lines, ...(live ? [] : ['#EXT-X-ENDLIST'])].join('\n');
 }
 
-const nothing = { length: 0, start: () => 0, end: () => 0 };
+type Buffered = Pick<TimeRanges, 'length' | 'start' | 'end'>;
+const nothing: Buffered = { length: 0, start: () => 0, end: () => 0 };
 
 class FakeVideo extends EventTarget {
   paused = true;
@@ -80,7 +81,7 @@ class FakeVideo extends EventTarget {
   get readyState(): number {
     return ahead(now()) > 0 ? 4 : 1;
   }
-  get buffered() {
+  get buffered(): Buffered {
     const left = ahead(now());
     return left > 0 ? { length: 1, start: () => this.time, end: () => this.time + left } : nothing;
   }
@@ -96,8 +97,8 @@ class FakeVideo extends EventTarget {
 
 class FakeSourceBuffer extends EventTarget {
   updating = false;
-  buffered: Pick<TimeRanges, 'length' | 'start' | 'end'> = nothing;
-  private change(buffered: FakeSourceBuffer['buffered']) {
+  buffered = nothing;
+  private change(buffered: Buffered) {
     this.updating = true;
     setTimeout(() => {
       this.buffered = buffered;
@@ -184,7 +185,7 @@ async function play(
   seconds: number,
   site: object = twitch(kind === 'live'),
   startPosition: number | null = null,
-): Promise<{ at: number; cause: string }[]> {
+): Promise<{ at: number; cause: string; place: number | null }[]> {
   vi.stubGlobal('lurk', {
     settings: {
       get: async () => ({ blocker: { enabled: true }, player: { adSwitch: false, quality, lowLatency: true } }),
@@ -193,15 +194,15 @@ async function play(
     twitch: site,
   });
   const { PlayerEngine } = await import('../src/renderer/src/player/engine');
-  const told: { at: number; cause: string }[] = [];
+  const told: Awaited<ReturnType<typeof play>> = [];
   let menu: QualityLevel[] = [];
   const callbacks: EngineCallbacks = {
     onPreroll: () => undefined,
     onPlaying: () => undefined,
     onLevels: (levels) => (menu = levels),
     onLevel: () => undefined,
-    onFatal: (cause) => told.push({ at: now(), cause }),
-    onFilterFailed: () => told.push({ at: now(), cause: 'filter' }),
+    onFatal: (cause, place) => told.push({ at: now(), cause, place }),
+    onFilterFailed: () => told.push({ at: now(), cause: 'filter', place: null }),
   };
   const engine = new PlayerEngine(video as unknown as HTMLVideoElement, callbacks);
   void engine.start(kind === 'live' ? { kind, login: 'channel' } : { kind, id: '1' }, { startPosition });
@@ -441,6 +442,7 @@ const bandwidths = {
 };
 type Quality = keyof typeof bandwidths;
 const segmentSeconds = 10;
+const segmentCount = 360;
 
 const videoMaster = [
   '#EXTM3U',
@@ -456,7 +458,10 @@ const videoMaster = [
 const videoPlaylist = (name: string, running: boolean) =>
   [
     `#EXTM3U\n#EXT-X-TARGETDURATION:${segmentSeconds}\n#EXT-X-MAP:URI="https://video.ttvnw.net/${name}/init.mp4"`,
-    ...Array.from({ length: 360 }, (_, n) => `#EXTINF:${segmentSeconds}.000,\nhttps://video.ttvnw.net/${name}/${n}.ts`),
+    ...Array.from(
+      { length: segmentCount },
+      (_, n) => `#EXTINF:${segmentSeconds}.000,\nhttps://video.ttvnw.net/${name}/${n}.ts`,
+    ),
     ...(running ? [] : ['#EXT-X-ENDLIST']),
   ].join('\n');
 
@@ -476,8 +481,8 @@ function sizedSegment(name: Quality): Uint8Array {
 
 /** Plays what has come, from where it was put. */
 class PlayingVideo extends FakeVideo {
-  private loadedFrom = 0;
-  private loadedTo = 0;
+  /** What has come: from where to where, in more than one part when a segment is missing. */
+  private parts: [number, number][] = [];
   /** From the viewer's jump until there is something to play again, as in a browser. */
   seeking = false;
   /** For how many seconds it has had nothing to play since the first picture. */
@@ -488,25 +493,37 @@ class PlayingVideo extends FakeVideo {
   jumps: [number, number][] = [];
   /** No data at all until the first segment has come, as in a browser: hls.js hardly ever gives that one up. */
   override get readyState(): number {
-    return this.loadedTo > 0 ? super.readyState : 0;
+    return this.parts.length > 0 ? super.readyState : 0;
   }
-  left = () => Math.max(0, this.loadedTo - this.time);
+  override get buffered(): Buffered {
+    const { parts } = this;
+    return { length: parts.length, start: (n: number) => parts[n]![0], end: (n: number) => parts[n]![1] };
+  }
+  get ended() {
+    return this.time >= this.duration;
+  }
+  left = () => {
+    const part = this.parts.find(([from, to]) => from <= this.time && this.time < to);
+    return part ? part[1] - this.time : 0;
+  };
   /** The media source is gone, and with it the place. */
   override load = () => {
-    this.time = this.loadedTo = 0;
+    this.time = 0;
+    this.parts = [];
     this.seeking = false;
     return undefined;
   };
   /** Segment `n` has come; the first one may be anywhere. */
   loaded = (n: number) => {
-    if (!this.loadedTo) this.loadedFrom = n * segmentSeconds;
-    if (!this.loadedTo || n * segmentSeconds <= this.loadedTo)
-      this.loadedTo = Math.max(this.loadedTo, (n + 1) * segmentSeconds);
+    const [from, to] = [n * segmentSeconds, (n + 1) * segmentSeconds];
+    const part = this.parts.find((known) => known[0] < to && from <= known[1]);
+    if (part) part[1] = Math.max(part[1], to);
+    else this.parts.push([from, to]);
     if (this.left() > 0) this.seeking = false;
   };
   move = (seconds: number) => {
     // hls.js goes to where the video starts once there is something to play.
-    if (this.time < this.loadedFrom) return;
+    if (this.time < (this.parts[0]?.[0] ?? 0) || this.ended) return;
     const played = Math.min(seconds, this.left());
     if (this.time > 0) this.stood += seconds - played;
     if (played === 0) return;
@@ -514,10 +531,11 @@ class PlayingVideo extends FakeVideo {
     this.time += played;
     this.place = this.time;
     this.dispatchEvent(new Event('timeupdate'));
+    if (this.ended) this.dispatchEvent(new Event('ended'));
   };
   /** The viewer goes to a place that is not loaded. */
   seek = (time: number) => {
-    this.loadedFrom = this.loadedTo = time;
+    this.parts = [[time, time]];
     this.seeking = true;
     this.currentTime = time;
   };
@@ -545,6 +563,7 @@ async function playOver(
 ) {
   startedAt = Date.now();
   const picture = new PlayingVideo();
+  if (!running) picture.duration = segmentCount * segmentSeconds;
   video = picture;
   ahead = picture.left;
   setInterval(() => picture.move(0.1), 100);
@@ -782,6 +801,21 @@ it('a video keeps its place when the browser had to take a new media source', as
   expect(jumps[1]![1]).toBeGreaterThanOrEqual(jumps[1]![0] - 2);
 });
 
+// Told to start at the very end, hls.js begins at 0.
+it.each([
+  ['the ad blocker', 80],
+  ['"Nur Audio"', { 80: 'audio' }],
+] as const)('a video that has ended stays at its end when it is started again: %s', async (_what, course) => {
+  viewerDoes(course);
+  const { told, jumps, time } = await playOver(() => 2000, { start: 3535 });
+  expect(told).toEqual([]);
+  expect(jumps).toEqual([
+    [0, 3535],
+    [3600, 3599],
+  ]);
+  expect(time).toBe(3600);
+});
+
 // hls.js takes it for a live stream, and by its segments' own times the first one begins some ms after 0.
 it('the video of a broadcast that still runs plays from its beginning when the viewer goes there', async () => {
   const { places, time, jumps } = await playOver(() => 2000, { start: 1200, seek: 0, running: true });
@@ -807,6 +841,19 @@ it.each([
   const lasting = await playOver(() => 2000, { ...course, downUntil: Infinity });
   expect(lasting.told.map((event) => event.cause)).toEqual(['segmentsStalled']);
   expect(lasting.places.length).toBeLessThan(60);
+});
+
+// "Erneut versuchen" starts there. What has played ends before a place that never came.
+it.each([
+  ['where it plays', { start: 1805, downFrom: 95 }, 1960],
+  ['where the viewer went', { start: 1805, downFrom: 95, seek: 303 }, 303],
+  ['where it was to start', { start: 1805 }, 1805],
+])('a video that fails says where the viewer is: %s', async (_where, course, place) => {
+  for (const running of [false, true]) {
+    const { told } = await playOver(() => 2000, { ...course, running, downUntil: Infinity });
+    expect(told).toHaveLength(1);
+    expect(told[0]!.place).toBeCloseTo(place, 0);
+  }
 });
 
 // These it may leave out: asked for again, they would be no better.

@@ -8,14 +8,25 @@ import os from 'node:os';
 import path from 'node:path';
 import deBrowse from '../locales/de/browse.json' with { type: 'json' };
 import deCommon from '../locales/de/common.json' with { type: 'json' };
+import dePlayer from '../locales/de/player.json' with { type: 'json' };
 import deSettings from '../locales/de/settings.json' with { type: 'json' };
 import deShell from '../locales/de/shell.json' with { type: 'json' };
 import enBrowse from '../locales/en/browse.json' with { type: 'json' };
 import enCommon from '../locales/en/common.json' with { type: 'json' };
+import enPlayer from '../locales/en/player.json' with { type: 'json' };
 import enSettings from '../locales/en/settings.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
 import type { LiveStream } from '../src/shared/models';
-import { askAgain, channelShown, filterFailedOnly, passToTwitch, playing, type TwitchNotes } from './live';
+import {
+  askAgain,
+  channelShown,
+  filterFailedOnly,
+  passToTwitch,
+  playing,
+  playsAgain,
+  type TourTwitch,
+  type TwitchNotes,
+} from './live';
 
 const screenshots = path.join('tour', 'out', process.platform);
 let app: ElectronApplication;
@@ -24,6 +35,7 @@ let dataDir: string;
 let twitch: TwitchNotes;
 let browse: typeof enBrowse;
 let common: typeof enCommon;
+let player: typeof enPlayer;
 let shell: typeof enShell;
 let settingsText: typeof enSettings;
 let login: string;
@@ -41,6 +53,7 @@ test.beforeAll(async () => {
   const language = await page.evaluate(() => document.documentElement.lang);
   browse = language === 'de' ? deBrowse : enBrowse;
   common = language === 'de' ? deCommon : enCommon;
+  player = language === 'de' ? dePlayer : enPlayer;
   shell = language === 'de' ? deShell : enShell;
   settingsText = language === 'de' ? deSettings : enSettings;
   await page.evaluate(() => window.lurk.settings.update({ player: { muted: true } }));
@@ -201,6 +214,31 @@ test('a video resumes where it was left, and its tile shows how far', async () =
   await expect(front().locator('.video-tile').first().locator('.progress-strip')).toBeVisible({ timeout: 10_000 });
   await front().locator('.video-tile').first().click();
   await playing(page, twitch, null, 290);
+  await page.getByRole('button', { name: shell.back, exact: true }).click();
+});
+
+// The library remembers only what has played, and the place of the jump never came.
+test('a video that fails after a jump goes on there with "Erneut versuchen"', async () => {
+  await front().locator('.video-tile').first().click();
+  await playing(page, twitch, null, 290);
+  await app.evaluate(() => {
+    const notes = globalThis as unknown as { tourTwitch: TourTwitch; tourSegmentsBack: () => void };
+    const { fetch } = notes.tourTwitch;
+    notes.tourSegmentsBack = () => void (notes.tourTwitch.fetch = fetch);
+    notes.tourTwitch.fetch = (request) =>
+      /\.(ts|mp4)$/.test(new URL(request.url).pathname)
+        ? Promise.resolve(new Response('', { status: 404 }))
+        : fetch(request);
+  });
+  await video().evaluate((element: HTMLVideoElement) => {
+    element.currentTime = 100;
+  });
+  await expect(page.getByText(player.failedTitle)).toBeVisible({ timeout: 90_000 });
+  await app.evaluate(() => (globalThis as unknown as { tourSegmentsBack: () => void }).tourSegmentsBack());
+  await playsAgain(page, twitch, null);
+  const place = await video().evaluate((element: HTMLVideoElement) => element.currentTime);
+  expect(place, 'the video after "Erneut versuchen"').toBeGreaterThanOrEqual(100);
+  expect(place, 'the video after "Erneut versuchen"').toBeLessThan(200);
   await page.getByRole('button', { name: shell.back, exact: true }).click();
 });
 

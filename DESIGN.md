@@ -454,11 +454,14 @@ Built (stage 1, part 2):
     broadcast that still runs for a live stream and would then go to its end, so Lurk writes the start into
     its playlist (EXT-X-START).
   - A video goes on where the viewer is (E38), whatever starts hls.js again – a lower quality chosen, a
-    network restart, "Nur Audio" and back, the ad blocker's switch: Lurk notes the place and names it. By
-    itself hls.js begins at 0 before the first picture, and goes back to where the picture had played before
-    as long as the place of a seek back has not come: on a slow line it first loaded a segment nobody waited
-    for. The beginning of a running broadcast's video is a step of its own: by its segments' own times it lies
-    some ms after 0, and for a place before it hls.js loads the end; Lurk moves such a seek to it.
+    network restart, "Nur Audio" and back, the ad blocker's switch, "Erneut versuchen": Lurk notes the place
+    and names it. By itself hls.js begins at 0 before the first picture, and goes back to where the picture had
+    played before as long as the place of a seek back has not come: on a slow line it first loaded a segment
+    nobody waited for. "Erneut versuchen" asks the player that failed, as the library remembers only what has
+    played, not a place that never came. The beginning of a running broadcast's video is a step of its own: by
+    its segments' own times it lies some ms after 0, and for a place before it hls.js loads the end; Lurk moves
+    such a seek to it. So is the end: told to start there, hls.js begins at 0. A video that has ended starts
+    again one second before its end and ends once more.
   - A fault at Twitch moves nobody (E39). Of a live stream hls.js leaves out a segment it has asked for often
     enough, then each of the next at its first failure. For a live stream that is right: the live edge moves
     on. In the video of a broadcast that still runs 40 s of 503 took the viewer hours ahead, to the end. While
