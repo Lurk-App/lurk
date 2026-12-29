@@ -168,8 +168,9 @@ All notable changes to Lurk are listed here. The format follows
 - A video could stand for good after two choices of quality in quick succession, or when a quality got no
   answer and the viewer chose another one meanwhile. It now plays on.
 - The video of a broadcast that still runs jumped ahead, often to its end, when Twitch answered with errors for
-  half a minute; it now goes on where it was. And it stood for good when the viewer went back to its very
-  beginning.
+  half a minute; it now goes on where it was, or shows the error when that lasts. Only a single segment that
+  Twitch no longer has is still left out, with its ten seconds; when the next one is missing as well, the error
+  shows, too. And the video stood for good when the viewer went back to its very beginning.
 - Turning the ad blocker off or on took a video back to where it had started, as "Nur Audio" did at its very
   beginning, and after a jump back over a slow line a change of quality could first load the old place. A
   video that had ended started from the beginning or from where it had started, and "Erneut versuchen" after

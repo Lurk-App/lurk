@@ -462,13 +462,21 @@ Built (stage 1, part 2):
     its segments' own times it lies some ms after 0, and for a place before it hls.js loads the end; Lurk moves
     such a seek to it. So is the end: told to start there, hls.js begins at 0. A video that has ended starts
     again one second before its end and ends once more.
-  - A fault at Twitch moves nobody (E39). Of a live stream hls.js leaves out a segment it has asked for often
-    enough, then each of the next at its first failure. For a live stream that is right: the live edge moves
-    on. In the video of a broadcast that still runs 40 s of 503 took the viewer hours ahead, to the end. While
-    hls.js deals with a segment that failed, such a video therefore counts as finished: hls.js asks for the
-    segment again and gives up, Lurk starts it again in place, and what lasts ends in the error screen
-    (E33). The price: a single segment that Twitch no longer has ends a running broadcast's video as it does
-    any other, where hls.js would have left out its ten seconds (seen 2026-12-29 with hls.js 1.7.4).
+  - A fault at Twitch moves nobody (E39), save for the two cases below. Of a live stream hls.js leaves out a
+    segment it has asked for often enough, then each of the next at its first failure. For a live stream
+    that is right: the live edge moves on. In the video of a broadcast that still runs 40 s of 503 took the
+    viewer hours ahead, to the end. While hls.js deals with a segment that failed, such a video therefore
+    counts as finished: hls.js asks for the segment again and gives up, Lurk starts it again in place, and
+    what lasts ends in the error screen (E33).
+  - A segment that Twitch no longer has (4xx) gets no restart, as none would bring it. In the video of a
+    broadcast that still runs it is left out once hls.js has asked for it for about 15 s, and costs its ten
+    seconds: an error screen would come over a video that can go on (E36). When the next one is missing as
+    well, more is wrong than one segment, and the error comes 45 to 55 s after the first failure, when at
+    most some 15 s are left to play. Known and left as they were: a single such segment ends any other
+    video, after about 15 s and with about half a minute still to play, and "Erneut versuchen" runs into it
+    again; and segments that come but cannot be read are still left out one after the other in a running
+    broadcast's video, which then may jump far (40 s of them took it from 300 to beyond 1200 s). All seen
+    2026-12-29 with hls.js 1.7.4 in fake time.
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
     seit" (VODs: length, date, views); the avatar's ring follows the stream. While a stream plays,
     title, category, viewers and uptime are asked again every 60 s, as on macOS, without restarting

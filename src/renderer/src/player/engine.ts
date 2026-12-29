@@ -180,17 +180,31 @@ const resetMediaSourceFlag = 16;
  * hls.js takes the video of a broadcast that still runs for a live stream. Of that it leaves a segment out once it
  * has asked for it often enough, then each of the next at its first failure: 40 s of errors at Twitch took the viewer
  * hours ahead. While hls.js deals with a segment that failed, such a video therefore counts as one that has ended:
- * the failure becomes fatal in the end, and Lurk starts hls.js again in place. hls.js makes this controller first, so
- * it hears of a failure before the one that decides.
+ * the failure becomes fatal in the end, and Lurk starts hls.js again in place. Only one that Twitch no longer has
+ * (4xx) is still left out after its last attempt, as nothing would bring it – but not the next one, too: then it is
+ * not about one segment. hls.js makes this controller first, so it hears of a failure before the one that decides.
  */
 class VideoErrorController extends ErrorController {
   constructor(hls: Hls) {
     super(hls);
-    hls.on(Hls.Events.ERROR, (_event, data) => {
+    let leftOut = NaN;
+    hls.on(Hls.Events.ERROR, (_event, { type, details, frag, response, errorAction }) => {
       const playlist = hls.latestLevelDetails;
-      if (data.details !== Hls.ErrorDetails.FRAG_LOAD_ERROR || !playlist?.live) return;
-      playlist.live = false;
-      queueMicrotask(() => (playlist.live = true));
+      if (details !== Hls.ErrorDetails.FRAG_LOAD_ERROR || !frag || !playlist?.live) return;
+      const isGone = classifyFatal({ type, details, code: response?.code, filtering: false }) === 'gone';
+      const { retryCount = 0, retryConfig } = errorAction ?? {};
+      const isLastAttempt = retryCount >= (retryConfig?.maxNumRetry ?? 0);
+      // hls.js asks for it again in another quality, and when the viewer goes back.
+      const isKnown = frag.sn === leftOut;
+      const leaveOut = isGone && (isKnown || (isLastAttempt && frag.sn !== leftOut + 1));
+      playlist.live = leaveOut;
+      queueMicrotask(() => {
+        playlist.live = true;
+        if (!leaveOut || isKnown || !frag.gap) return;
+        leftOut = Number(frag.sn);
+        // The next one has all its attempts, or half a minute without segments would end the video.
+        for (const level of hls.levels) level.fragmentError = 0;
+      });
     });
   }
 }

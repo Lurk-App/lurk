@@ -545,7 +545,8 @@ class PlayingVideo extends FakeVideo {
  * Five minutes of a video over a line of `speed` kB/s. The request number `lost` gets no answer, nor does
  * the first one for the init segment of `noInit`; at 100 s the viewer goes to `seek`. What is asked for from
  * `brokenFrom` until `brokenUntil` (s) cannot be read, and from `downFrom` until `downUntil` (s) every segment
- * gets a 503. It starts at `start`, and the broadcast may still be `running`.
+ * gets a 503, or another `downStatus`; those at the places `missing` always get a 404. It starts at `start`, and
+ * the broadcast may still be `running`.
  */
 async function playOver(
   speed: (seconds: number) => number,
@@ -557,6 +558,8 @@ async function playOver(
     brokenUntil = Infinity,
     downFrom = 0,
     downUntil = 0,
+    downStatus = 503,
+    missing = [] as number[],
     start = 0,
     running = false,
   } = {},
@@ -597,7 +600,8 @@ async function playOver(
       const isLost = asked.push(name) === lost;
       const place = numberIn(url);
       places.push(place);
-      if (now() >= downFrom && now() < downUntil) return { status: 503, data: null };
+      if (now() >= downFrom && now() < downUntil) return { status: downStatus, data: null };
+      if (missing.includes(place)) return { status: 404, data: null };
       const isBroken = now() >= brokenFrom && now() < brokenUntil;
       names.add(request);
       open.add(request);
@@ -841,6 +845,41 @@ it.each([
   const lasting = await playOver(() => 2000, { ...course, downUntil: Infinity });
   expect(lasting.told.map((event) => event.cause)).toEqual(['segmentsStalled']);
   expect(lasting.places.length).toBeLessThan(60);
+});
+
+// Nothing would bring it.
+it('one segment that Twitch no longer has costs its ten seconds in the video of a running broadcast', async () => {
+  const course = { start: 1805, running: true };
+  const { told, jumps, stood } = await playOver(() => 2000, { ...course, missing: [189] });
+  expect(told).toEqual([]);
+  expect(jumps.slice(1)).toEqual([[1890, 1900]]);
+  expect(stood).toBeLessThan(1);
+  // Back before it the viewer does not wait for it once more.
+  const again = await playOver(() => 2000, { ...course, missing: [189], seek: 1885 });
+  expect(again.told).toEqual([]);
+  expect(again.jumps.at(-1)).toEqual([1890, 1900]);
+  expect(again.stood).toBeLessThan(10);
+  // Two in a row are no lone segment: left out one by one they would take the viewer to the end.
+  const two = await playOver(() => 2000, { ...course, missing: [189, 190] });
+  expect(two.told.map((event) => event.cause)).toEqual(['fragLoadError']);
+  expect(two.jumps).toHaveLength(1);
+  expect(two.time).toBeGreaterThan(1885);
+});
+
+it.each([
+  ['', NaN, 1970],
+  [' after a seek back', 303, 310],
+])('40 s of 404 cost ten seconds in the video of a broadcast that still runs%s', async (_when, seek, to) => {
+  const course = { start: 1805, seek, running: true, downFrom: 95, downStatus: 404 };
+  const { told, jumps } = await playOver(() => 2000, { ...course, downUntil: 133 });
+  expect(told).toEqual([]);
+  expect(jumps.at(-1)![1]).toBe(to);
+  const lasting = await playOver(() => 2000, { ...course, downUntil: Infinity });
+  expect(lasting.told.map((event) => event.cause)).toEqual(['fragLoadError']);
+  expect(lasting.told[0]!.at).toBeGreaterThan(135);
+  expect(lasting.told[0]!.at).toBeLessThan(150);
+  expect(lasting.jumps).toHaveLength(1);
+  expect(lasting.told[0]!.place).toBeCloseTo(seek || lasting.time, 0);
 });
 
 // "Erneut versuchen" starts there. What has played ends before a place that never came.
