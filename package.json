@@ -29,7 +29,7 @@
     "package:dir": "npm run build && electron-builder --dir"
   },
   "dependencies": {
-    "hls.js": "1.7.4",
+    "hls.js": "1.7.5",
     "i18next": "27.2.11",
     "lucide-react": "1.87.0",
     "react": "19.3.1",
