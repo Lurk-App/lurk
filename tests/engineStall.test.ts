@@ -1489,8 +1489,14 @@ describe('a stream nobody can see', () => {
     expect(told[0]!.at).toBeCloseTo(900, 1);
   });
 
-  for (const answer of [404, 503, null]) {
-    it(`says that the stream is over when it ended meanwhile and its segments get ${answer ?? 'no answer'}`, async () => {
+  for (const [answer, what] of [
+    [404, 'get a 404'],
+    [503, 'get a 503'],
+    [null, 'are refused'],
+    ['silence', 'get no answer'],
+    ['unfinished', 'get an answer that never ends'],
+  ] as const) {
+    it(`says that the stream is over when it ended meanwhile and its segments ${what}`, async () => {
       endsAt = () => 300;
       segment = (seconds) => {
         seenVideo.loaded = { length: 1, start: () => 0, end: () => 200 };
