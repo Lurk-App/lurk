@@ -505,12 +505,22 @@ class PlayingVideo extends FakeVideo {
 /**
  * Five minutes of a video over a line of `speed` kB/s. The request number `lost` gets no answer, nor does
  * the first one for the init segment of `noInit`; at 100 s the viewer goes to `seek`. What is asked for from
- * `brokenFrom` (s) on cannot be read, and until `downUntil` (s) every segment gets a 503. It starts at `start`,
- * and the broadcast may still be `running`.
+ * `brokenFrom` until `brokenUntil` (s) cannot be read, and from `downFrom` until `downUntil` (s) every segment
+ * gets a 503. It starts at `start`, and the broadcast may still be `running`.
  */
 async function playOver(
   speed: (seconds: number) => number,
-  { lost = 0, noInit = '', seek = NaN, brokenFrom = Infinity, downUntil = 0, start = 0, running = false } = {},
+  {
+    lost = 0,
+    noInit = '',
+    seek = NaN,
+    brokenFrom = Infinity,
+    brokenUntil = Infinity,
+    downFrom = 0,
+    downUntil = 0,
+    start = 0,
+    running = false,
+  } = {},
 ) {
   startedAt = Date.now();
   const picture = new PlayingVideo();
@@ -523,6 +533,8 @@ async function playOver(
   /** The places of the segments asked for: 0 is the first one of the video. */
   const places: number[] = [];
   const names = new Set<string>();
+  /** When a playlist was asked for last. */
+  let readAt = 0;
   const open = new Set<string>();
   const inits = new Set<string>();
   let atOnce = 0;
@@ -530,6 +542,7 @@ async function playOver(
     ...twitch(false),
     playlist: async (url: string) => {
       const name = /(\w+)\.m3u8/.exec(url)![1]!;
+      readAt = now();
       return { status: 200, text: name === 'master' ? videoMaster : videoPlaylist(name, running) };
     },
     segment: async (url: string, request: string, onProgress: (loaded: number) => void) => {
@@ -544,8 +557,8 @@ async function playOver(
       const isLost = asked.push(name) === lost;
       const place = parseInt(url.split('/').at(-1)!);
       places.push(place);
-      if (now() < downUntil) return { status: 503, data: null };
-      const isBroken = now() >= brokenFrom;
+      if (now() >= downFrom && now() < downUntil) return { status: 503, data: null };
+      const isBroken = now() >= brokenFrom && now() < brokenUntil;
       names.add(request);
       open.add(request);
       atOnce = Math.max(atOnce, open.size);
@@ -567,7 +580,7 @@ async function playOver(
         cameBefore = came;
       }
       open.delete(request);
-      if (isBroken) return { status: 200, data: new Uint8Array(data.length) };
+      if (isBroken) return { status: 200, data: rubbish.slice() };
       picture.loaded(place);
       return { status: 200, data };
     },
@@ -575,7 +588,7 @@ async function playOver(
   };
   const told = await play('vod', 300, site, start);
   const { stood, place: time, jumps } = picture;
-  return { told, asked, places, names, atOnce, stood, time, jumps };
+  return { told, asked, places, names, atOnce, readAt, stood, time, jumps };
 }
 
 it.each([250, 200, 40])('a video over a line of %i kB/s starts and then plays without a stop', async (speed) => {
@@ -754,6 +767,30 @@ it('the video of a broadcast that still runs plays from its beginning when the v
   expect(askedSince(places, 0).slice(0, 3)).toEqual([0, 1, 2]);
   expect(time).toBeGreaterThan(190);
   expect(time).toBeLessThan(201);
+});
+
+// Of a live stream's segments hls.js leaves out those that failed, one after the other, up to its end.
+it.each([
+  ['', NaN, 1805],
+  [' after a seek back', 303, 303],
+])('a fault at Twitch moves nobody in the video of a broadcast that still runs%s', async (_when, seek, from) => {
+  const course = { start: 1805, seek, running: true, downFrom: 95 };
+  const { told, places, time, readAt } = await playOver(() => 2000, { ...course, downUntil: 133 });
+  expect(told).toEqual([]);
+  // A minute is loaded ahead.
+  expect(Math.max(...askedSince(places, from)) * segmentSeconds).toBeLessThan(time + 80);
+  expect(time).toBeGreaterThan(from + 150);
+  // The broadcast goes on, and with it the playlist.
+  expect(readAt).toBeGreaterThan(280);
+  const lasting = await playOver(() => 2000, { ...course, downUntil: Infinity });
+  expect(lasting.told.map((event) => event.cause)).toEqual(['segmentsStalled']);
+  expect(lasting.places.length).toBeLessThan(60);
+});
+
+// These it may leave out: asked for again, they would be no better.
+it('segments that cannot be read for a while are no failure in the video of a broadcast that still runs', async () => {
+  const course = { start: 1805, running: true, brokenFrom: 20, brokenUntil: 40 };
+  expect((await playOver(() => 2000, course)).told).toEqual([]);
 });
 
 // With minutes loaded in a low quality hls.js asks for the higher one only when they have nearly played.

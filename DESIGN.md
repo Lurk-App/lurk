@@ -459,6 +459,13 @@ Built (stage 1, part 2):
     as long as the place of a seek back has not come: on a slow line it first loaded a segment nobody waited
     for. The beginning of a running broadcast's video is a step of its own: by its segments' own times it lies
     some ms after 0, and for a place before it hls.js loads the end; Lurk moves such a seek to it.
+  - A fault at Twitch moves nobody (E39). Of a live stream hls.js leaves out a segment it has asked for often
+    enough, then each of the next at its first failure. For a live stream that is right: the live edge moves
+    on. In the video of a broadcast that still runs 40 s of 503 took the viewer hours ahead, to the end. While
+    hls.js deals with a segment that failed, such a video therefore counts as finished: hls.js asks for the
+    segment again and gives up, Lurk starts it again in place, and what lasts ends in the error screen
+    (E33). The price: a single segment that Twitch no longer has ends a running broadcast's video as it does
+    any other, where hls.js would have left out its ten seconds (seen 2026-12-29 with hls.js 1.7.4).
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
     seit" (VODs: length, date, views); the avatar's ring follows the stream. While a stream plays,
     title, category, viewers and uptime are asked again every 60 s, as on macOS, without restarting

@@ -36,6 +36,7 @@
 //   it; the second source and the ad-break switch's channels play the picture, as on macOS.
 
 import Hls, {
+  ErrorController,
   type ErrorData,
   type FragmentLoaderContext,
   type HlsConfig,
@@ -173,6 +174,25 @@ const stallTickMs = 2000;
 const segmentOnItsWay: readonly string[] = ['FRAG_LOADING', 'PARSING', 'PARSED'];
 /** hls.js's errorAction flag for an error it already answered with recoverMediaError (a const enum). */
 const resetMediaSourceFlag = 16;
+
+/**
+ * hls.js takes the video of a broadcast that still runs for a live stream. Of that it leaves a segment out once it
+ * has asked for it often enough, then each of the next at its first failure: 40 s of errors at Twitch took the viewer
+ * hours ahead. While hls.js deals with a segment that failed, such a video therefore counts as one that has ended:
+ * the failure becomes fatal in the end, and Lurk starts hls.js again in place. hls.js makes this controller first, so
+ * it hears of a failure before the one that decides.
+ */
+class VideoErrorController extends ErrorController {
+  constructor(hls: Hls) {
+    super(hls);
+    hls.on(Hls.Events.ERROR, (_event, data) => {
+      const playlist = hls.latestLevelDetails;
+      if (data.details !== Hls.ErrorDetails.FRAG_LOAD_ERROR || !playlist?.live) return;
+      playlist.live = false;
+      queueMicrotask(() => (playlist.live = true));
+    });
+  }
+}
 
 /** One of hls.js's default load policies, with requests without an answer retried too. */
 function retryingUnanswered(policy: LoadPolicy): LoadPolicy {
@@ -1250,7 +1270,9 @@ export class PlayerEngine {
             this.fallBack();
           }),
       }) as unknown as HlsConfig['pLoader'],
-      ...(this.isVideo ? { fLoader: segmentLoader() as unknown as HlsConfig['fLoader'] } : {}),
+      ...(this.isVideo
+        ? { fLoader: segmentLoader() as unknown as HlsConfig['fLoader'], errorController: VideoErrorController }
+        : {}),
     });
     this.hls = hls;
     const stallWatch = new StallWatch(!this.isVideo, Date.now());
