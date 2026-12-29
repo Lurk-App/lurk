@@ -473,12 +473,14 @@ Built (stage 1, part 2):
     broadcast that still runs it is left out once hls.js has asked for it for about 15 s, and costs its ten
     seconds: an error screen would come over a video that can go on (E36). When the next one is missing as
     well, more is wrong than one segment, and the error comes: in a video that plays 45 to 55 s after the
-    first failure, shortly before the picture runs out; later when Twitch takes its time to answer (80 s with
-    2 s for each answer) or when a low quality chosen by hand has loaded far ahead (about ten minutes).
-    Known and left as they were: a single such segment ends any other video, after about 15 s and with about
-    half a minute still to play, and "Erneut versuchen" runs into it again; and segments that come but cannot
-    be read are still left out one after the other in a running broadcast's video, which then may jump far
-    (40 s of them took it from 300 to beyond 1200 s). All seen 2026-12-29 with hls.js 1.7.4 in fake time.
+    first failure, in 1080p shortly before the picture runs out; later when Twitch takes its time to answer
+    (80 s with 2 s for each answer) or when a low quality chosen by hand has loaded far ahead (about ten
+    minutes). In lower qualities more is left to play (720p on "Automatisch": the error after 56 s, with 81 s
+    loaded). Known and left as they were: a single such segment ends any other video, after 15 to 25 s and
+    with about half a minute still to play in 1080p, almost two minutes in 720p, and "Erneut versuchen" runs
+    into it again; and segments that come but cannot be read are still left out one after the other in a running
+    broadcast's video, which then may jump far (on a fast line 6 s of them skipped more than an hour). All
+    seen 2026-12-29 with hls.js 1.7.4, in fake time but for the last.
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
     seit" (VODs: length, date, views); the avatar's ring follows the stream. While a stream plays,
     title, category, viewers and uptime are asked again every 60 s, as on macOS, without restarting

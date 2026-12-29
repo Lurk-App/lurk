@@ -497,9 +497,14 @@ class PlayingVideo extends FakeVideo {
   override get readyState(): number {
     return this.parts.length > 0 ? super.readyState : 0;
   }
+  /** What has played does not count: hls.js would take a segment for appended as soon as it has come. */
   override get buffered(): Buffered {
-    const { parts } = this;
-    return { length: parts.length, start: (n: number) => parts[n]![0], end: (n: number) => parts[n]![1] };
+    const { parts, time } = this;
+    return {
+      length: parts.length,
+      start: (n: number) => Math.max(parts[n]![0], Math.min(time, parts[n]![1])),
+      end: (n: number) => parts[n]![1],
+    };
   }
   get ended() {
     return this.time >= this.duration;
@@ -515,7 +520,7 @@ class PlayingVideo extends FakeVideo {
     this.seeking = false;
     return undefined;
   };
-  /** Segment `n` has come; the first one may be anywhere. The last is longer than the playlist says, as Twitch's are. */
+  /** Segment `n` has come; the first may be anywhere. The last is longer than the playlist says, as Twitch's are. */
   loaded = (n: number) => {
     const from = n * segmentSeconds;
     const to = from + segmentSeconds + (n === segmentCount - 1 ? 0.04 : 0);
@@ -878,12 +883,12 @@ it('one segment that Twitch no longer has costs its ten seconds in the video of 
   expect(again.told).toEqual([]);
   expect(again.jumps.at(-1)).toEqual([1890, 1900]);
   expect(again.stood).toBeLessThan(10);
-  // So does the next lone one.
-  const apart = await playOver(() => 2000, { ...course, missing: [189, 195] });
+  // So does the next lone one, also right after a segment that came.
+  const apart = await playOver(() => 2000, { ...course, missing: [189, 191] });
   expect(apart.told).toEqual([]);
   expect(apart.jumps.slice(1)).toEqual([
     [1890, 1900],
-    [1950, 1960],
+    [1910, 1920],
   ]);
   // Two in a row are no lone segment: left out one by one they would take the viewer to the end.
   const two = await playOver(() => 2000, { ...course, missing: [189, 190] });
