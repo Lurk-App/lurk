@@ -2250,13 +2250,16 @@ musl
 --------------------------------------------------------------------------------
 
 Version: 1.2.5, inferred
-Licence: MIT
+Licence: MIT, with parts under licences of their own (see the text)
 Source: https://musl.libc.org
 File: inside the AppImage's start program
 
 Authors: Rich Felker and others. By the start program's date it is Alpine
 Linux's package 1.2.5-r9. The text is Debian's copy of musl's file COPYRIGHT
 for 1.2.5.
+
+Missing here: the notices and licence texts in musl's source files that this
+text speaks of.
 
 musl as a whole is licensed under the following standard MIT license:
 
@@ -2769,7 +2772,7 @@ Source: https://gitlab.gnome.org/GNOME/libnotify
 File: usr/lib/libnotify.so.4
 File: usr/lib/libnotify.so.4.0.0
 
-Authors: Christian Hammond, John Palmieri, Christian Persch, Mike Hearn and
+Copyright: Christian Hammond, John Palmieri, Christian Persch, Mike Hearn and
 Red Hat, Inc. By the archive's date it is Ubuntu's package
 0.7.7-3ubuntu0.18.04.1, https://launchpad.net/ubuntu/bionic/+source/libnotify.
 The first text is Ubuntu's copyright file for that package, the second the
@@ -3322,9 +3325,9 @@ Source: https://gitlab.gnome.org/Archive/gconf
 File: usr/lib/libgconf-2.so.4
 File: usr/lib/libgconf-2.so.4.1.5
 
-Authors: Havoc Pennington, Red Hat Inc., the Free Software Foundation,
-Matthias Clasen, Novell, Mark McLoughlin and Sun Microsystems. By the
-archive's date it is Ubuntu's package 3.2.6-4ubuntu1,
+Authors: Havoc Pennington and many others. Copyright: Red Hat Inc., the Free
+Software Foundation, Matthias Clasen, Novell, Mark McLoughlin and Sun
+Microsystems. By the archive's date it is Ubuntu's package 3.2.6-4ubuntu1,
 https://launchpad.net/ubuntu/bionic/+source/gconf. The first text is Ubuntu's
 copyright file for that package. Version 2 of the LGPL is still called
 "Library General Public License".
@@ -3856,11 +3859,12 @@ Source: https://launchpad.net/libindicator
 File: usr/lib/libindicator3.so.7
 File: usr/lib/libindicator3.so.7.0.0
 
-Authors: Ted Gould and Canonical Ltd. By the archive's date it is Ubuntu's
+Copyright: Ted Gould and Canonical Ltd. By the archive's date it is Ubuntu's
 package 16.10.0+18.04.20180321.1-0ubuntu1,
 https://launchpad.net/ubuntu/bionic/+source/libindicator. This is Ubuntu's
-copyright file for that package. The text of the GPL, version 3, is the one of
-Lurk's own licence, beside this file.
+copyright file for that package. It names version 3 without "or later". The
+text of the GPL, version 3, is the one of Lurk's own licence, beside this
+file.
 
 Format-Specification: http://svn.debian.org/wsvn/dep/web/deps/dep5.mdwn?op=file&rev=135
 Name: libindicator
@@ -3894,10 +3898,12 @@ Copyright: Canonical Ltd. Upstream maintainer: Ted Gould. By the archive's
 date it is Ubuntu's package 12.10.1+18.04.20200408.1-0ubuntu1,
 https://launchpad.net/ubuntu/bionic/+source/libappindicator. The first text is
 Ubuntu's copyright file for that package. It puts the library under the GPL,
-version 3, but for a few files under the LGPL, version 2.1. The project's page
-on Launchpad names the LGPL, versions 2.1 and 3. The LGPL, version 3, adds to
-the GPL, version 3, whose text is the one of Lurk's own licence, beside this
-file.
+version 3, but these files under the LGPL, version 2.1: the Python bindings
+and, in the folder src, app-indicator.c, app-indicator.h,
+app-indicator-enum-types.c and app-indicator-enum-types.h.in. It says "or
+later" for neither. The project's page on Launchpad names the LGPL, versions
+2.1 and 3. The LGPL, version 3, adds to the GPL, version 3, whose text is the
+one of Lurk's own licence, beside this file.
 
 Format-Specification: http://wiki.debian.org/Proposals/CopyrightFormat
 Upstream-Name: libappindicator
@@ -4108,16 +4114,17 @@ http://stackoverflow.com/questions/24595887.
 NSIS 3.04
 --------------------------------------------------------------------------------
 
-Licence: zlib/libpng, but for two of its modules
+Licence: zlib/libpng, with exceptions (see the text)
 Source: https://github.com/NSIS-Dev/nsis/tree/v304
 File: the installer itself
 File: Uninstall Lurk.exe
 
-Authors: Nullsoft and contributors. electron-builder calls its copy 3.0.4.1;
-the text is the file COPYING of that copy. The module for bzip2 is under the
-bzip2 licence, the one for LZMA under the Common Public License 1.0 with a
-special exception. electron-builder lets NSIS compress with zlib, so these two
-are probably not in the installer. NSIS's own plug-ins System, nsExec and
+Copyright: "Contributors", says NSIS's file COPYING; its source file api.h
+says "Nullsoft and Contributors". electron-builder calls its copy 3.0.4.1; the
+text is the file COPYING of that copy. The module for bzip2 is under the bzip2
+licence, the one for LZMA under the Common Public License 1.0 with a special
+exception. electron-builder lets NSIS compress with zlib, so these two are
+probably not in the installer. NSIS's own plug-ins System, nsExec and
 nsDialogs are in it.
 
 COPYRIGHT
