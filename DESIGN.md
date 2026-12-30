@@ -515,7 +515,10 @@ Built (stage 1, part 2):
       after it; that they come as described needs a look by hand, with the display on (with it off, a hidden
       window counts as visible too). Windows and Linux are not checked.
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
-    seit" (VODs: length, date, views); the avatar's ring follows the stream. While a stream plays,
+    seit" (VODs: length, date, views); the avatar's ring follows the stream. Names and numbers stand in one line,
+    as on macOS. Where it is too short, the uptime gives way first, then both names, each with "…", so that
+    the number of viewers stays whole, also in the smallest window. Only a wider sidebar there takes room from
+    the number, too: the names keep enough to be clicked (calculated, not measured). While a stream plays,
     title, category, viewers and uptime are asked again every 60 s, as on macOS, without restarting
     the stream; a failed answer changes nothing and shows nothing. Offline: avatar 80, "ist gerade
     offline", "Vergangene Übertragungen ansehen" – also for a live channel whose playlist Twitch no

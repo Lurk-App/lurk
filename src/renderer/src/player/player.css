@@ -466,10 +466,20 @@
   color: var(--text-tertiary);
 }
 
+/* In a small window not everything fits. A button that may not cut its text never gets narrower than it, and the
+   names left the numbers no room at all. */
+.info-line .link,
 .info-details {
-  color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* The uptime goes first, then the names: 9ch hold a number of viewers with six digits and the "…" in every font
+   tried. 12ch stay for the names and the dots, so that both links can be clicked beside the widest sidebar, too. */
+.info-details {
+  flex: 1;
+  min-width: min(9ch, 100% - 12ch);
+  color: var(--text-secondary);
 }
 
 /* Banners with buttons (the raid, the ad-break switch) have no width limit of their own and let
