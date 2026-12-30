@@ -24,7 +24,9 @@ const german = async (page: Page) => (await page.evaluate(() => document.documen
 /**
  * Vouches for a check's message that is built from values: GitHub's public log prints a message only if it
  * stands in quotes in the tour's code or came through here (publicLog.ts). For numbers, times and words of
- * Lurk's or the tour's own – never for a name, a title, an address or anything else from Twitch.
+ * Lurk's or the tour's own – never for a name, a title, an address or anything else from Twitch. The one
+ * exception is hostsOf (publicLog.ts), only in steps that lead every host to this computer and know no
+ * real channel.
  */
 export function publicText(text: string): string {
   test.info().annotations.push({ type: publicTextType, description: text });

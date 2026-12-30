@@ -43,7 +43,9 @@ lie in the run's artifact `tour-<system>`. To see on your own machine what the l
 - Give a check a message when its line does not say enough: `expect(value, 'what is checked')`. Text
   in plain quotes is printed as it stands.
 - A message built from values is printed only if it goes through `publicText` (`tour/live.ts`). It
-  is for numbers and words of Lurk's own – never for a channel, a title or an address.
+  is for numbers and words of Lurk's own – never for a channel, a title or an address. The one
+  exception is the names of hosts from `hostsOf` (`tour/publicLog.ts`), only in steps that lead every
+  host to this computer and know no real channel.
 
 CI runs the same on Windows and Linux. Lurk runs on Macs with an Apple chip only, and macOS is
 checked on such a Mac: `npm run check` and `npm run tour` before every merge. **A pull request is
