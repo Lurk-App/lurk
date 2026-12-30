@@ -1364,6 +1364,8 @@ function InfoStrip({
   details: string | null;
   open(route: Route): void;
 }) {
+  // "123.456", "2:03:04": in an element of its own, as it is the last to give way (player.css).
+  const [number = ''] = details?.split(' ', 1) ?? [];
   return (
     <div className="info-strip">
       <Avatar url={channel?.profileImageURL ?? null} size={42} live={live} />
@@ -1391,7 +1393,10 @@ function InfoStrip({
           {details ? (
             <>
               <span className="info-dot">·</span>
-              <span className="info-details">{details}</span>
+              <span className="info-details">
+                <span className="info-number">{number}</span>
+                <span className="info-rest">{details.slice(number.length)}</span>
+              </span>
             </>
           ) : null}
         </p>

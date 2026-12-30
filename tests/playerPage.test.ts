@@ -61,7 +61,7 @@ class FakeNode extends EventTarget {
     return document;
   }
   get textContent(): string {
-    return this.nodeValue + this.children.map((child) => child.textContent).join(' ');
+    return this.nodeValue + this.children.map((child) => child.textContent).join('');
   }
   set textContent(value: string) {
     this.children = value ? [new FakeNode(3, '#text', value)] : [];
