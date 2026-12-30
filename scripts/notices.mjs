@@ -448,16 +448,18 @@ export function notices(root) {
 /** @param {{ title: string, about: string, entries: Entry[] }[]} sections */
 function compose(sections) {
   const rule = '-'.repeat(80);
-  /** The heading each text stands under: the same text is there once. @type {Map<string, string>} */
+  /** Where each text stands: the same text is there once. @type {Map<string, string>} */
   const printed = new Map();
   /** @param {Entry} entry */
   const body = ({ heading, lines, texts }) => [
     `${rule}\n${heading}\n${rule}`,
     lines.join('\n'),
-    ...texts.map((text) => {
+    ...texts.map((text, index) => {
       const above = printed.get(text);
-      if (!above) printed.set(text, heading);
-      return above ? wrap(`The text is the same as under "${above}".`) : text;
+      if (above) return wrap(`The text is the same as under ${above}.`);
+      // Where an entry has several texts, its name alone does not say which one is meant.
+      printed.set(text, `"${heading}"${texts.length > 1 ? ` (text ${index + 1} of ${texts.length})` : ''}`);
+      return text;
     }),
   ];
   const parts = [

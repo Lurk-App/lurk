@@ -170,6 +170,26 @@ describe('the notices', () => {
     expect(text).toContain('The text is the same as under "helper".');
   });
 
+  it('say which text they mean where the entry above has several', () => {
+    const changed = write(({ list }) => (list.bundles.player.contains[0]!['texts'] = ['inner.txt', 'helper.txt']));
+    const { text, problems } = notices(changed);
+    expect(problems).toEqual([]);
+    expect(text).toContain('The text is the same as under "inner 1.0.0" (text 2 of 2).');
+    expect(text.split('Helper, copyright 2021 Hal')).toHaveLength(2);
+  });
+
+  it('break no long line of a text, and keep two texts apart when the first has no last line end', () => {
+    const long = `Inner  \n\n   1. ${'The origin  must not be misrepresented; '.repeat(40)}\n\n\n   2. ${apache}.`;
+    const changed = write(({ files, list }) => {
+      files['licenses/inner.txt'] = long;
+      list.texts['inner.txt'].sha256 = sha256(long);
+      list.bundles.player.contains[0]!['texts'] = ['inner.txt', 'helper.txt'];
+    });
+    const { text, problems } = notices(changed);
+    expect(problems).toEqual([]);
+    expect(text).toContain(`\n\n${long}\n\nHelper, copyright 2021 Hal\n\n`);
+  });
+
   it('tell a version that is only inferred from one that somebody states', () => {
     expect(text).toMatch(/\nlibmade\n-+\n\nVersion: 1\.2, inferred\nLicence: MIT\n[^]*\nBy its date it is 1\.2\.\n/);
   });
@@ -588,6 +608,17 @@ describe('THIRD_PARTY_NOTICES.txt', () => {
       .split(/\r?\n\r?\n/)
       .filter((lines) => lines.startsWith('Missing here:') && lines.includes('the version of'));
     expect(said).toHaveLength(parts.length);
+  });
+
+  it('holds every text of licenses/ word for word, and once', () => {
+    const file = readFileSync('THIRD_PARTY_NOTICES.txt', 'utf8').replaceAll('\r\n', '\n');
+    const names = readdirSync('licenses').filter((name) => name !== 'parts.json');
+    expect(names.length).toBeGreaterThan(0);
+    for (const name of names) {
+      const text = readFileSync(join('licenses', name), 'utf8').replaceAll('\r\n', '\n');
+      // Without the empty lines before and after it.
+      expect(file.split(`\n\n${text.replace(/^\s*\n/, '').trimEnd()}\n`), name).toHaveLength(2);
+    }
   });
 
   it('names the code that no licence file in node_modules shows', () => {

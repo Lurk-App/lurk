@@ -889,7 +889,7 @@ THE SOFTWARE.
 Licence: Apache-2.0
 Source: https://github.com/streaming-video-technology-alliance/common-media-library
 
-The text is the same as under "@svta/cml-id3 1.0.6".
+The text is the same as under "@svta/cml-id3 1.0.6" (text 1 of 2).
 
 Streaming Video Technology Alliance Common Media Library Copyright (c) 2023
 Streaming Video Technology Alliance
@@ -3762,7 +3762,7 @@ The text is the same as under "GConf".
 
 The text is the same as under "libfuse 3.15.0".
 
-The text is the same as under "libappindicator".
+The text is the same as under "libappindicator" (text 2 of 2).
 
 --------------------------------------------------------------------------------
 StrContains 1.0
