@@ -54,7 +54,7 @@ tests/         offline tests
 tour/          the clicked-through tour with screenshots
 build/         icons and installer settings
 licenses/      licence texts of the work of others, and the list of it
-scripts/       writes and checks THIRD_PARTY_NOTICES.txt
+scripts/       writes and checks THIRD_PARTY_NOTICES.txt, checks the packaged app
 ```
 
 ## License

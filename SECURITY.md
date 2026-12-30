@@ -19,7 +19,8 @@ Until 1.0, only the latest preview version gets fixes.
 
 ## What Lurk does to stay safe
 
-- The interface runs sandboxed, with context isolation and without Node.
+- The interface runs sandboxed, with context isolation and without Node. The AppImage has
+  [an exception on some Linux systems](#the-appimage-on-linux-sometimes-without-chromiums-sandbox).
 - A strict Content-Security-Policy: scripts only from the app itself, no `eval`, no inline code.
 - Text from outside is inserted as text, never as HTML (enforced by lint rules).
 - The interface talks to the main process only through a small, typed bridge, and the main process
@@ -33,6 +34,23 @@ Until 1.0, only the latest preview version gets fixes.
   (the pages' and the main process's alike). Its filter lists live on your computer; none is
   downloaded. Your own filters are a text file in the data folder; Lurk reads them as uBlock
   syntax and never runs them as code.
+
+## The AppImage on Linux: sometimes without Chromium's sandbox
+
+Chromium's sandbox keeps a page that someone has taken over away from your files and other programs.
+On Linux it needs what the system calls unprivileged user namespaces, and some systems do not allow
+them to every program: Ubuntu 24.04, for example. There the AppImage starts Lurk with `--no-sandbox`,
+so without this protection, and Lurk does not say so in its window. It would not start at all
+otherwise.
+
+- To see whether your system is one of them, run `unshare -Ur true` in a terminal. If it answers with
+  an error, or if the command is missing, the AppImage starts Lurk without Chromium's sandbox.
+- Everything else in the list above does not depend on it.
+- The start script inside the AppImage decides this at every start; it comes from electron-builder,
+  the tool that packs Lurk. Lurk's menu entry does not ask for `--no-sandbox`, and GitHub checks that
+  in every package.
+- An AppImage cannot give itself the permission. A package that the system installs can; there is none
+  yet.
 
 ## "Von Twitch übernehmen" (your Twitch follows)
 

@@ -127,7 +127,13 @@ npm run notices
   - _Electron:_ look up the Chromium version in Electron's release notes, and whether the app holds
     a library that `LICENSES.chromium.html` does not name.
   - _Another set of tools in `electron-builder.yml`:_ look up what it puts into the installer, and
-    describe that.
+    describe that. For the AppImage, `npm run package:check` lists it.
+
+`npm run package:check` looks into what `npm run package` has just made: the licences and the notices
+are in it, `node_modules` is not, and the notices name every framework of the Mac app and every
+library that the AppImage adds. CI runs it on Windows and Linux and then starts the packaged app. It
+does not package for macOS: when Electron or the packaging changes, run `npm run package:dir` and
+then the check on a Mac.
 
 Never edit `THIRD_PARTY_NOTICES.txt` by hand, and never write a licence text from memory. If a text
 or a certainty is missing, say so in `missing`: it is then printed for everyone to see.
@@ -168,9 +174,9 @@ GitHub Actions builds every release (`.github/workflows/release.yml`), never a p
    ```
 
 3. The workflow checks that the tag matches `package.json`, builds the files on macOS (for Macs with
-   an Apple chip), Windows and Linux, and creates a **draft** release with them, `SHA256SUMS.txt`,
-   and the notes from `.github/release-notes.md` followed by the version's changelog section.
-   Versions before 1.0 are marked as pre-releases.
+   an Apple chip), Windows and Linux, looks into them (`npm run package:check`), and creates a
+   **draft** release with them, `SHA256SUMS.txt`, and the notes from `.github/release-notes.md`
+   followed by the version's changelog section. Versions before 1.0 are marked as pre-releases.
 4. Read the draft, try the files on the systems you have (the DMG always on a Mac with an Apple
    chip), then publish it.
 

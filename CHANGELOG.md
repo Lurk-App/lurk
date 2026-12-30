@@ -57,6 +57,8 @@ All notable changes to Lurk are listed here. The format follows
   app. The genre called exactly like the text comes first, so that "Shooter" with Return does not choose
   "Egoshooter", as it does there. Screen readers hear "Genre-Filter", not "Tag-Filter".
 - A category's page: a search for the tags streamers give, as on Entdecken and in the macOS app.
+- The installed app holds the text of Lurk's licence and the notices of everything from others in it
+  (LICENSE.txt, THIRD_PARTY_NOTICES.txt), and the release notes name the licence and the source.
 
 ### Changed
 
@@ -109,6 +111,9 @@ All notable changes to Lurk are listed here. The format follows
   ad blocker's switch, the quality, "Nur Audio" (the window keeps the last picture while the sound
   plays on), the second source, the ad-break switch, a hidden ad break, the way back from a failed
   second source, the unfiltered start after the filter failed, "Erneut versuchen".
+- On Linux the AppImage's menu entry no longer switches Chromium's sandbox off. Where the system does not
+  allow that sandbox, Ubuntu 24.04 for example, Lurk still runs without it, and SECURITY.md now says so.
+- The installed app is about 66 MB smaller: packages that it never loaded are no longer in it.
 
 ### Fixed
 
