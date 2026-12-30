@@ -393,7 +393,7 @@ describe('the start of a packed Lurk', () => {
 
 describe('the files of the packaging', () => {
   // The SHA-256 of the newer tools' libraries come from the first run of package:check on Linux, which is an error
-  // until they are in the list. From then on none may be missing here either.
+  // while one is missing. Here "none yet" passes until then: the commit that adds them takes it out.
   it('know every library of the AppImage by its name, and all of them by their SHA-256 or none yet', () => {
     const list = JSON.parse(readFileSync('licenses/parts.json', 'utf8')) as {
       installers: { parts: { files?: string[]; sha256?: string }[] }[];
