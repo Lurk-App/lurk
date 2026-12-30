@@ -64,9 +64,9 @@ const openHermes = () => hermes.filter((connection) => !connection.socket.isClos
 
 /**
  * The minute's question about the playing channel, rewritten while set: 'ended' says the stream
- * ended, 'marker' gives the stream a marked title.
+ * ended, 'marker' gives the stream a marked title and a category of its own.
  */
-type Refresh = { login: string; mode: 'ended' | 'marker'; title: string; rewritten: number };
+type Refresh = { login: string; mode: 'ended' | 'marker'; title: string; category: string; rewritten: number };
 /**
  * Usher's playlist requests in order: the channel, Twitch's player_type, fast_bread, the video
  * variants of Twitch's answer (audio only has no height), and the address of its audio-only variant
@@ -167,7 +167,7 @@ test.beforeAll(async () => {
       }
       const refresh = state.refresh;
       if (!refresh || url.host !== 'gql.twitch.tv' || !response.ok) return response;
-      type User = { login?: string; stream?: { title?: string; previewImageURL?: string } | null };
+      type User = { login?: string; stream?: { title?: string; previewImageURL?: string; game?: unknown } | null };
       const body = (await response
         .clone()
         .json()
@@ -177,7 +177,10 @@ test.beforeAll(async () => {
       // not the search's for the same channel.
       if (user?.login !== refresh.login || !user.stream?.previewImageURL || !('lastBroadcast' in user)) return response;
       if (refresh.mode === 'ended') user.stream = null;
-      else user.stream.title = refresh.title;
+      else {
+        user.stream.title = refresh.title;
+        user.stream.game = { id: '0', name: refresh.category, displayName: refresh.category };
+      }
       refresh.rewritten += 1;
       return new Response(JSON.stringify(body), {
         status: response.status,
@@ -829,6 +832,7 @@ test('a minute on, an answer that the stream ended leaves the chat and the bar',
       login,
       mode: 'ended',
       title: '',
+      category: '',
       rewritten: 0,
     };
   }, who);
@@ -856,15 +860,33 @@ test('a minute on, an answer that the stream ended leaves the chat and the bar',
   await expect.poll(() => openHermes().length).toBe(1);
 });
 
+/** As long as real ones get: whether the strip has room for everything must not hang on what is on at Twitch. */
+const longCategory = 'A made-up category with a long name';
+
+/** The strip under the picture for GitHub's public log: sizes, yes or no, and nothing it says. */
+const stripSizes = () =>
+  page.evaluate(() => {
+    const width = (element: Element) => `${Math.round(element.getBoundingClientRect().width)} px`;
+    const [strip, line, details] = ['strip', 'line', 'details'].map((name) => document.querySelector(`.info-${name}`));
+    if (!strip || !line) return `no strip in a window of ${window.innerWidth} px`;
+    const drawn = details?.checkVisibility({ visibilityProperty: true }) ? 'drawn' : 'not drawn';
+    const numbers = details ? `the numbers ${width(details)} of ${details.scrollWidth} px, ${drawn}` : 'no numbers';
+    return `window ${window.innerWidth} px, strip ${width(strip)}, its line ${width(line)}, ${numbers}`;
+  });
+
 test('the next minute brings the stream back with its new title, without a new session', async () => {
   const strip = page.locator('.info-strip');
   const marker = `Lurk tour ${Date.now()}`;
-  await refreshSwitch({ mode: 'marker', title: marker, rewritten: 0 });
+  await refreshSwitch({ mode: 'marker', title: marker, category: longCategory, rewritten: 0 });
   try {
     await expect(page.locator('.info-title')).toHaveText(marker, { timeout: 80_000 });
     // The ring and the viewers are back with the stream.
     await expect(strip.locator('.avatar')).toHaveClass(/avatar-live/);
-    await expect(strip.locator('.info-details')).toBeVisible();
+    await expect(strip.locator('.info-details'))
+      .toBeVisible()
+      .catch(async (cause: unknown) => {
+        throw new Error(publicText(await stripSizes()), { cause });
+      });
     // The same session plays on: no second question about the channel, the picture runs, no failure.
     await page.waitForTimeout(3_000);
     expect(await refreshSwitch({})).toBe(1);
@@ -878,6 +900,28 @@ test('the next minute brings the stream back with its new title, without a new s
     await app.evaluate(() => {
       (globalThis as unknown as { tourHttps: TourHttps }).tourHttps.refresh = null;
     });
+  }
+});
+
+test('in the smallest window the strip still says how many watch, beside a long category', async () => {
+  // The step before has just put it there; it stays until the next minute's answer.
+  await expect(page.locator('.info-line .link').nth(1)).toHaveText(longCategory);
+  const own = await app.browserWindow(page);
+  const usual = await own.evaluate((win) => win.getContentSize());
+  await own.evaluate((win) => win.setContentSize(980, 620));
+  try {
+    // A scaled display may round by a pixel.
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(981);
+    // The number is whole when it has room together with the "…" that stands for the rest.
+    const missing = await page.locator('.info-details').evaluate((details) => {
+      const context = document.createElement('canvas').getContext('2d')!;
+      context.font = getComputedStyle(details).font;
+      const [number] = details.textContent!.split(' ');
+      return context.measureText(`${number}…`).width - details.getBoundingClientRect().width;
+    });
+    expect(missing, publicText(await stripSizes())).toBeLessThanOrEqual(0);
+  } finally {
+    await own.evaluate((win, size) => win.setContentSize(size[0]!, size[1]!), usual);
   }
 });
 
