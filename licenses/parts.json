@@ -197,9 +197,9 @@
           "license": "LGPL-2.1 (the library), GPL-2.0 (the project's other files)",
           "source": "https://github.com/libfuse/libfuse/tree/fuse-3.15.0",
           "files": ["inside the AppImage's start program"],
-          "about": "The AppImage project changes it with its patch https://github.com/AppImage/type2-runtime/blob/20251108/patches/libfuse/mount.c.diff. The first text is libfuse's file LICENSE. It puts the library (the folders include and lib, and meson.build) under the LGPL, version 2.1, and all other files under the GPL, version 2. The start program is linked with the library; nobody has looked whether anything of the other files is in it. The text of the GPL, version 2, is not here.",
+          "about": "The AppImage project changes it with its patch https://github.com/AppImage/type2-runtime/blob/20251108/patches/libfuse/mount.c.diff. The first text is libfuse's file LICENSE. It puts the library (the folders include and lib, and meson.build) under the LGPL, version 2.1, and all other files under the GPL, version 2. The start program is linked with the library; nobody has looked whether anything of the other files is in it.",
           "texts": ["libfuse-3.15.0-LICENSE.txt", "LGPL-2.1.txt"],
-          "missing": "the names of its authors."
+          "missing": "the names of its authors, and the text of the GPL 2 for the project's other files."
         },
         {
           "name": "squashfuse",

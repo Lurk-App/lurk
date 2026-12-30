@@ -1682,10 +1682,10 @@ https://github.com/AppImage/type2-runtime/blob/20251108/patches/libfuse/mount.c.
 The first text is libfuse's file LICENSE. It puts the library (the folders
 include and lib, and meson.build) under the LGPL, version 2.1, and all other
 files under the GPL, version 2. The start program is linked with the library;
-nobody has looked whether anything of the other files is in it. The text of
-the GPL, version 2, is not here.
+nobody has looked whether anything of the other files is in it.
 
-Missing here: the names of its authors.
+Missing here: the names of its authors, and the text of the GPL 2 for the
+project's other files.
 
 The following files may be used under the terms of the GNU Lesser
 General Public License, version 2.1 ("LGPL"):
