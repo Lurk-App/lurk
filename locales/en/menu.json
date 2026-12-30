@@ -1,5 +1,6 @@
 {
   "about": "About Lurk",
+  "licences": "Licences …",
   "settings": "Settings …",
   "customize": "Customize Lurk …",
   "services": "Services",
@@ -28,6 +29,8 @@
   "help": "Help",
   "settingsWindowTitle": "Settings",
   "followsWindowTitle": "Import Twitch Follows",
+  "licencesWindowTitle": "Licences",
+  "chromiumLicencesWindowTitle": "Chromium Licences",
   "closeWindow": "Close Window",
   "resetTitle": "Reset the appearance to the default?",
   "resetDetail": "Dark, Graphite and Lurk violet – as after installing.",
@@ -76,5 +79,8 @@
   "libraryUnsavedDetail": "Nothing has changed. Please check whether the disk is full or the file is locked, then try again. You find Lurk's folder in the settings under “Data”.",
   "unsavedTitle": "Not saved yet",
   "unsaved": "Lurk could not write {{file}} and tries again with the next change and when it quits.",
-  "aboutNotice": "Lurk is an independent, unofficial project, not affiliated with Twitch, Kick or YouTube."
+  "aboutNotice": "Lurk is an independent, unofficial project, not affiliated with Twitch, Kick or YouTube.",
+  "aboutLicence": "Free software under GPL-3.0-or-later, without warranty to the extent the law permits.",
+  "chromiumLicencesMissingTitle": "Lurk cannot find Chromium's licences",
+  "chromiumLicencesMissing": "The file LICENSES.chromium.html belongs to every installation of Lurk. Please install Lurk again."
 }

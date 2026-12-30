@@ -91,6 +91,8 @@ export const Channel = {
   followsConfirm: 'follows:confirm',
   followsRetry: 'follows:retry',
   followsClose: 'follows:close',
+  licencesOpenSource: 'licences:open-source',
+  licencesOpenChromium: 'licences:open-chromium',
   blockerState: 'blocker:state',
   blockerChanged: 'blocker:changed',
   blockerSaveFilters: 'blocker:save-filters',
@@ -274,6 +276,13 @@ export interface LurkApi {
     confirm(): void;
     retry(): void;
     close(): void;
+  };
+  /** The window "Lizenzen …". Both ways out are fixed in the main process: the page names no address. */
+  licences: {
+    /** Lurk's source on GitHub, in the system browser. */
+    openSource(): void;
+    /** Chromium's own page of its licences, in a window without this bridge. */
+    openChromium(): void;
   };
   twitch: {
     search(term: string): Promise<SearchResults>;

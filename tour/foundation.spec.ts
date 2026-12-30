@@ -58,6 +58,7 @@ test('the page has no Node, only the bridge', async () => {
       'subscriptions',
       'blocker',
       'follows',
+      'licences',
       'library',
       'data',
       'browse',

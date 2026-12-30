@@ -6,6 +6,7 @@ import { app, nativeTheme, session } from 'electron';
 import path from 'node:path';
 import { describeApp } from './about';
 import { registerIpc } from './ipc';
+import { chromiumLicencesFile } from './licences';
 import { installMenu } from './menu';
 import { followHistorySetting, guardNetwork, settleCache } from './network';
 import { handleAppScheme, registerAppScheme } from './protocol';
@@ -98,7 +99,7 @@ if (!app.requestSingleInstanceLock()) {
     // "Wie das System": a system switch changes the window backgrounds too.
     nativeTheme.on('updated', refreshBackgrounds);
 
-    handleAppScheme(session.defaultSession, path.join(import.meta.dirname, '../renderer'));
+    handleAppScheme(session.defaultSession, path.join(import.meta.dirname, '../renderer'), chromiumLicencesFile());
     followHistorySetting();
     // The first request of a start.
     liveMonitor.start();

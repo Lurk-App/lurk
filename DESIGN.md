@@ -45,6 +45,9 @@ All colours live in `src/shared/theme.ts` and reach the interface as CSS variabl
   ≥ 7 : 1 and tertiary text ≥ 4.5 : 1 on the canvas and the sidebar; every accent preset ≥ 3 : 1 on
   the canvas and against white button text. A custom accent is darkened until white text on it
   reaches 3 : 1, and is 18 % darker still on light surfaces.
+- **Forced colours** (contrast themes on Windows) take every background and shadow away. The segmented control's
+  choice would not show then, so it takes the system's own pair for a selection (`Highlight`, `HighlightText`).
+  The rest of Lurk has not been looked through for this yet.
 - **Sidebar (decided 2026-11-23):** the sidebar has the canvas colour and a hairline on its right
   edge. A tint like the macOS sidebar material pushed small text below the contrast rules above.
 
@@ -70,8 +73,8 @@ decorative (hidden from screen readers) unless they are the only label of a cont
   never larger than the screen, at least 980 × 620.
   - At the next start, and when it is opened again, the window comes back where it was left, in its
     size, as on macOS; so does the settings window to its place, as on macOS (part 9b, `window.json`,
-    `@shared/windowFrame.ts`). The import window always opens centred.
-  - Closed while the settings or the import window stays open, the main window comes back when Lurk is
+    `@shared/windowFrame.ts`). The import window and the two of "Lizenzen …" always open centred.
+  - Closed while another of Lurk's windows stays open, the main window comes back when Lurk is
     started once more, and on macOS also with a click on the Dock icon.
   - Lurk's own rules for a place that no longer fits (the macOS app leaves this to the system): also
     partly off the screen the window stays where somebody put it, as long as its title bar can be
@@ -259,18 +262,20 @@ Built (stage 1, part 2):
       For a single one it asks "1 Abo entfernen?" (the macOS app: "Alle 1 Abos entfernen?").
     - While library.json cannot be read, a `.warning-line` with `role="status"` stays at the top and says
       so, and that "Abos importieren …" and "Alle Abos entfernen …" are off (see "Data files").
-- **Menus:** translated. macOS: Lurk (Über, Einstellungen ⌘,, Lurk anpassen ⌥⌘,), Bearbeiten
+- **Menus:** translated. macOS: Lurk (Über, Lizenzen, Einstellungen ⌘,, Lurk anpassen ⌥⌘,), Bearbeiten
   (Suchen ⌘F), Darstellung (Seitenleiste ⌃⌘S, Zurück ⌘[, Aktualisieren, Vollbild), Wiedergabe (Chat
   anzeigen ⇧⌘K), Fenster. Windows and Linux: Datei (Einstellungen Ctrl+,, Lurk anpassen Ctrl+Alt+,,
   Fenster schließen, Beenden), Bearbeiten, Darstellung (Seitenleiste Ctrl+Shift+S, Zurück Alt+←,
-  Aktualisieren, Vollbild), Wiedergabe (Chat anzeigen Ctrl+Shift+K), Hilfe. "Aktualisieren"
+  Aktualisieren, Vollbild), Wiedergabe (Chat anzeigen Ctrl+Shift+K), Hilfe (Über, Lizenzen). "Aktualisieren"
   (⌘R / Ctrl+R) reloads the list of the page in front, not the window; no developer tools.
   - "Über Lurk" (part 9b; macOS: the Lurk menu; Windows and Linux: Hilfe) opens the system's own panel:
     the name, the version and "Lurk ist ein unabhängiges, inoffizielles Projekt, nicht mit Twitch, Kick
     oder YouTube verbunden.", in the interface's language: the sentence of Lurk's releases, where the
     macOS app says "Nicht mit Twitch verbunden." only. It stands in the copyright line, the one free text
     Electron documents for the panels of all three systems (the panel itself has not been checked by
-    hand).
+    hand). Below the copyright a third line names the licence and that there is no warranty (part 9c).
+  - "Lizenzen …" (part 9c) stands right below it on all three systems, without a shortcut, and opens the window
+    described below. The macOS app has neither.
 
 - **Player** (stage 1, part 3): a black stage over the info strip; it stays dark in light mode
   (`.dark-scope`: every role takes its dark version; the stage's own values are the `--stage-*`
@@ -860,6 +865,23 @@ Built (stage 1, part 2):
   expired code); where the system refuses the focus, the taskbar button flashes or the Dock icon
   bounces once. The sign-in runs in the user's
   browser (device code) – unlike the macOS app, which embeds twitch.tv's login.
+- **"Lizenzen …"** (part 9c): its own window, 600 × 560, so that 80 columns of the texts stand in one line; not
+  resizable, the system's title bar, one at a time. The head is the import window's: the `Intro` (`Scale`) with the
+  GPL and the missing warranty, in sight whatever is chosen below.
+  - A `Segmented` as wide as its labels chooses the text: "Lurk" (LICENSE; the window always opens on it),
+    "Bausteine" (THIRD_PARTY_NOTICES.txt), "Electron und Chromium" (Electron's own licence). Below it a line with a
+    note (caption, secondary) and, on the right, the part's one button, plain; then the text word for word: caption
+    in the monospaced font, on the canvas, broken only where a line is longer than the window is wide, to select and
+    copy. It scrolls by itself, always starts at the top, and is a Tab stop, so that the keyboard can scroll it; its
+    focus ring is drawn inward. Screen readers are told that it is English.
+  - "Quelltext auf GitHub öffnen" opens the system browser. The main process knows the address; the page cannot
+    name one.
+  - "Lizenzen von Chromium …" opens the page that Electron brings (LICENSES.chromium.html, 5.6 MB) as it is, in a
+    window of its own in Electron's usual size, resizable. It is a page from others: no bridge, no scripts, a policy
+    that lets it load nothing, and none of Lurk's messages to its pages reach it. Its https links open in the system
+    browser, its http links do nothing. Its own style sheets are Chromium's and do not load, so every text is open,
+    and an empty label at each entry is a Tab stop. If the file is missing, a system message says so and no window
+    opens.
 - **The shield** (part 7a) sits in the player's bar after the chat switch: `ShieldHalf` in the
   accent while the ad blocker is on, `ShieldOff` in `--text-tertiary` while off; this stream's
   skipped breaks as a small accent capsule on it. It opens a dark `Popover` (340 wide): the

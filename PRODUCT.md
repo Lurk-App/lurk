@@ -19,7 +19,8 @@ Watch Twitch without an account and without tracking, like FreeTube does for You
 Subscriptions, history, viewing time and clips stay on the user's computer. Success means opening a
 stream, watching it undisturbed, replaying moments and keeping clips without ever logging in.
 
-Lurk is open source (GPL-3.0-or-later) and free, so the community can keep improving it. It is an
+Lurk is open source (GPL-3.0-or-later) and free, so the community can keep improving it. "Lizenzen …" in
+the menu shows its licence, the notices of everything from others in it, and the way to the source. It is an
 independent, unofficial project, not affiliated with Twitch, Kick or YouTube.
 
 ## Positioning

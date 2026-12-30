@@ -32,6 +32,7 @@ import { adSwitchCandidates, normalizeRecord } from '@shared/library';
 import { videoKinds, type VideoKind } from '@shared/models';
 import { normalizeLogin } from '@shared/subscriptions';
 import { libraryStore } from './libraryStore';
+import { openChromiumLicences, sourceUrl } from './licences';
 import { liveMonitor } from './liveMonitor';
 import { clearCache } from './network';
 import { exportSubscriptions, importSubscriptions } from './subscriptionFiles';
@@ -333,6 +334,8 @@ export function registerIpc(): void {
   handle(Channel.openExternal, (_event, url) => {
     if (isTwitchPage(url)) openExternal(url);
   });
+  handle(Channel.licencesOpenSource, () => openExternal(sourceUrl));
+  handleAsking(Channel.licencesOpenChromium, openChromiumLicences);
   handle(Channel.twitchSearch, (_event, term) => search(typeof term === 'string' ? term : ''));
   handle(Channel.twitchChannel, (_event, login) => channel(requireLogin(login)));
   handle(Channel.twitchVideo, (_event, id) => video(requireId(id)));

@@ -346,6 +346,7 @@ describe('the build', () => {
         '/lurk/node_modules/player/dist/player.mjs',
         'C:\\lurk\\node_modules\\view\\index.js?v=1',
         '/lurk/node_modules/view/node_modules/small/index.js',
+        '/lurk/node_modules/electron/LICENSE?raw',
         '\0roller/runtime.js',
         'node:fs',
         'path',
@@ -367,6 +368,16 @@ describe('the build', () => {
     ],
     ['one that only the output shows', [[], ['/lurk/node_modules/devtool/a.js']], 'node_modules/devtool has no notice'],
     ['another copy of a package', [['/lurk/node_modules/small/index.js']], 'node_modules/small has no notice'],
+    [
+      'more of Electron than the text of its licence',
+      [['/lurk/node_modules/electron/index.js']],
+      'node_modules/electron has no notice',
+    ],
+    [
+      "the licence of a package inside Electron's",
+      [['/lurk/node_modules/electron/node_modules/devtool/LICENSE?raw']],
+      'node_modules/electron/node_modules/devtool has no notice',
+    ],
     [
       'one that lies inside a package with a notice',
       [['/lurk/node_modules/view/node_modules/devtool/index.js']],

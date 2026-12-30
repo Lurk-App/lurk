@@ -1,6 +1,7 @@
-// The app's windows: one main window, one settings window and the import window of "Von Twitch
-// übernehmen". Both load the interface from
-// lurk://app and take their background from the current appearance, so they never flash white.
+// The app's windows: one main window, one settings window, the import window of "Von Twitch übernehmen"
+// and "Lizenzen …". They load the interface from lurk://app; only Chromium's licences are a page from
+// others, in a window of their own. All take their background from the current appearance, so they never
+// flash white.
 
 import {
   app,
@@ -20,15 +21,17 @@ import { resolveColors, schemeFor } from '@shared/theme';
 import { placeWindow, type WindowFrames, type WindowShape } from '@shared/windowFrame';
 import { followsImport } from './followsImport';
 import { menuText } from './i18n';
-import { appOrigin, devServerUrl } from './security';
+import { appOrigin, chromiumLicencesUrl, devServerUrl } from './security';
 import { settingsStore } from './settingsStore';
 import { windowFrames, workAreas } from './windowFrame';
 
 let mainWindow: BrowserWindow | null = null;
 let settingsWindow: BrowserWindow | null = null;
 let followsWindow: BrowserWindow | null = null;
+let licencesWindow: BrowserWindow | null = null;
+let chromiumWindow: BrowserWindow | null = null;
 
-function pageUrl(page: 'index' | 'settings' | 'follows', query = ''): string {
+function pageUrl(page: 'index' | 'settings' | 'follows' | 'licences', query = ''): string {
   const base = devServerUrl ? devServerUrl.replace(/\/$/, '') : appOrigin;
   return `${base}/${page}.html${query}`;
 }
@@ -38,19 +41,24 @@ function canvasColor(): string {
   return resolveColors(appearance, schemeFor(appearance.mode, nativeTheme.shouldUseDarkColors)).canvas;
 }
 
+/** What every page gets, Chromium's licences too. */
+const safePreferences = {
+  sandbox: true,
+  contextIsolation: true,
+  nodeIntegration: false,
+  webSecurity: true,
+  spellcheck: false,
+};
+
 function baseOptions(): BrowserWindowConstructorOptions {
   return {
     show: false,
     backgroundColor: canvasColor(),
     webPreferences: {
+      ...safePreferences,
       preload: path.join(import.meta.dirname, '../preload/index.cjs'),
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-      webSecurity: true,
       // Streams start on a click in the app; the player decides about sound itself.
       autoplayPolicy: 'no-user-gesture-required',
-      spellcheck: false,
     },
   };
 }
@@ -145,12 +153,9 @@ export function getMainWindow(): BrowserWindow | null {
   return mainWindow;
 }
 
+/** Whichever window is in front: only the main window has lists and a search. */
 export function sendCommand(command: AppCommand): void {
-  const focused = BrowserWindow.getFocusedWindow();
-  // The settings and the import window have no lists or search: their commands go to the main window.
-  const target = focused === settingsWindow || focused === followsWindow ? mainWindow : (focused ?? mainWindow);
-  if (target && target !== settingsWindow && target !== followsWindow)
-    target.webContents.send(Channel.command, command);
+  mainWindow?.webContents.send(Channel.command, command);
 }
 
 /**
@@ -260,25 +265,85 @@ export function sendFollowsPhase(phase: FollowsPhase): void {
   if (followsWindow && !followsWindow.isDestroyed()) followsWindow.webContents.send(Channel.followsPhaseChanged, phase);
 }
 
+/** "Lizenzen …": one window; its three texts are built into the page. */
+export function openLicencesWindow(): void {
+  if (licencesWindow) {
+    if (licencesWindow.isMinimized()) licencesWindow.restore();
+    licencesWindow.focus();
+    return;
+  }
+  const window = new BrowserWindow({
+    ...baseOptions(),
+    // As wide as 80 columns of the texts, with a scroll bar beside them.
+    width: 600,
+    height: 560,
+    useContentSize: true,
+    resizable: false,
+    maximizable: false,
+    minimizable: process.platform === 'darwin',
+    fullscreenable: false,
+    title: menuText('licencesWindowTitle'),
+    ...(process.platform === 'darwin' ? {} : { autoHideMenuBar: true }),
+  });
+  showWhenReady(window);
+  window.on('closed', () => {
+    if (licencesWindow === window) licencesWindow = null;
+  });
+  void window.loadURL(pageUrl('licences'));
+  licencesWindow = window;
+}
+
+/**
+ * Chromium's own page of its licences: a page from others, so without the bridge, and without scripts (it has
+ * none). That it loads nothing is its policy's work (security.ts).
+ */
+export function openChromiumLicencesWindow(): void {
+  if (chromiumWindow) {
+    if (chromiumWindow.isMinimized()) chromiumWindow.restore();
+    chromiumWindow.focus();
+    return;
+  }
+  const window = new BrowserWindow({
+    ...baseOptions(),
+    webPreferences: { ...safePreferences, javascript: false },
+    title: menuText('chromiumLicencesWindowTitle'),
+    ...(process.platform === 'darwin' ? {} : { autoHideMenuBar: true }),
+  });
+  // The page calls itself "Credits".
+  window.on('page-title-updated', (event) => event.preventDefault());
+  showWhenReady(window);
+  window.on('closed', () => {
+    if (chromiumWindow === window) chromiumWindow = null;
+  });
+  void window.loadURL(chromiumLicencesUrl);
+  chromiumWindow = window;
+}
+
 /** Window backgrounds follow the canvas (after a setting change or a system light/dark switch). */
 export function refreshBackgrounds(): void {
   const background = canvasColor();
   for (const window of BrowserWindow.getAllWindows()) window.setBackgroundColor(background);
 }
 
+/** To every page of Lurk's own: what was watched is no business of Chromium's page. */
+function broadcast(channel: Channel, value: unknown): void {
+  for (const window of BrowserWindow.getAllWindows())
+    if (window !== chromiumWindow) window.webContents.send(channel, value);
+}
+
 /** The subscriptions' live status changed: the sidebar, the Abos page and the menus hear it. */
 export function broadcastLive(state: LiveState): void {
-  for (const window of BrowserWindow.getAllWindows()) window.webContents.send(Channel.liveChanged, state);
+  broadcast(Channel.liveChanged, state);
 }
 
 /** The ad blocker's log or totals changed: the settings tab and the player's shield hear it. */
 export function broadcastBlocker(state: BlockerState): void {
-  for (const window of BrowserWindow.getAllWindows()) window.webContents.send(Channel.blockerChanged, state);
+  broadcast(Channel.blockerChanged, state);
 }
 
 /** History and positions changed: every window hears it (the history page, the settings' delete buttons). */
 export function broadcastLibrary(state: LibraryState): void {
-  for (const window of BrowserWindow.getAllWindows()) window.webContents.send(Channel.libraryChanged, state);
+  broadcast(Channel.libraryChanged, state);
 }
 
 /**
@@ -300,5 +365,5 @@ export function broadcastSettings(): void {
   const settings = settingsStore.get();
   if (nativeTheme.themeSource !== settings.appearance.mode) nativeTheme.themeSource = settings.appearance.mode;
   refreshBackgrounds();
-  for (const window of BrowserWindow.getAllWindows()) window.webContents.send(Channel.settingsChanged, settings);
+  broadcast(Channel.settingsChanged, settings);
 }

@@ -36,6 +36,7 @@ export default defineConfig({
           index: resolve(__dirname, 'src/renderer/index.html'),
           settings: resolve(__dirname, 'src/renderer/settings.html'),
           follows: resolve(__dirname, 'src/renderer/follows.html'),
+          licences: resolve(__dirname, 'src/renderer/licences.html'),
         },
       },
     },

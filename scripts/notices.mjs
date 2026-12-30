@@ -408,9 +408,13 @@ export function noticeGuard(root) {
     // From the first node_modules to the last: a package can carry others in a folder of its own.
     const place = /(?:^|\/)(node_modules\/(?:.*\/node_modules\/)?(?:@[^/]+\/)?[^/]+)/.exec(path)?.[1];
     if (!place) return null;
+    /** @param {string} file */
+    const isFile = (file) => path.split('?')[0]?.endsWith(`${place}/${file}`);
+    // The window "Lizenzen …" shows this text. Nothing else of Electron's package belongs into the pages.
+    if (place === 'node_modules/electron' && isFile('LICENSE')) return null;
     if (!places.includes(place)) return `${place} has no notice`;
     const file = list.bundles[/** @type {string} */ (packageOf(place))]?.file;
-    return file && !path.split('?')[0]?.endsWith(`${place}/${file}`) ? `${listFile} describes ${place}/${file}` : null;
+    return file && !isFile(file) ? `${listFile} describes ${place}/${file}` : null;
   };
   /** @param {string} id */
   const problemWithModule = (id) => {

@@ -5,7 +5,7 @@
 import { net, protocol, type Session } from 'electron';
 import { pathToFileURL } from 'node:url';
 import { resolveInside } from './files';
-import { appScheme, contentSecurityPolicy } from './security';
+import { appScheme, chromiumLicencesPolicy, chromiumLicencesUrl, contentSecurityPolicy } from './security';
 
 /** Must run before the app is ready. */
 export function registerAppScheme(): void {
@@ -17,10 +17,13 @@ export function registerAppScheme(): void {
   ]);
 }
 
-export function handleAppScheme(target: Session, rendererDir: string): void {
+/** Serves the interface and, at its one address, the file with Chromium's licences. */
+export function handleAppScheme(target: Session, rendererDir: string, chromiumLicences: string): void {
   target.protocol.handle(appScheme, async (request) => {
     const url = new URL(request.url);
-    const file = url.host === 'app' ? resolveInside(rendererDir, url.pathname) : null;
+    const chromium = url.href === chromiumLicencesUrl;
+    const inside = url.host === 'app' ? resolveInside(rendererDir, url.pathname) : null;
+    const file = chromium ? chromiumLicences : inside;
     if (!file) return new Response('Not found', { status: 404 });
     let response: Response;
     try {
@@ -30,7 +33,8 @@ export function handleAppScheme(target: Session, rendererDir: string): void {
     }
     if (!response.ok) return new Response('Not found', { status: 404 });
     const headers = new Headers(response.headers);
-    if (file.endsWith('.html')) headers.set('Content-Security-Policy', contentSecurityPolicy);
+    const policy = chromium ? chromiumLicencesPolicy : contentSecurityPolicy;
+    if (file.endsWith('.html')) headers.set('Content-Security-Policy', policy);
     headers.set('X-Content-Type-Options', 'nosniff');
     return new Response(response.body, { status: 200, headers });
   });

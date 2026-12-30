@@ -1,0 +1,20 @@
+{
+  "title": "Licences",
+  "intro": "Lurk is free software under the GNU General Public License, version 3 or later (GPL-3.0-or-later). You may share and change Lurk under its terms. There is no warranty, to the extent the law permits.",
+  "choice": "Licence text",
+  "textLabel": "Licence text: {{name}}",
+  "lurk": {
+    "name": "Lurk",
+    "note": "Copyright © Lurk contributors",
+    "source": "View source code on GitHub"
+  },
+  "components": {
+    "name": "Components",
+    "note": "Lurk contains components from other projects. Their notices and licence texts are shown here in the original."
+  },
+  "electron": {
+    "name": "Electron and Chromium",
+    "note": "Lurk runs on Electron, which contains Chromium. This is Electron's licence. Chromium's licences open in a window of their own.",
+    "chromium": "Chromium licences …"
+  }
+}

@@ -43,6 +43,18 @@ function serialize(directives: Record<string, string[]>): string {
 export const contentSecurityPolicy = serialize(policy);
 
 /**
+ * Chromium's own page of its licences ("Lizenzen …"). It is not the app's: its window has no bridge, the main
+ * process answers it nothing, and its policy lets it load nothing, not even from here.
+ */
+export const chromiumLicencesUrl = `${appScheme}://chromium/licences.html`;
+export const chromiumLicencesPolicy = serialize({
+  'default-src': ["'none'"],
+  'base-uri': ["'none'"],
+  'form-action': ["'none'"],
+  'frame-ancestors': ["'none'"],
+});
+
+/**
  * During `npm run dev` only: the policy for an answer of the dev server, null for every other. Vite's
  * React refresh needs one inline script and a WebSocket to that server. Never used in a built app.
  */
