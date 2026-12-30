@@ -85,7 +85,8 @@ for (const { language, text, menu } of [
       licences = window;
       expect(place).toEqual([process.platform === 'darwin' ? 'Lurk' : menu.help, menu.about]);
       await expect(licences.getByRole('heading', { level: 1 })).toHaveText(text.title);
-      expect(await nativeTitle(licences)).toBe(text.title);
+      // The page names its window, and the window hears of it a moment later.
+      await expect.poll(() => nativeTitle(licences)).toBe(text.title);
       expect(await licences.evaluate(() => document.documentElement.lang)).toBe(language);
       // The page gives nothing the focus by itself.
       expect(await licences.evaluate(() => document.activeElement === document.body)).toBe(true);
@@ -206,14 +207,12 @@ for (const { language, text, menu } of [
       await expect(chromium.locator('.open-sourced')).toContainText(
         'Chromium software is made available as source code',
       );
-      expect(await chromium.locator('.product').count()).toBeGreaterThan(400);
-      expect(await nativeTitle(chromium)).toBe(menu.chromiumLicencesWindowTitle);
+      // The page has 5.6 MB: its beginning is there before the rest.
+      await expect.poll(() => chromium.locator('.product').count()).toBeGreaterThan(400);
+      await expect.poll(() => nativeTitle(chromium)).toBe(menu.chromiumLicencesWindowTitle);
       expect(await chromium.evaluate(() => 'lurk' in window)).toBe(false);
       await chromiumButton().click();
-      // A link goes to the system browser; the page stays, and the second click has opened no second window.
-      await chromium.locator('.open-sourced a').click();
-      await expect.poll(opened).toContain('https://source.chromium.org/chromium');
-      expect(chromium.url()).toBe('lurk://chromium/licences.html');
+      // The second click has opened no second window.
       expect(await windowCount()).toBe(3);
     });
 
@@ -253,6 +252,14 @@ for (const { language, text, menu } of [
       await expect(choice('electron')).toHaveCSS('color', selection.color);
       await picture(licences, 'forced-colours');
       await licences.emulateMedia({ forcedColors: null });
+    });
+
+    // After the pictures: Lurk stops the navigation, and Playwright waits for its end before it looks there again.
+    test('sends a link on Chromium’s page to the system browser, and the page stays', async () => {
+      await chromium.locator('.open-sourced a').click({ noWaitAfter: true });
+      await expect.poll(opened).toContain('https://source.chromium.org/chromium');
+      expect(chromium.url()).toBe('lurk://chromium/licences.html');
+      expect(await windowCount()).toBe(3);
     });
 
     test('closes without taking Chromium’s window along', async () => {
