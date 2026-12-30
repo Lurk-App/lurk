@@ -179,11 +179,12 @@ GitHub Actions builds every release (`.github/workflows/release.yml`), never a p
      has no version there.** The number at the end of a library's file name, as in
      `libnotify.so.4.0.0`, does not count as its version;
    - look for ", inferred" there, too: for a part under the LGPL, confirm such a version, or ask in the
-     pull request whether a preview may go out without that. Before 1.0 all of them are confirmed. What
-     confirms one is the same file, by its SHA-256, in the package that the entry names; then it is the
-     part's `version` in `licenses/parts.json`. `npm run package:check` confirms none: it compares the
-     AppImage's libraries only with that list. It must be green all the same, or the workflow makes no
-     draft.
+     pull request whether a preview may go out without that. Before 1.0 all parts under the LGPL are
+     confirmed; the others may stay inferred, as those built into the AppImage's start program have no
+     file of their own to compare. What confirms a version is the same file, by its SHA-256, in the
+     package that the entry names; then it is the part's `version` in `licenses/parts.json`.
+     `npm run package:check` confirms none: it compares the AppImage's libraries only with that list.
+     It must be green all the same, or the workflow makes no draft.
 2. Once that is on `main` and CI is green there, tag the commit and push the tag:
 
    ```bash

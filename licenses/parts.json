@@ -199,7 +199,7 @@
           "files": ["inside the AppImage's start program"],
           "about": "The AppImage project changes it with its patch https://github.com/AppImage/type2-runtime/blob/20251108/patches/libfuse/mount.c.diff.",
           "texts": ["LGPL-2.1.txt"],
-          "missing": "the project's file LICENSE, which says what is under which licence."
+          "missing": "the names of its authors, and the project's file LICENSE, which says what is under which licence."
         },
         {
           "name": "squashfuse",
@@ -327,7 +327,7 @@
           "license": "LGPL-2.1-or-later",
           "source": "https://github.com/lordmulder/stdutils/tree/1.14",
           "files": ["a plug-in inside the installer"],
-          "about": "Author: LoRd_MuldeR. By electron-builder's script it is 1.14, from the author's StdUtils.2018-10-27.zip. That script came with the change right after the release of nsis-resources-3.4.1.7z, https://github.com/electron-userland/electron-builder-binaries/commit/7b45dff. The first text is the notice in the plug-in's script file.",
+          "about": "Author: LoRd_MuldeR. By electron-builder's script it is 1.14, from the author's StdUtils.2018-10-27.zip. That script came with a change made seconds before nsis-resources-3.4.1.7z was released, on 17 July 2019: https://github.com/electron-userland/electron-builder-binaries/commit/7b45dff. The release itself names the change before it. The first text is the notice in the plug-in's script file.",
           "texts": ["StdUtils-header.txt", "LGPL-2.1.txt"],
           "missing": "the author's LGPL_CLARIFICATION.txt, on installers that carry the plug-in unchanged."
         },
