@@ -10,7 +10,7 @@
   },
   "components": {
     "name": "Bausteine",
-    "note": "Lurk enthält Bausteine anderer Projekte. Ihre Hinweise und Lizenztexte stehen hier im Original."
+    "note": "Lurk enthält Bausteine anderer Projekte. Ihre Hinweise und Lizenztexte stehen hier im Original. Wo ein Text noch fehlt, steht es dabei."
   },
   "electron": {
     "name": "Electron und Chromium",

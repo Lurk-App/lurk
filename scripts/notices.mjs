@@ -64,10 +64,10 @@ const copyrightPattern = /copyright\s+(?:\(c\)|©|\d{4})/i;
 const originPattern =
   /\b(?:adapted|borrowed|copied|derived|inspired|ported|taken) (?:from|by)\b|\b(?:from|source|for reference):?\s+https?:|stackoverflow\.com/i;
 /** A comment that names a licence. */
-const licencePattern = /@licen[sc]e\b|\blicen[sc]ed (?:by|under)\b|\b(?:MIT|BSD|ISC|Apache|[AL]?GPL|MPL|CC0)\b|\(c\)|©/;
+const licencePattern = /@licen[sc]e\b|\blicen[sc]ed (by|under)\b|\b(?:MIT|BSD|ISC|Apache|[AL]?GPL|MPL|CC0)\b|\(c\)|©/;
 /** How a package's own files point to its licence file, which is printed whole. */
 const ownTermsPattern =
-  /licensed under the \S+ license(?: found in the|\.\s+See the)\s+LICENSE file in the root directory of this source tree/;
+  /licensed under the \S+ license(?: found in the|\.\s+See the)\s+LICENSE file in the root directory/;
 /** The licence files that are printed whole, and what else can hold notices. */
 const licenceFilePattern = /^(licen[sc]e|copying|notice)([.-][^/]*)?$/i;
 const noticesNamePattern = /(licen[sc]e|copying|copyright|notice|third.?part(y|ies))[^/]*$/i;
@@ -460,6 +460,7 @@ function compose(sections) {
         "beside this file. Lurk's installers also hold the work of others. This file names it, with the notices word " +
         'for word. Where a text or a certainty is still missing, it says so.',
     ),
+    wrap("The filter syntax of Lurk's ad blocker is modelled on uBlock Origin's (https://github.com/gorhill/uBlock)."),
     wrap('Written by scripts/notices.mjs from licenses/parts.json and the packages. Not legal advice.'),
     sections
       .map(({ title, entries }) => [title, ...entries.map((entry) => `  ${entry.heading}`)].join('\n'))

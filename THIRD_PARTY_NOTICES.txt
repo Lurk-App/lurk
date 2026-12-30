@@ -5,6 +5,9 @@ later; the text of that licence lies beside this file. Lurk's installers also
 hold the work of others. This file names it, with the notices word for word.
 Where a text or a certainty is still missing, it says so.
 
+The filter syntax of Lurk's ad blocker is modelled on uBlock Origin's
+(https://github.com/gorhill/uBlock).
+
 Written by scripts/notices.mjs from licenses/parts.json and the packages. Not
 legal advice.
 

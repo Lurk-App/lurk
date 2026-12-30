@@ -60,9 +60,11 @@ All notable changes to Lurk are listed here. The format follows
 - The installed app holds the text of Lurk's licence and the notices of everything from others in it
   (LICENSE.txt, THIRD_PARTY_NOTICES.txt), and the release notes name the licence and the source.
 - "Lizenzen …" below "Über Lurk" in the menu: Lurk's licence with a button to the source on GitHub, the notices
-  and licence texts of everything from others in it, Electron's licence, and Chromium's own page in a window of its
-  own. "Über Lurk" names the licence and says that there is no warranty. The macOS app shows neither.
-- In the contrast themes of Windows, the chosen one of several buttons side by side can be told from the others.
+  and licence texts of everything from others in it (where a text is still missing, it says so), Electron's
+  licence, and Chromium's own page in a window of its own. "Über Lurk" names the licence and says that there is no
+  warranty. The macOS app shows neither.
+- In the contrast themes of Windows, the segmented controls show which part is chosen: on Entdecken, Kategorien and
+  a channel's page, for light and dark in the settings, and in "Lizenzen …".
 
 ### Changed
 

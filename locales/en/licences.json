@@ -10,7 +10,7 @@
   },
   "components": {
     "name": "Components",
-    "note": "Lurk contains components from other projects. Their notices and licence texts are shown here in the original."
+    "note": "Lurk contains components from other projects. Their notices and licence texts are shown here in the original. Where a text is still missing, it says so."
   },
   "electron": {
     "name": "Electron and Chromium",

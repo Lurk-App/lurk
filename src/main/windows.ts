@@ -341,7 +341,7 @@ export function broadcastBlocker(state: BlockerState): void {
   broadcast(Channel.blockerChanged, state);
 }
 
-/** History and positions changed: every window hears it (the history page, the settings' delete buttons). */
+/** History and positions changed: every window of Lurk's own hears it (history page, the settings' delete buttons). */
 export function broadcastLibrary(state: LibraryState): void {
   broadcast(Channel.libraryChanged, state);
 }
@@ -360,7 +360,7 @@ export function sendWatchTime(watchTime: Record<string, number>): void {
     settingsWindow.webContents.send(Channel.libraryWatchTimeChanged, watchTime);
 }
 
-/** After a settings change: the native frame follows, and every window gets the new settings. */
+/** After a settings change: the native frame follows, and every window of Lurk's own gets the new settings. */
 export function broadcastSettings(): void {
   const settings = settingsStore.get();
   if (nativeTheme.themeSource !== settings.appearance.mode) nativeTheme.themeSource = settings.appearance.mode;
