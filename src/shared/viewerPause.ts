@@ -16,7 +16,7 @@ export interface VideoMoment extends PlayerMoment {
 }
 
 export class ViewerPause {
-  /** What Chromium pauses while nobody can see it, and plays on at the return: a video as well as a live stream. */
+  /** What Chromium pauses while nobody can see it, and plays on at the return. */
   private readonly unseen = new UnseenStream();
 
   /** `paused`: the viewer had paused the stream whose place this one takes. */
@@ -24,24 +24,26 @@ export class ViewerPause {
 
   /** The window can be seen again, or no longer. */
   visibilityChanged(moment: VideoMoment): void {
-    this.unseen.visibilityChanged(anyVideo(moment));
+    this.unseen.visibilityChanged(moment);
   }
 
   /** The video's 'pause' event. Lurk itself pauses only to hide an ad break, and plays on after it. */
   videoPaused(moment: VideoMoment): void {
     if (!moment.paused || moment.ended || moment.adBreak) return;
     this.paused = true;
-    this.unseen.videoPaused(anyVideo(moment));
+    this.unseen.videoPaused(moment);
   }
 
   /**
-   * The video's 'play' event, or the viewer has asked for the stream in another way. True when that ends a pause
-   * of the viewer's – not where Chromium pauses the video again at once, as nobody can see it.
+   * The video's 'play' event, or the viewer has asked for the stream in another way. Says whose pause that ends: the
+   * viewer's – not where Chromium pauses the video again at once, as nobody can see it –, or that of the window, which
+   * is back.
    */
-  videoPlays(moment: VideoMoment): boolean {
+  videoPlays(moment: VideoMoment): 'viewer' | 'window' | null {
     const wasPaused = this.isPaused(moment);
     this.paused = false;
-    return wasPaused && !(moment.unseen && moment.pausable);
+    if (this.unseen.videoPlays(moment)) return 'window';
+    return wasPaused && !(moment.unseen && moment.pausable) ? 'viewer' : null;
   }
 
   /** A new media source, or an ad break that Lurk hides: Chromium will not play on what it had paused before. */
@@ -51,10 +53,11 @@ export class ViewerPause {
 
   /** The viewer has paused it: nothing but the viewer is to play it. */
   isPaused(moment: VideoMoment): boolean {
-    return this.paused && !this.unseen.isHeld(anyVideo(moment));
+    return this.paused && !this.isHeld(moment);
   }
-}
 
-function anyVideo(moment: VideoMoment): PlayerMoment {
-  return { ...moment, live: true };
+  /** The window keeps it paused, as nobody can see it. */
+  isHeld(moment: VideoMoment): boolean {
+    return this.unseen.isHeld(moment);
+  }
 }

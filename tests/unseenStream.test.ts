@@ -19,7 +19,7 @@ const held = () => stream.isHeld(moment);
 
 beforeEach(() => {
   stream = new UnseenStream();
-  moment = { unseen: false, live: true, pausable: true, adBreak: false, now: 1_000_000 };
+  moment = { unseen: false, pausable: true, adBreak: false, now: 1_000_000 };
 });
 
 describe('a stream nobody can see', () => {
@@ -131,15 +131,6 @@ describe('a stream nobody can see', () => {
 
   it('is paused by the viewer where Chromium pauses nothing: with sound, in picture-in-picture', () => {
     moment.pausable = false;
-    setUnseen(true);
-    pause();
-    expect(held()).toBe(false);
-    setUnseen(false);
-    expect(play()).toBe(false);
-  });
-
-  it('is never a video, which keeps its place', () => {
-    moment.live = false;
     setUnseen(true);
     pause();
     expect(held()).toBe(false);

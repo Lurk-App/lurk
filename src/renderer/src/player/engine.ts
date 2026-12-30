@@ -105,7 +105,7 @@ import {
 import type { AdSwitchCandidate } from '@shared/library';
 import type { ChannelRef, PlaybackSource, PlayTarget } from '@shared/models';
 import { waitForPreroll } from '@shared/preroll';
-import { catchUpPosition, UnseenStream } from '@shared/unseenStream';
+import { catchUpPosition } from '@shared/unseenStream';
 import { ViewerPause, type VideoMoment } from '@shared/viewerPause';
 
 export type { QualityLevel };
@@ -576,9 +576,7 @@ export class PlayerEngine {
    * `untold`: the viewer has paused, so the page hears of the break only once the viewer plays on.
    */
   private hiding: { since: number; until: number | null; afterFailure?: true; untold?: true } | null = null;
-  /** Whether the window keeps the stream paused because nobody can see it. */
-  private unseen = new UnseenStream();
-  /** Whether the viewer has paused what plays. */
+  /** Whether the viewer has paused what plays, or the window, because nobody can see it. */
   private viewerPause = new ViewerPause();
   /** When the viewer last played on what the viewer had paused (ms since epoch). */
   private playedOnAt = 0;
@@ -1008,7 +1006,7 @@ export class PlayerEngine {
    * nothing is done about breaks – but a stream that failed in one waits for its end (`afterFailure`).
    */
   private evaluateAds(reached = false): void {
-    if (this.stopped || !this.hls || !this.watchesBreaks || this.unseen.isHeld(this.moment)) return;
+    if (this.stopped || !this.hls || !this.watchesBreaks || this.viewerPause.isHeld(this.moment)) return;
     const now = Date.now();
     // A break hidden after a failure ends in the error screen, rather than staying hidden for ever
     // (unlike macOS; see DESIGN.md), once its stream can no longer be read – or its playlist, read
@@ -1686,7 +1684,6 @@ export class PlayerEngine {
   private get moment(): VideoMoment {
     return {
       unseen: document.hidden,
-      live: this.isLivePlayer,
       pausable: this.video.muted && document.pictureInPictureElement !== this.video,
       adBreak: this.hiding !== null,
       paused: this.video.paused,
@@ -1695,19 +1692,16 @@ export class PlayerEngine {
     };
   }
 
-  private onVisibility = () => {
-    this.unseen.visibilityChanged(this.moment);
-    this.viewerPause.visibilityChanged(this.moment);
-  };
+  private onVisibility = () => this.viewerPause.visibilityChanged(this.moment);
   private onPause = () => {
-    this.unseen.videoPaused(this.moment);
     this.viewerPause.videoPaused(this.moment);
     this.tellStill();
   };
   private onPlay = () => {
-    const goesOn = this.viewerPause.videoPlays(this.moment);
-    if (this.unseen.videoPlays(this.moment)) this.catchUp();
-    else if (goesOn || this.hiding?.untold) this.goOn();
+    const ended = this.viewerPause.videoPlays(this.moment);
+    // A video keeps its place.
+    if (ended === 'window' && this.isLivePlayer) this.catchUp();
+    else if (ended === 'viewer' || this.hiding?.untold) this.goOn();
   };
 
   /**

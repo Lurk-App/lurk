@@ -32,7 +32,7 @@ const setUnseen = (unseen: boolean) => {
 
 beforeEach(() => {
   pause = new ViewerPause();
-  moment = { unseen: false, live: true, pausable: true, adBreak: false, paused: false, ended: false, now: 1_000_000 };
+  moment = { unseen: false, pausable: true, adBreak: false, paused: false, ended: false, now: 1_000_000 };
 });
 
 describe('the viewer', () => {
@@ -42,21 +42,21 @@ describe('the viewer', () => {
     expect(isPaused()).toBe(true);
     wait(3_600_000);
     expect(isPaused()).toBe(true);
-    expect(plays()).toBe(true);
+    expect(plays()).toBe('viewer');
     expect(isPaused()).toBe(false);
   });
 
   it('has not paused it by opening it: it is still to play', () => {
     moment.paused = true;
     expect(isPaused()).toBe(false);
-    expect(plays()).toBe(false);
+    expect(plays()).toBe(null);
   });
 
   it('had paused the stream whose place this one takes', () => {
     pause = new ViewerPause(true);
     moment.paused = true;
     expect(isPaused()).toBe(true);
-    expect(plays()).toBe(true);
+    expect(plays()).toBe('viewer');
     expect(isPaused()).toBe(false);
   });
 
@@ -66,7 +66,7 @@ describe('the viewer', () => {
       loadsAnew();
       expect(isPaused()).toBe(true);
     }
-    expect(plays()).toBe(true);
+    expect(plays()).toBe('viewer');
     loadsAnew();
     expect(isPaused()).toBe(false);
   });
@@ -74,7 +74,7 @@ describe('the viewer', () => {
 
 describe('a pause that is not the viewer’s', () => {
   it('is the end of a video, also of one the viewer goes back in', () => {
-    moment = { ...moment, live: false, ended: true };
+    moment.ended = true;
     pauses();
     expect(isPaused()).toBe(false);
     loadsAnew();
@@ -89,7 +89,7 @@ describe('a pause that is not the viewer’s', () => {
     expect(isPaused()).toBe(false);
     moment.adBreak = false;
     expect(isPaused()).toBe(false);
-    expect(plays()).toBe(false);
+    expect(plays()).toBe(null);
   });
 
   it('is over when the video already plays again as the event comes', () => {
@@ -105,9 +105,7 @@ describe('a pause that is not the viewer’s', () => {
 });
 
 // Chromium pauses what has no sound, a live stream and a video alike, and plays it on at the return.
-describe.each([true, false])('a window nobody can see (a live stream: %s)', (live) => {
-  beforeEach(() => void (moment.live = live));
-
+describe('a window nobody can see', () => {
   it('has paused it, not the viewer', () => {
     setUnseen(true);
     pauses();
@@ -117,7 +115,7 @@ describe.each([true, false])('a window nobody can see (a live stream: %s)', (liv
     setUnseen(false);
     wait(1);
     expect(isPaused()).toBe(false);
-    expect(plays()).toBe(false);
+    expect(plays()).toBe('window');
     expect(isPaused()).toBe(false);
   });
 
@@ -128,7 +126,7 @@ describe.each([true, false])('a window nobody can see (a live stream: %s)', (liv
     wait(600_000);
     setUnseen(false);
     expect(isPaused()).toBe(true);
-    expect(plays()).toBe(true);
+    expect(plays()).toBe('viewer');
   });
 
   it('shows who has paused it half a second after the return: Chromium has not played it on', () => {
@@ -138,7 +136,7 @@ describe.each([true, false])('a window nobody can see (a live stream: %s)', (liv
     setUnseen(false);
     wait(501);
     expect(isPaused()).toBe(true);
-    expect(plays()).toBe(true);
+    expect(plays()).toBe('viewer');
   });
 
   it('has not paused what has sound, or its own window: that was the viewer', () => {
@@ -162,11 +160,11 @@ describe.each([true, false])('a window nobody can see (a live stream: %s)', (liv
   it('lets nobody play it on meanwhile: Chromium pauses it again at once', () => {
     pauses();
     setUnseen(true);
-    expect(plays()).toBe(false);
+    expect(plays()).toBe(null);
     pauses();
     expect(isPaused()).toBe(false);
     setUnseen(false);
     wait(1);
-    expect(plays()).toBe(false);
+    expect(plays()).toBe('window');
   });
 });
