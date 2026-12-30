@@ -392,15 +392,18 @@ Built (stage 1, part 2):
   - When playback fails (part 9a, `shared/playbackFailure.ts`): a playlist or segment without an
     answer is asked again like one with a server error (hls.js would give up on it at once); a fatal
     network failure is started again twice in 30 s (after 1 s, then 3 s), a media failure recovered
-    twice in 10 s (the second time with the other audio codec). What is left runs the macOS app's
-    ladder: a break at the first source's live edge (blocker on, no other channel shown) is hidden,
-    as if playback had reached it, and the stream plays anew when it is over; on the second source,
-    back to the first, silently; while the filter prunes, the filter counts as failed – what plays
-    starts again unfiltered (the macOS app's blockerFailed), and stays so for this channel across
-    "Erneut versuchen" and the shield's switch, while hiding and the second source go on; the error
-    toast „Werbeblocker konnte diesen Stream nicht filtern – er läuft ungefiltert.“ says so (bottom
-    centre like the second source's, the warning symbol in `--warning`, 7 s, once per player and
-    channel, not in the blocker's log – as on macOS; on the stage, not among the window's notices); on another channel of the ad-break switch, back to the
+    twice in 10 s (the second time with the other audio codec). That takes a new media source, as do some
+    failures hls.js recovers from by itself, and with it the browser pauses the video. What played goes on
+    where it was, or up to 2 s before – also a muted stream once its hidden window is back, which hls.js alone
+    would leave paused. What is left runs the macOS app's ladder: a break at the first source's live edge
+    (blocker on, no other channel shown) is hidden, as if playback had reached it, and the stream plays anew
+    when it is over; on the second source, back to the first, silently; while the filter prunes, the filter
+    counts as failed – what plays starts again unfiltered (the macOS app's blockerFailed), and stays so
+    for this channel across "Erneut versuchen" and the shield's switch, while hiding and the second source
+    go on; the error toast „Werbeblocker konnte diesen Stream nicht filtern – er läuft ungefiltert.“ says so
+    (bottom centre like the second source's, the warning symbol in `--warning`, 7 s, once per player and
+    channel, not in the blocker's log – as on macOS; on the stage, not among the window's notices); on
+    another channel of the ad-break switch, back to the
     stream; otherwise the error screen. For a stream that is over, a new start instead of all this (see
     below) – not when only the second source's session has ended and the first can still be read and goes
     on: then back to the first. At most four new starts after failures in 60 s, then the
@@ -408,13 +411,14 @@ Built (stage 1, part 2):
     again every 1.5 s for up to 12 s before hls.js gets it, as the macOS app's gateway waits. A live
     playlist whose last segment does not change for 30 s while the picture should move counts as a
     failure – AVPlayer's rule, which hls.js lacks (it would wait for ever); measured on Twitch's
-    playlist as sent, so a break the filter removes never trips it, and not while paused, hidden,
-    ended or after the window was throttled. Unlike macOS: AVPlayer gives up after about 1.5 × the
-    target duration, about 9 s on Twitch (its playlists declare 6 s), and Lurk waits 30 s – hls.js
-    plays on from its buffer meanwhile, and a short hiccup at Twitch should not end in a failure,
-    which while the filter prunes would blame the filter; the second source is dropped before a
-    break is hidden after a failure, and opens again only with a new choice in the bar or the shield
-    (the macOS app can switch back to it and loop); a break hidden after a failure ends in the error
+    playlist as sent, so a break the filter removes never trips it, and not while paused (save until the
+    first picture of a new attach, see below), hidden, ended or after the window was throttled. Unlike
+    macOS: AVPlayer gives up after about 1.5 × the target duration, about 9 s on Twitch (its playlists
+    declare 6 s), and Lurk waits 30 s – hls.js plays on from its buffer meanwhile, and a short hiccup at
+    Twitch should not end in a failure, which while the filter prunes would blame the filter; the second
+    source is dropped before a break is hidden after a failure, and opens again only with a new choice in
+    the bar or the shield (the macOS app can switch back to it and loop); a break hidden after a failure
+    ends in the error
     screen (the title and "Erneut versuchen") once its first source, read on, can no longer be read
     for 10 s or gets no new segment for 30 s (the stall rule by its reads alone, as hls.js has
     stopped; the macOS app stays hidden for ever); a channel of the switch that failed is left out
@@ -475,7 +479,7 @@ Built (stage 1, part 2):
     its segments' own times it lies some ms after 0, and for a place before it hls.js loads the end; Lurk moves
     such a seek to it. So is the end: told to start at the playlist's end or after it, hls.js begins at 0, and a
     video is some ms longer than its playlist says. In its last second, ended or not, a video therefore starts
-    again one second before its end.
+    again one second before its end – and stands there if the viewer had paused it (see below).
   - A fault at Twitch moves nobody (E39), save for the two cases below. Of a live stream hls.js leaves out a
     segment it has asked for often enough, then each of the next at its first failure. For a live stream
     that is right: the live edge moves on. In the video of a broadcast that still runs 40 s of 503 took the
@@ -512,13 +516,31 @@ Built (stage 1, part 2):
       see above) does not run meanwhile and begins anew at the return.
     - Only what Chromium itself paused catches up. The viewer's own pause keeps its place, whether it came
       before or meanwhile (a media key), and so does a video. With sound, with the volume at 0 and in
-      picture-in-picture the stream plays on unseen (measured on macOS), and nothing jumps; a pause there is
-      the viewer's own, and ad breaks are looked for all the same, as in a window that can be seen. Less than
+      picture-in-picture the stream plays on unseen (measured on macOS), ad breaks are looked for as in a
+      window that can be seen, and nothing jumps; a pause there is the viewer's own (see below). Less than
       2 s behind, it stays where it is. Whoever was behind on purpose and still played, as some time after a
       pause, is at the live edge after the return, too: also after a few seconds.
     - Under Playwright a page always counts as visible. The tour imitates the window, the pause and the start
       after it; that they come as described needs a look by hand, with the display on (with it off, a hidden
       window counts as visible too). Windows and Linux are not checked.
+  - What the viewer has paused stays paused until the viewer plays it on (`shared/viewerPause.ts`), a
+    deliberate deviation: the macOS app plays on after every switch and every hidden break. It is the viewer's
+    pause whichever way it came (the video's controls, a key, a media key, the picture-in-picture window), and
+    never Lurk's own for a hidden break, Chromium's in a window nobody can see, the browser's with a new media
+    source, or the end of a video. Whoever opens a stream or video wants it to play; so do "Bei B bleiben",
+    "Zurück", "Erneut versuchen" and a raid that is followed.
+    - Meanwhile an ad break changes nothing on screen: no second source, no other channel, no hiding, no way
+      back from any of them, and nothing is said or counted; only the end that a banner names is kept up to
+      date. When the viewer plays on, Lurk looks at once. A break that is over leaves no trace, and one that
+      runs is avoided or hidden when the picture reaches it – at once if the picture's place has left the
+      playlist by then, as hls.js goes on at the live edge.
+    - Where the stream or video has to be attached anew – after a failure, or because the viewer switches the
+      ad blocker or the ad-break switch off or chooses "Nur Audio" –, it loads, shows its first picture and
+      stands there, a video at its place (E38), and the spinner goes. Until that picture is there the time for a
+      failure runs as if it played: the failure order goes on, and in the end the error shows. A break it failed
+      in stays unsaid until the viewer plays. A new start after the stream's end (see below) stays paused as
+      well, and waits out a pre-roll without a word.
+    - A pause during a hidden break is not the viewer's, as nothing plays then: the stream goes on after it.
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
     seit" (VODs: length, date, views); the avatar's ring follows the stream. Names and numbers stand in one line,
     as on macOS. Where it is too short, they give way in this order, each with "…": what follows the number (the
@@ -599,9 +621,10 @@ Built (stage 1, part 2):
   once the channel's last 20 s are ad-free. Each channel is read, and shows, in the preferred
   quality as it was when Lurk first read it – 720p for "Automatisch" and "Nur Audio" –, never in the
   one chosen in the bar (as on macOS). Order at a break: the second source, then the switch,
-  then hiding. The banner: `ArrowLeftRight` 18 in accent, "Werbepause bei A – du siehst solange B"
-  (13 semibold), "Automatisch zurück in ca. 23 s" (12, secondary), "Zurück" (back at once; Lurk
-  then does not switch again in that break – unlike macOS, which switches again) and the prominent
+  then hiding; none of them while the viewer has paused what plays (see the player). The banner:
+  `ArrowLeftRight` 18 in accent, "Werbepause bei A – du siehst solange B" (13 semibold), "Automatisch
+  zurück in ca. 23 s" (12, secondary), "Zurück" (back at once; Lurk then does not switch again in that
+  break – unlike macOS, which switches again) and the prominent
   "Bei B bleiben" (B opens in the player). With no clear channel and nothing skipped: `Megaphone`,
   "Werbepause bei A", "Kein Abo-Kanal ist gerade werbefrei live · noch ca. 23 s", no buttons. Info
   strip, chat and history stay A's (the chat says so in its note); only the picture and the cinema

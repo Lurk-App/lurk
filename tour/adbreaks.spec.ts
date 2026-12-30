@@ -2,14 +2,15 @@
 // the tour puts one in: it answers the app's https requests itself (installed through Playwright,
 // everything passed through to Twitch) and marks the newest segments of a session's playlists as
 // an ad for a while – the way Twitch's stitched ads look. No hook in the app. It checks the second
-// source with its toast (while the first session plays), a break while the stream stands still in a
-// window nobody can see (imitated), hiding a mid-roll with a clip (kept when the preferred quality
-// changes; the stream's picture-in-picture window kept and paused meanwhile), the dimmed preview
-// without clips, and that the shield's switch keeps the bar, the popover and the quality. Then it
-// spoils the playlists' answers the same way (none, the same answer over and over, nothing but ads,
-// 404s, an end), or the segments' alone, and checks how Lurk gets over a failure, also while a break is
-// hidden, and answers new sessions with Twitch's refusals (403, 500, 404) or none at all to check
-// what the player says. On the way, "Nur Audio" chosen while the second source plays. Needs network.
+// source with its toast (while the first session plays), a break while the stream stands still – in a
+// window nobody can see (imitated), or as the viewer has paused it –, hiding a mid-roll with a clip
+// (kept when the preferred quality changes; the stream's picture-in-picture window kept and paused
+// meanwhile), the dimmed preview without clips, and that the shield's switch keeps the bar, the
+// popover and the quality. Then it spoils the playlists' answers the same way (none, the same answer
+// over and over, nothing but ads, 404s, an end), or the segments' alone, and checks how Lurk gets over
+// a failure, also while a break is hidden, and answers new sessions with Twitch's refusals (403, 500,
+// 404) or none at all to check what the player says. On the way, "Nur Audio" chosen while the second
+// source plays. Needs network.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -466,6 +467,30 @@ test('a stream that stood still unseen goes on at the live edge, and a break mea
   const back = await currentTime();
   await expect.poll(currentTime, { timeout: 20_000 }).toBeGreaterThan(back + 3);
   expect(await behind(), 'it stays there').toBeLessThan(before.behind + 5);
+});
+
+test('a stream the viewer has paused stays so through a break, without a notice', async () => {
+  test.setTimeout(300_000);
+  const isPaused = () => video().evaluate((element: HTMLVideoElement) => element.paused);
+  await twitchAdsOver();
+  const before = { source: await videoSource(), breaks: (await blockerTotals()).adBreaks };
+  await video().evaluate((element: HTMLVideoElement) => element.pause());
+  const stood = await currentTime();
+  await planAd('all', 20);
+  // While the break runs, and once every session has the stream again.
+  for (const wait of [12_000, 20_000]) {
+    await page.waitForTimeout(wait);
+    expect(await isPaused(), 'the stream stays paused').toBe(true);
+    expect(await currentTime(), 'its picture stands').toBeCloseTo(stood, 0);
+    await expect(banners()).not.toContainText(player.midrollTitle);
+  }
+  await video().evaluate((element: HTMLVideoElement) => element.play());
+  await expect.poll(currentTime, { timeout: 20_000 }).toBeGreaterThan(stood + 5);
+  expect(await isPaused()).toBe(false);
+  await expect(banners()).not.toContainText(player.midrollTitle);
+  // Neither hidden nor avoided.
+  expect((await blockerTotals()).adBreaks, 'breaks counted').toBe(before.breaks);
+  expect(await videoSource(), 'the stream as it was attached').toBe(before.source);
 });
 
 test('with ads only in the first session, the stream goes on from the second source', async () => {

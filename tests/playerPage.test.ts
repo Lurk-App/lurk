@@ -66,7 +66,10 @@ class FakeNode extends EventTarget {
   set textContent(value: string) {
     this.children = value ? [new FakeNode(3, '#text', value)] : [];
   }
-  setAttribute = () => undefined;
+  private label = '';
+  setAttribute = (name: string, value: string) => {
+    if (name === 'aria-label') this.label = value;
+  };
   removeAttribute = () => undefined;
   focus = () => undefined;
   contains = () => false;
@@ -77,6 +80,10 @@ class FakeNode extends EventTarget {
     this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, node);
   };
   removeChild = (node: FakeNode) => void (this.children = this.children.filter((child) => child !== node));
+  /** It, or something in it, has that name for a screen reader. */
+  names(label: string): boolean {
+    return this.label === label || this.children.some((child) => child.names(label));
+  }
   /** The button in it that says so. */
   button(label: string): FakeNode | undefined {
     if (this.nodeName === 'button' && this.textContent === label) return this;
@@ -115,12 +122,16 @@ const evening = '2026-12-24T18:00:00Z';
 
 /** What Twitch answers next when the page asks for the channel; an error is no answer. */
 let answers: (ChannelDetails | Error)[];
+/** What the page has given the history. */
+let history: unknown[];
 let page: FakeNode;
 let root: Root;
 
 /** The newest session's stream plays, or is over. */
 const plays = () => act(async () => engines.at(-1)!.callbacks.onPlaying());
-const over = () => act(async () => engines.at(-1)!.callbacks.onOver?.());
+const over = (paused = false) => act(async () => engines.at(-1)!.callbacks.onOver?.(paused));
+/** Its first picture stands, as the viewer has paused. */
+const stands = () => act(async () => engines.at(-1)!.callbacks.onStill?.());
 /** The viewer presses "Erneut versuchen"; React listens where the page is mounted. */
 const retry = () =>
   act(async () => {
@@ -128,6 +139,8 @@ const retry = () =>
     Object.defineProperty(click, 'target', { value: page.button(text.retry) });
     page.dispatchEvent(click);
   });
+/** The spinner in the middle of the stage. */
+const isLoading = () => page.names(text.loading);
 const props = { cinema: false, fullScreen: false, platform: 'darwin', open: () => undefined } as const;
 const show = (target: PlayTarget) =>
   act(async () => root.render(createElement(PlayerPage, { ...props, key: JSON.stringify(target), target })));
@@ -146,7 +159,7 @@ beforeEach(async () => {
       settings: { get: async () => defaultSettings, onChange: noChange },
       blocker: { state: async () => ({ totals: emptyTotals }), onChange: noChange, record: () => undefined },
       library: {
-        record: () => undefined,
+        record: (entry: unknown) => void history.push(entry),
         addWatchTime: () => undefined,
         resumePosition: async () => 1200,
       },
@@ -162,6 +175,7 @@ beforeEach(async () => {
     },
   });
   engines.length = 0;
+  history = [];
   answers = [channel(morning)];
   page = new FakeNode(1, 'div');
   root = createRoot(page as unknown as Element);
@@ -252,5 +266,50 @@ describe('the next player of the same target', () => {
     await retry();
     expect(engines).toHaveLength(3);
     expect(startedWith()).toMatchObject({ unfiltered: true });
+  });
+});
+
+describe('a stream the viewer has paused', () => {
+  it('is waited for only until its first picture stands, and the history takes it once it plays', async () => {
+    answers = [channel(noon)];
+    await over(true);
+    history = [];
+    expect(isLoading()).toBe(true);
+    await stands();
+    expect(isLoading()).toBe(false);
+    expect(page.textContent).toContain(viewers);
+    expect(history).toEqual([]);
+    await plays();
+    expect(history).toHaveLength(1);
+  });
+
+  it('shows no loading sign that never ends when it is attached anew', async () => {
+    const reattach = () => act(async () => engines.at(-1)!.callbacks.onReattach?.());
+    expect(isLoading()).toBe(false);
+    await reattach();
+    expect(isLoading()).toBe(true);
+    await stands();
+    expect(isLoading()).toBe(false);
+    // One that plays shows it until then.
+    await reattach();
+    expect(isLoading()).toBe(true);
+    await plays();
+    expect(isLoading()).toBe(false);
+  });
+
+  it('stays paused when the page starts it anew by itself, not when the viewer does', async () => {
+    const startedPaused = () => (engines.at(-1)!.options as { paused?: boolean }).paused === true;
+    expect(startedPaused()).toBe(false);
+    answers = [channel(noon), channel(noon), channel(evening)];
+    await over(true);
+    expect(startedPaused()).toBe(true);
+    await act(async () => engines.at(-1)!.callbacks.onFatal('segmentsStalled', null));
+    await retry();
+    expect(engines).toHaveLength(3);
+    expect(startedPaused()).toBe(false);
+    // Nor when the viewer had played it on before its end.
+    await over(false);
+    expect(engines).toHaveLength(4);
+    expect(startedPaused()).toBe(false);
   });
 });

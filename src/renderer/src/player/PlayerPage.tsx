@@ -118,7 +118,7 @@ export function PlayerPage({
   useEffect(() => {
     if (!clipsWanted) setPlayingClip(null);
   }, [clipsWanted]);
-  /** A switch or reload attaches the stream anew: the project's spinner until it plays. */
+  /** A switch or reload attaches the stream anew: the project's spinner until it plays, or stands paused. */
   const [reattaching, setReattaching] = useState(false);
   /** The ad-break switch shows another subscribed channel (with its title); the break's expected end. */
   const [detour, setDetour] = useState<{ channel: ChannelRef; title: string; until: number | null } | null>(null);
@@ -146,12 +146,14 @@ export function PlayerPage({
    * What the next player of the same target – "Erneut versuchen", or a new start after a stream's end –
    * takes over: that the filter failed (the macOS app's blockerFailed; the shield's switch keeps it as
    * well), and where the viewer was in a video that failed, perhaps after a jump to a place that never
-   * came. The library knows only what played.
+   * came. The library knows only what played. The new start also takes over that the viewer had paused:
+   * "Erneut versuchen" plays.
    */
-  const carried = useRef<{ key: string; unfiltered: boolean; place: number | null }>({
+  const carried = useRef<{ key: string; unfiltered: boolean; place: number | null; paused: boolean }>({
     key: targetKey,
     unfiltered: false,
     place: null,
+    paused: false,
   });
   /** When the broadcast began after whose end the page started the player anew by itself. */
   const renewedAfter = useRef<string | null | undefined>(undefined);
@@ -162,7 +164,11 @@ export function PlayerPage({
     const element = video.current;
     if (!element) return;
     let cancelled = false;
-    if (carried.current.key !== targetKey) carried.current = { key: targetKey, unfiltered: false, place: null };
+    if (carried.current.key !== targetKey) {
+      carried.current = { key: targetKey, unfiltered: false, place: null, paused: false };
+    }
+    const { paused } = carried.current;
+    carried.current.paused = false;
     // Ends the channel refresh with the session (a new target, "Erneut versuchen", leaving).
     const refresh = new AbortController();
     setPhase('loading');
@@ -225,6 +231,12 @@ export function PlayerPage({
           historyRecord = null;
         }
       },
+      // Nothing is left to wait for; the history takes the stream or video once it plays.
+      onStill: () => {
+        if (cancelled) return;
+        setReattaching(false);
+        setPhase('playing');
+      },
       onLevels: (list) => !cancelled && setLevels(list),
       onLevel: (index) => !cancelled && setShownLevel(index),
       onChosenLevel: (index) => !cancelled && setChosenLevel(index),
@@ -261,7 +273,7 @@ export function PlayerPage({
       },
       // The channel may be live again since. A new start asks Twitch: it plays the new broadcast or ends in
       // the offline panel. Only once for each broadcast, as Twitch may still call one live that is over.
-      onOver: () => {
+      onOver: (paused) => {
         if (cancelled) return;
         if (renewedAfter.current === broadcast) {
           setFailure(null);
@@ -269,6 +281,7 @@ export function PlayerPage({
           return;
         }
         renewedAfter.current = broadcast;
+        carried.current.paused = paused;
         setAttempt((value) => value + 1);
       },
       // As the macOS app: once per player and channel, as a warning; the stream restarts unfiltered.
@@ -301,7 +314,8 @@ export function PlayerPage({
             thumbnailURL: details.ref.profileImageURL,
             duration: null,
           };
-          await session.start(target, { channelId: details.ref.id, unfiltered: carried.current.unfiltered });
+          const { unfiltered } = carried.current;
+          await session.start(target, { channelId: details.ref.id, unfiltered, paused });
           if (cancelled) return;
           setRaidChannel(details.ref.id);
           // As the macOS app: once the stream plays, the channel is asked again every minute –

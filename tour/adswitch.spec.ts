@@ -2,9 +2,9 @@
 // (one with watch time); the tour puts an ad break into the playing channel by rewriting Twitch's
 // playlists (installed through Playwright, everything else passed through – no hook in the app,
 // as in tour/adbreaks.spec.ts). It checks the switch with its banner and the return (in
-// picture-in-picture), the quality B plays in, the shield's switch while B shows, "Nur Audio" chosen
-// while B shows, "Zurück", "Bei B bleiben", the "…" menu's switch, the chat's note while B shows,
-// and the ranking in "Replay & Werbung". Needs network.
+// picture-in-picture), the quality B plays in, that a stream the viewer has paused stays on screen, the
+// shield's switch while B shows, "Nur Audio" chosen while B shows, "Zurück", "Bei B bleiben", the "…"
+// menu's switch, the chat's note while B shows, and the ranking in "Replay & Werbung". Needs network.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -526,6 +526,27 @@ test('at a break the channel watched longest shows, and the player comes back by
   });
   await leavePictureInPicture(page);
   await adOver();
+});
+
+test('a stream the viewer has paused stays so through a break with another channel free', async () => {
+  const isPaused = () => video().evaluate((element: HTMLVideoElement) => element.paused);
+  await favouriteClear();
+  await video().evaluate((element: HTMLVideoElement) => element.pause());
+  const stood = await media();
+  await planAd(primary.login, 20);
+  // While the break runs, and once every session has the stream again.
+  for (const wait of [12_000, 20_000]) {
+    await page.waitForTimeout(wait);
+    expect(await isPaused(), 'the stream stays paused').toBe(true);
+    expect((await media()).time, 'its picture stands').toBeCloseTo(stood.time, 0);
+    await expect(banners()).not.toContainText(detourPrefix());
+    await expect(banners()).not.toContainText(player.midrollTitle);
+  }
+  await video().evaluate((element: HTMLVideoElement) => element.play());
+  await expect.poll(currentTime, { timeout: 20_000 }).toBeGreaterThan(stood.time + 5);
+  expect(await isPaused()).toBe(false);
+  await expect(banners()).not.toContainText(detourPrefix());
+  expect((await media()).source, 'the stream as it was attached').toBe(stood.source);
 });
 
 test('the shield while B shows plays B again and keeps it, with the chat note', async () => {

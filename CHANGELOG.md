@@ -180,6 +180,13 @@ All notable changes to Lurk are listed here. The format follows
   been away, beside a chat that was live, and ad breaks it never showed were counted meanwhile, with wrong
   times. It now goes on at the live edge, and nothing is counted. It still pauses meanwhile, unlike in the
   macOS app: playing on unseen would take about a third of a processor core and keep the display awake.
+- A stream or video that was paused played on by itself after an ad break, whether Lurk had hidden the break,
+  or gone on from the second source or to another channel and back; so it did after a failure of the stream, and
+  when the ad blocker or the ad-break switch was turned off or "Nur Audio" chosen. What the viewer has paused now
+  stays paused until the viewer plays it on, unlike in the macOS app. No ad break is hidden, avoided or counted
+  meanwhile; one that still runs then is skipped when the picture reaches it.
+- A muted stream whose picture failed while its window was hidden, minimised or covered stood still for good
+  after the return, and a video at its end went back to its beginning after such a failure.
 - An ad break hidden before its window went out of sight could last up to a minute longer than the ads.
 - When a stream had ended and its last seconds could no longer be loaded, as after a long time in a hidden
   window, the player blamed the ad blocker or loaded without end. It now asks Twitch again and plays the
@@ -217,7 +224,7 @@ All notable changes to Lurk are listed here. The format follows
   beginning, and after a jump back over a slow line a change of quality could first load the old place. A
   video at its end, paused there or over, started from the beginning or from where it had started, and "Erneut
   versuchen" after a jump to a place that never came went back to where the video had played before. A video
-  now goes on where the viewer is, and one at its end plays its last second again.
+  now goes on where the viewer is, and one at its end plays its last second again, unless it was paused.
 - At a break with the ad filter on, a playlist with nothing but ads could stop the stream; Lurk now
   waits up to 12 s for content, as the macOS app does.
 - During a hidden ad break the stream could be started from the keyboard, the picture-in-picture
