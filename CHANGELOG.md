@@ -185,6 +185,7 @@ All notable changes to Lurk are listed here. The format follows
   when the ad blocker or the ad-break switch was turned off or "Nur Audio" chosen. What the viewer has paused now
   stays paused until the viewer plays it on, unlike in the macOS app. No ad break is hidden, avoided or counted
   meanwhile; one that still runs then is skipped when the picture reaches it.
+- In a muted picture-in-picture window, an ad break could be noticed up to a minute late.
 - A muted stream whose picture failed while its window was hidden, minimised or covered stood still for good
   after the return, and a video at its end went back to its beginning after such a failure.
 - An ad break hidden before its window went out of sight could last up to a minute longer than the ads.

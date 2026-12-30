@@ -517,7 +517,8 @@ Built (stage 1, part 2):
     - Only what Chromium itself paused catches up. The viewer's own pause keeps its place, whether it came
       before or meanwhile (a media key), and so does a video. With sound, with the volume at 0 and in
       picture-in-picture the stream plays on unseen (measured on macOS), ad breaks are looked for as in a
-      window that can be seen, and nothing jumps; a pause there is the viewer's own (see below). Less than
+      window that can be seen – also each time a playlist is read, as Chromium runs the timers of a page
+      without sound once a minute –, and nothing jumps; a pause there is the viewer's own (see below). Less than
       2 s behind, it stays where it is. Whoever was behind on purpose and still played, as some time after a
       pause, is at the live edge after the return, too: also after a few seconds.
     - Under Playwright a page always counts as visible. The tour imitates the window, the pause and the start

@@ -1068,11 +1068,12 @@ export class PlayerEngine {
   }
 
   /**
-   * After each playlist read, whichever: a hidden break is silent, and in a hidden window Chromium then
-   * runs the page's timers once a minute, while the playlists go on. Its end is not to wait for the timer.
+   * After each playlist read, whichever: a hidden window without sound, as in a hidden break or in a muted
+   * picture-in-picture, has its timers run once a minute by Chromium, while the playlists go on. No break is to
+   * wait for the timer.
    */
-  private lookAtHiddenBreak = (): void => {
-    if (this.hiding) this.evaluateAds();
+  private lookAfterRead = (): void => {
+    if (this.hiding || document.hidden) this.evaluateAds();
   };
 
   /**
@@ -1139,7 +1140,7 @@ export class PlayerEngine {
     const variant = other && this.watchesAds ? this.watchedVariant(other) : null;
     if (changedOnly && variant?.url === this.watcher?.url) return;
     this.watcher?.stop();
-    this.watcher = variant ? new PlaylistWatcher(variant.url, this.lookAtHiddenBreak).start() : null;
+    this.watcher = variant ? new PlaylistWatcher(variant.url, this.lookAfterRead).start() : null;
   }
 
   /**
@@ -1374,7 +1375,7 @@ export class PlayerEngine {
     // segment without any media as buffered, too.
     hls.on(Hls.Events.BUFFER_APPENDED, () => stallWatch.segmentArrived());
     // Once hls.js is done with this playlist.
-    hls.on(Hls.Events.LEVEL_UPDATED, () => queueMicrotask(this.lookAtHiddenBreak));
+    hls.on(Hls.Events.LEVEL_UPDATED, () => queueMicrotask(this.lookAfterRead));
     hls.on(Hls.Events.MEDIA_ATTACHING, () => {
       this.hasPicture = false;
       // The first time MANIFEST_PARSED plays it. Then it is a new media source after a failure, whether Lurk or
@@ -1601,7 +1602,7 @@ export class PlayerEngine {
     this.failureWatcher?.stop();
     const primary = this.sessions.primary;
     const variant = primary ? this.watchedVariant(primary) : null;
-    this.failureWatcher = variant ? new PlaylistWatcher(variant.url, this.lookAtHiddenBreak).start() : null;
+    this.failureWatcher = variant ? new PlaylistWatcher(variant.url, this.lookAfterRead).start() : null;
   }
 
   /** The ladder's last rung, or the stream is over: everything stops, and the page says so. */

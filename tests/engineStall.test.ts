@@ -1545,6 +1545,15 @@ describe('a stream nobody can see', () => {
     expect(left.paused).toBe(false);
   });
 
+  it('goes on from the second source in time in a muted picture-in-picture, though its timers do not', async () => {
+    ad = (seconds, session) => session === 'channel-primary' && seconds >= 140 && seconds < 250;
+    Object.assign(document, { pictureInPictureElement: seenVideo });
+    at(20, hide);
+    const told = await play('live', 200);
+    expect(causes(told)).toEqual(['second source']);
+    near(told[0]!.at, 158);
+  });
+
   it('goes on from the second source at the return, not before', async () => {
     ad = (seconds, session) => session === 'channel-primary' && seconds >= 200 && seconds < 280;
     at(30, hide);
