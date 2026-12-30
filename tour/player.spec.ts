@@ -867,17 +867,17 @@ test('a minute on, an answer that the stream ended leaves the chat and the bar',
 const longCategory = 'A made-up category with a long name';
 
 /**
- * The strip under the picture for GitHub's public log: sizes, yes or no, and nothing it says. Without the width of the
- * line: where all of it fits, that would tell how wide the channel's name is.
+ * The strip under the picture for GitHub's public log: sizes, yes or no, and nothing it says. Without the widths of the
+ * line and of what follows the number: they would tell how wide the channel's name is.
  */
 const stripSizes = () =>
   page.evaluate(() => {
     const width = (element: Element) => `${Math.round(element.getBoundingClientRect().width)} px`;
-    const [strip, details] = ['strip', 'details'].map((name) => document.querySelector(`.info-${name}`));
+    const [strip, number] = ['strip', 'number'].map((name) => document.querySelector(`.info-${name}`));
     if (!strip) return `no strip in a window of ${window.innerWidth} px`;
-    const drawn = details?.checkVisibility({ visibilityProperty: true }) ? 'drawn' : 'not drawn';
-    const numbers = details ? `the numbers ${width(details)} of ${details.scrollWidth} px, ${drawn}` : 'no numbers';
-    return `window ${window.innerWidth} px, strip ${width(strip)}, ${numbers}`;
+    const drawn = number?.checkVisibility({ visibilityProperty: true }) ? 'drawn' : 'not drawn';
+    const viewers = number ? `the number ${width(number)} of ${number.scrollWidth} px, ${drawn}` : 'no number';
+    return `window ${window.innerWidth} px, strip ${width(strip)}, ${viewers}`;
   });
 
 test('the next minute brings the stream back with its new title, without a new session', async () => {
@@ -934,15 +934,15 @@ test('in the smallest window the strip still says who is on and how many watch, 
       };
       const [channel, category] = line.querySelectorAll('.link');
       const details = line.querySelector('.info-details')!;
+      const [number, rest] = details.children;
       const whole = (link: Element) => has(link) >= needs(link.textContent!, link) - 1;
-      // As in player.css, to a pixel: a name keeps at least three digits' width, the number has 8.5 to 10 of them.
+      // The least a name keeps (player.css): three digits, to a pixel.
       const least = needs('000', category!);
-      const digit = least / 3;
       return {
         // The number is whole when it has room together with the "…" that stands for the rest.
-        missing: needs(`${details.textContent!.split(' ')[0]}…`, details) - has(details),
-        // This category is never whole here, so what follows the number gets no room of its own.
-        uptimeFirst: has(details) <= Math.min(Math.max(8.5 * digit, has(line) - 14 * digit), 10 * digit) + 1,
+        missing: needs(`${number!.textContent}…`, number!) - has(details),
+        // This category is never whole here, so what follows the number has no room, not even for a space and a letter.
+        uptimeFirst: has(rest!) < needs(`${rest!.textContent!.slice(0, 2)}…`, rest!),
         channelFirst: whole(channel!) || has(category!) <= least + 1,
         clickable: [channel!, category!].every((link) => whole(link) || has(link) >= least - 1),
       };
