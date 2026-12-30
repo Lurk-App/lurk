@@ -968,8 +968,12 @@ export class PlayerEngine {
       playbackDate: this.showing ? null : playbackDate,
       now,
     });
-    // While the viewer has paused, only the line that names the break's end changes.
-    if (this.viewerPaused && step.action !== 'update' && step.action !== 'idle') return false;
+    // While the viewer has paused, only the line that names the break's end changes, also when a channel is free now.
+    if (this.viewerPaused && step.action !== 'update' && step.action !== 'idle') {
+      const line = this.noAlternative;
+      if (line && 'until' in step) this.setNoAlternative({ until: step.until ?? line.until });
+      return false;
+    }
     switch (step.action) {
       case 'show':
         // Declined for this break: the blocker's part (or the ad itself) takes it.
@@ -1570,6 +1574,8 @@ export class PlayerEngine {
         this.watchAfterFailure();
         if (this.viewerPaused) {
           this.hiding.untold = true;
+          // Attached anew in the break, the filter has left nothing of it: no first picture comes before its end.
+          if (!this.hasPicture) this.callbacks.onStill?.();
         } else {
           this.video.pause();
           this.callbacks.onAdHide?.(until);
@@ -1701,7 +1707,7 @@ export class PlayerEngine {
   private onPlay = () => {
     const goesOn = this.viewerPause.videoPlays(this.moment);
     if (this.unseen.videoPlays(this.moment)) this.catchUp();
-    else if (goesOn) this.goOn();
+    else if (goesOn || this.hiding?.untold) this.goOn();
   };
 
   /**
@@ -1711,7 +1717,8 @@ export class PlayerEngine {
   private goOn(): void {
     this.playedOnAt = Date.now();
     this.evaluateAds();
-    if (!this.hiding?.untold) return;
+    const { unseen, pausable } = this.moment;
+    if (!this.hiding?.untold || (unseen && pausable)) return;
     // The stream had failed in the break, which still runs.
     this.hiding = { since: Date.now(), until: this.hiding.until, afterFailure: true };
     this.callbacks.onAdHide?.(this.hiding.until);

@@ -50,6 +50,8 @@ let left: { paused: boolean; time: number };
 let player: PlayerEngine;
 /** When the page was told that the first picture stands, as the viewer has paused (s). */
 let stills: number[];
+/** The end that the banner for a break without a free channel has named, one after the other (s); null once it goes. */
+let banner: (number | null)[];
 /** Hears what the page is told, at once. */
 let onTold: (cause: string) => void;
 let mediaSource: FakeMediaSource;
@@ -343,16 +345,19 @@ async function play(
     onFatal: (cause, place) => told.push({ at: now(), cause, place }),
     onFilterFailed: () => tell('filter'),
     onAdHide: () => tell('hide'),
+    onAdUpdate: () => tell('new end'),
     onAdResume: () => tell('resume'),
     onSourceSwitch: () => tell('second source'),
     onDetour: () => tell('other channel'),
     onDetourEnd: () => tell('back'),
     onOver: (paused) => tell(paused ? 'over, paused' : 'over'),
     onStill: () => stills.push(now()),
+    onNoAlternative: (active, until) => banner.push(active && until !== null ? (until - startedAt) / 1000 : null),
   };
   const engine = new PlayerEngine(video as unknown as HTMLVideoElement, callbacks);
   player = engine;
   stills = [];
+  banner = [];
   const target: PlayTarget = kind === 'live' ? { kind, login: 'channel' } : { kind, id: '1' };
   void engine.start(target, { startPosition, channelId: '1', paused });
   for (const { at, height } of choices) {
@@ -1501,6 +1506,19 @@ describe('a stream nobody can see', () => {
     near(behindLast() - (await before), 110);
   });
 
+  it('leaves it so when the stream is started again later, too', async () => {
+    Object.assign(document, { pictureInPictureElement: seenVideo });
+    at(20, hide);
+    at(40, () => {
+      Object.assign(document, { pictureInPictureElement: null });
+      seenVideo.pause();
+    });
+    at(140, show);
+    shieldAt = 150;
+    expect(await play('live', 200)).toEqual([]);
+    expect(left.paused).toBe(true);
+  });
+
   it('plays on with sound, without a jump', async () => {
     seenVideo.muted = false;
     const before = behindAt(29);
@@ -1863,6 +1881,20 @@ describe('a viewer who has paused', () => {
       expect(causes(told)).toEqual(['other channel', 'back']);
       near(told[0]!.at, 131);
     });
+
+    it.each([
+      ['while no other channel is free', 160],
+      ['also when one is free again', 75],
+    ])('sees the end that the banner names kept up to date, %s', async (_when, otherUntil) => {
+      adSwitch = true;
+      ad = (seconds, session) => seconds >= 60 && seconds < (session === 'other-primary' ? otherUntil : 160);
+      announced = [60, 120];
+      at(80, pause);
+      at(100, () => (announced = [60, 160]));
+      expect(await play('live', 200)).toEqual([]);
+      expect(banner).toEqual([120, 160, null]);
+      expect(left.paused).toBe(true);
+    });
   });
 
   it('stays with the other channel when the break is over, and is taken back when it is played', async () => {
@@ -1931,6 +1963,32 @@ describe('a viewer who has paused', () => {
       expect(left.paused).toBe(false);
     });
   }
+
+  // The filter leaves nothing of the playlist, so no picture comes before the break is over.
+  it.each([
+    ['the ad blocker', () => (shieldAt = 150)],
+    ['"Nur Audio"', () => (choices = [{ at: 150, height: 'audio' }])],
+    [
+      'the other channel has ended',
+      () => {
+        breakIn(60, 280, 'other-primary');
+        endsAt = (session) => (session === 'other-primary' ? 125 : Infinity);
+        segment = (seconds, session) => (session === 'other-primary' && seconds > 122 ? 404 : 200);
+      },
+    ],
+  ])('waits for no picture when the stream is started again in a break: %s', async (_what, does) => {
+    breakIn(100, 280, '');
+    does();
+    at(110, pause);
+    at(200, playOn);
+    const told = (await play('live', 300)).filter((event) => event.at > 175);
+    expect(causes(told)).toEqual(['hide', 'resume']);
+    expect(told[0]!.at).toBeCloseTo(200, 1);
+    // Some 15 s after the new start: Lurk asks for a playlist without a segment again for 12 s.
+    expect(stills.at(-1)).toBeGreaterThan(145);
+    expect(stills.at(-1)).toBeLessThan(175);
+    expect(left.paused).toBe(false);
+  });
 
   it('sees the first picture of the next broadcast stand, and hears nothing of its pre-roll', async () => {
     ad = (seconds) => seconds < 30;
@@ -2051,7 +2109,8 @@ describe('a viewer who has paused', () => {
     it('hears nothing of the break it failed in, and is back once that is over', async () => {
       secondSource = false;
       ad = (seconds) => seconds >= 100 && seconds < 160;
-      announced = [100, 160];
+      announced = [100, 140];
+      at(120, () => (announced = [100, 160]));
       gone(110, 'channel-primary', 3);
       at(90, pause);
       const during = stateAt(150);
@@ -2077,6 +2136,23 @@ describe('a viewer who has paused', () => {
         expect(left.paused).toBe(false);
       });
     }
+
+    // Without sound Chromium pauses it again at once, but the viewer has not paused it any more.
+    it('hears of that break at the first start in sight when it was played unseen before', async () => {
+      secondSource = false;
+      ad = (seconds) => seconds >= 100 && seconds < 260;
+      gone(110, 'channel-primary', 3);
+      at(90, pause);
+      at(150, hide);
+      at(160, playOn);
+      at(170, show);
+      at(180, playOn);
+      const told = await play('live', 280);
+      expect(causes(told)).toEqual(['hide', 'resume']);
+      expect(told[0]!.at).toBeGreaterThanOrEqual(170);
+      expect(told[0]!.at).toBeLessThan(181);
+      expect(left.paused).toBe(false);
+    });
 
     it('says that the stream is over, and that the viewer had paused it', async () => {
       endsAt = () => 100;

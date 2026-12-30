@@ -531,8 +531,9 @@ Built (stage 1, part 2):
     source, or the end of a video. Whoever opens a stream or video wants it to play; so do "Bei B bleiben",
     "Zurück", "Erneut versuchen" and a raid that is followed.
     - Meanwhile an ad break changes nothing on screen: no second source, no other channel, no hiding, no way
-      back from any of them, and nothing is said or counted; only the end that a banner names is kept up to
-      date.
+      back from any of them, and no break is announced or counted; only the end that a banner names is kept up
+      to date. The ad segments that the filter takes out of the playlists still count, in the totals and in the
+      blocker's log, as they really were removed.
     - When the viewer plays on, what is loaded before a break plays first; a break that still runs when the
       picture reaches it is avoided or hidden then, and one that is over by then leaves no trace, as the filter
       has taken it out. Lurk keeps in mind when the break began: the playlist reaches back 30 s only.
@@ -544,9 +545,11 @@ Built (stage 1, part 2):
     - Where the stream or video has to be attached anew – after a failure, or because the viewer switches the
       ad blocker or the ad-break switch off or chooses "Nur Audio" –, it loads, shows its first picture and
       stands there, a video at its place (E38), and the spinner goes. Until that picture is there the time for a
-      failure runs as if it played: the failure order goes on, and in the end the error shows. A break it failed
-      in stays unsaid until the viewer plays. A new start after the stream's end (see below) stays paused as
-      well, and waits out a pre-roll without a word.
+      failure runs as if it played: the failure order goes on, and in the end the error shows. In a break that
+      has pushed everything else out of the playlist the filter leaves no picture to show: there the spinner
+      goes after about 15 s, and the stage stays dark until the viewer plays on or the break is over. A break it
+      failed in stays unsaid until the viewer plays, in a window that can be seen. A new start after the
+      stream's end (see below) stays paused as well, and waits out a pre-roll without a word.
     - A pause during a hidden break is not the viewer's, as nothing plays then: the stream goes on after it.
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
     seit" (VODs: length, date, views); the avatar's ring follows the stream. Names and numbers stand in one line,
