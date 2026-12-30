@@ -74,7 +74,7 @@ const isNamed = (text, name) =>
 const sha256Of = (file) =>
   existsSync(file) && statSync(file).isFile()
     ? createHash('sha256').update(readFileSync(file)).digest('hex')
-    : 'no file';
+    : undefined;
 
 /** Everything that is wrong with an unpacked Lurk.
  * @param {string} root the project @param {System} system @param {string} app the unpacked Lurk */
@@ -113,28 +113,45 @@ export function problemsIn(root, system, app) {
   if (added) {
     // The text is broken into lines, and a name can hold a space: "Electron Framework.framework".
     const notices = readFileSync(join(root, noticesFile), 'utf8').replace(/\s+/g, ' ');
-    const folder = join(app, added);
-    const there = (existsSync(folder) ? readdirSync(folder) : []).filter((name) => !/^Lurk Helper.*\.app$/.test(name));
-    for (const name of there.filter((name) => !isNamed(notices, name))) {
-      problems.push(
-        `${added}/${name} is there, and ${noticesFile} does not name it: ` +
-          `describe it in ${listFile} (CONTRIBUTING.md, "Parts from others")`,
-      );
-    }
-    for (const [, name = ''] of notices.matchAll(new RegExp(`File: ${added}/(\\S+)`, 'g'))) {
-      if (!there.includes(name)) problems.push(`${noticesFile} names ${added}/${name}, which is not there`);
-    }
-    // The same name can stand for another version, which may have another licence.
     /** @type {{ installers: { parts: { files?: string[], sha256?: string }[] }[] }} */
     const { installers } = JSON.parse(readFileSync(join(root, listFile), 'utf8'));
     const parts = installers.flatMap((installer) => installer.parts);
-    for (const file of there.map((name) => `${added}/${name}`)) {
-      const sha256 = parts.find(({ files }) => files?.[0] === file)?.sha256;
-      if (!sha256 || sha256Of(join(app, file)) === sha256) continue;
-      problems.push(
-        `${file} is not the file that ${listFile} describes (SHA-256): ` +
-          'find out which version it is, and its licence (CONTRIBUTING.md, "Parts from others")',
-      );
+    /** @param {string} file */
+    const described = (file) => parts.find(({ files }) => files?.includes(file))?.sha256;
+    // With the SHA-256 in every problem, one run says all that the list needs.
+    /** @param {string} file @param {string | undefined} sha256 */
+    const withSum = (file, sha256) => (sha256 ? `${file} (SHA-256 ${sha256})` : file);
+
+    const folder = join(app, added);
+    const there = (existsSync(folder) ? readdirSync(folder) : []).filter((name) => !/^Lurk Helper.*\.app$/.test(name));
+    for (const name of there) {
+      const file = `${added}/${name}`;
+      const sha256 = sha256Of(join(app, file));
+      const found = withSum(file, sha256);
+      if (!isNamed(notices, name)) {
+        problems.push(
+          `${found} is there, and ${noticesFile} does not name it: ` +
+            `describe it in ${listFile} (CONTRIBUTING.md, "Parts from others")`,
+        );
+      } else if (described(file)) {
+        // The same name can stand for another version, which may have another licence.
+        if (sha256 === described(file)) continue;
+        problems.push(
+          `${found} is not the file that ${listFile} describes: ` +
+            'find out which version it is, and its licence (CONTRIBUTING.md, "Parts from others")',
+        );
+      } else if (system === 'linux') {
+        // The Mac's frameworks are folders, and package-lock.json says which Electron they come from.
+        problems.push(
+          `${found} has no SHA-256 in ${listFile}: ` +
+            'find out which version it is, and write both down (CONTRIBUTING.md, "Parts from others")',
+        );
+      }
+    }
+    for (const [, name = ''] of notices.matchAll(new RegExp(`File: ${added}/(\\S+)`, 'g'))) {
+      const file = `${added}/${name}`;
+      if (there.includes(name)) continue;
+      problems.push(`${noticesFile} names ${withSum(file, described(file))}, which is not there`);
     }
   }
 
@@ -179,7 +196,7 @@ function describe(image, app) {
   console.log(`The start program says of itself: ${`${stdout}${stderr}`.trim()}`);
   const folder = join(app, 'usr/lib');
   for (const name of existsSync(folder) ? readdirSync(folder) : []) {
-    console.log(`usr/lib/${name}: ${sha256Of(join(folder, name))}`);
+    console.log(`usr/lib/${name}: ${sha256Of(join(folder, name)) ?? 'no file'}`);
   }
 }
 

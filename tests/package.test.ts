@@ -1,6 +1,7 @@
 // The checks of a packed Lurk (scripts/package-check.mjs, package-start.mjs), with packages made up for them.
 
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   appendFileSync,
   chmodSync,
@@ -24,6 +25,7 @@ afterAll(() => rmSync(temporary, { recursive: true, force: true }));
 type System = 'darwin' | 'win32' | 'linux';
 type Files = Record<string, string | Buffer>;
 const systems: System[] = ['darwin', 'win32', 'linux'];
+const sum = (content: string) => createHash('sha256').update(content).digest('hex');
 
 /** An app.asar with these files at its top; only the header counts. */
 function asar(...names: string[]): Buffer {
@@ -47,13 +49,10 @@ const project: Files = {
   'licenses/parts.json': JSON.stringify({
     installers: [
       { parts: [{ files: ['the start program'] }, {}] },
-      // The SHA-256 of "one".
       {
         parts: [
-          {
-            files: ['usr/lib/libone.so.1'],
-            sha256: '7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed',
-          },
+          { files: ['usr/lib/libone.so.1'], sha256: sum('one') },
+          { files: ['usr/lib/libtwo.so.4'], sha256: sum('two') },
         ],
       },
     ],
@@ -159,14 +158,14 @@ describe('a packed Lurk', () => {
     // Neither is libone.so.1, although the one name lies in the other.
     for (const name of ['libone.so.1.0.0', 'libone.so.10', 'libone.so']) {
       expect(problems('linux', (files) => (files[`usr/lib/${name}`] = 'one'))).toEqual([
-        expect.stringMatching(new RegExp(`^usr/lib/${name} is there, `)),
+        expect.stringContaining(`usr/lib/${name} (SHA-256 ${sum('one')}) is there, `),
       ]);
     }
   });
 
   it('has every framework and library that the notices name', () => {
     expect(problems('linux', (files) => delete files['usr/lib/libtwo.so.4'])).toEqual([
-      'THIRD_PARTY_NOTICES.txt names usr/lib/libtwo.so.4, which is not there',
+      `THIRD_PARTY_NOTICES.txt names usr/lib/libtwo.so.4 (SHA-256 ${sum('two')}), which is not there`,
     ]);
     expect(problems('darwin', (files) => delete files['Contents/Frameworks/Mantle.framework/A'])).toEqual([
       'THIRD_PARTY_NOTICES.txt names Contents/Frameworks/Mantle.framework, which is not there',
@@ -174,15 +173,49 @@ describe('a packed Lurk', () => {
   });
 
   it('has the very libraries that are described, not others of the same name', () => {
-    const another = expect.stringMatching(
-      /^usr\/lib\/libone\.so\.1 is not the file that licenses\/parts\.json describes/,
-    );
-    expect(problems('linux', (files) => (files['usr/lib/libone.so.1'] = 'newer'))).toEqual([another]);
+    const said = 'is not the file that licenses/parts.json describes';
+    expect(problems('linux', (files) => (files['usr/lib/libone.so.1'] = 'newer'))).toEqual([
+      expect.stringContaining(`usr/lib/libone.so.1 (SHA-256 ${sum('newer')}) ${said}`),
+    ]);
     const folder = (files: Files) => {
       delete files['usr/lib/libone.so.1'];
       files['usr/lib/libone.so.1/A'] = 'one';
     };
-    expect(problems('linux', folder)).toEqual([another]);
+    expect(problems('linux', folder)).toEqual([expect.stringContaining(`usr/lib/libone.so.1 ${said}`)]);
+  });
+
+  it('has no library whose SHA-256 is not in the list', () => {
+    const unknown = write({ ...project, 'licenses/parts.json': '{ "installers": [] }' });
+    expect(problemsIn(unknown, 'linux', write(sound.linux()))).toEqual(
+      ['one', 'two'].map((name) =>
+        expect.stringMatching(
+          new RegExp(
+            `^usr/lib/lib${name}\\.so\\.\\d \\(SHA-256 ${sum(name)}\\) has no SHA-256 in licenses/parts\\.json`,
+          ),
+        ),
+      ),
+    );
+    // The frameworks of the Mac app are folders.
+    expect(problemsIn(unknown, 'darwin', write(sound.darwin()))).toEqual([]);
+  });
+
+  it('may have a library under two names, a link and the file it leads to, which are the same', () => {
+    const names = ['libone.so.1', 'libone.so.1.0.0'].map((name) => `usr/lib/${name}`);
+    const text = names.map((name) => `File: ${name}\n`).join('');
+    const both = write({
+      ...project,
+      'THIRD_PARTY_NOTICES.txt': text,
+      'licenses/parts.json': JSON.stringify({ installers: [{ parts: [{ files: names, sha256: sum('one') }] }] }),
+    });
+    const packed = (second: string) => {
+      const files: Files = { ...sound.linux(), 'resources/THIRD_PARTY_NOTICES.txt': text, [names[1]!]: second };
+      delete files['usr/lib/libtwo.so.4'];
+      return write(files);
+    };
+    expect(problemsIn(both, 'linux', packed('one'))).toEqual([]);
+    expect(problemsIn(both, 'linux', packed('other'))).toEqual([
+      expect.stringContaining(`${names[1]} (SHA-256 ${sum('other')}) is not the file`),
+    ]);
   });
 
   it("has a menu entry on Linux that leaves Chromium's sandbox on", () => {
@@ -252,6 +285,19 @@ describe('the command', () => {
       /^usr\/lib\/libone\.so\.1: 7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed$/m,
     );
     expect(readdirSync(TMPDIR)).toEqual([]);
+  });
+
+  it.runIf(here.includes('linux'))('says in one run everything that is wrong with the libraries', () => {
+    const files = sound.linux();
+    delete files['usr/lib/libtwo.so.4'];
+    const others = { 'libone.so.1': 'newer', 'libnew.so.2': 'new', 'libold.so.3': 'old' };
+    const { status, stderr } = run(pack('linux', { ...files, ...within('usr/lib', others) }), 'linux');
+    expect(status).toBe(1);
+    expect(stderr.trim().split('\n')).toHaveLength(4);
+    for (const [name, content] of Object.entries(others)) {
+      expect(stderr).toContain(`- usr/lib/${name} (SHA-256 ${sum(content)}) is `);
+    }
+    expect(stderr).toContain(`usr/lib/libtwo.so.4 (SHA-256 ${sum('two')}), which is not there`);
   });
 
   it.runIf(here.includes('linux'))('is red for an AppImage that needs libfuse2', () => {
