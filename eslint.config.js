@@ -51,7 +51,7 @@ export default defineConfig(
     },
   },
   {
-    files: ['src/main/**', 'src/preload/**', 'tests/**', 'tour/**', '*.config.{js,ts}'],
+    files: ['src/main/**', 'src/preload/**', 'tests/**', 'tour/**', 'scripts/**', '*.config.{js,ts}'],
     languageOptions: { globals: globals.node },
   },
   {

@@ -38,7 +38,7 @@ npm run dev
 | `npm run dev`     | Startet die App, Änderungen erscheinen sofort.                                  |
 | `npm test`        | Prüfungen ohne Netz (Vitest).                                                   |
 | `npm run tour`    | Baut die App und klickt sie durch (Playwright), Bildschirmfotos in `tour/out/`. |
-| `npm run check`   | Typen, Lint, Formatierung und Prüfungen – das, was die CI zuerst prüft.         |
+| `npm run check`   | Typen, Lint, Formatierung, Lizenzhinweise, Tests – was die CI zuerst prüft.     |
 | `npm run package` | Baut das Installationspaket für das System, auf dem du bist, nach `release/`.   |
 
 Code, Kommentare und die Doku für Mitwirkende sind englisch, damit alle mitarbeiten können. Alles
@@ -47,4 +47,5 @@ Weitere steht in [CONTRIBUTING.md](CONTRIBUTING.md).
 ## Lizenz
 
 [GPL-3.0-or-later](LICENSE). Du darfst Lurk nutzen, ändern und weitergeben. Wer eine veränderte
-Fassung weitergibt, muss deren Quellcode ebenfalls offenlegen.
+Fassung weitergibt, muss deren Quellcode ebenfalls offenlegen. Was in Lurk von
+anderen stammt, steht in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).

@@ -1,0 +1,343 @@
+{
+  "read": ["html-parse-stringify", "i18next", "lucide-react", "react", "react-dom", "react-i18next", "scheduler"],
+  "tools": [
+    {
+      "name": "rolldown",
+      "from": "node_modules/vite",
+      "about": "The tool that builds Lurk's pages. Its helper for modules is part of them."
+    },
+    {
+      "name": "electron-builder",
+      "from": "",
+      "about": "The tool that makes the installers. The background of the DMG window for macOS, the start script AppRun in the AppImage and the script of the Windows installer are its own."
+    }
+  ],
+  "bundles": {
+    "hls.js": {
+      "file": "dist/hls.mjs",
+      "contains": [
+        {
+          "name": "url-toolkit",
+          "version": "2.2.5",
+          "license": "Apache-2.0",
+          "source": "https://github.com/tjenkinson/url-toolkit",
+          "texts": ["url-toolkit-2.2.5-LICENSE.txt"]
+        },
+        {
+          "name": "eventemitter3",
+          "version": "5.0.4",
+          "license": "MIT",
+          "source": "https://github.com/primus/eventemitter3",
+          "texts": ["eventemitter3-5.0.4-LICENSE.txt"]
+        },
+        {
+          "name": "@svta/cml-id3",
+          "version": "1.0.6",
+          "license": "Apache-2.0",
+          "source": "https://github.com/streaming-video-technology-alliance/common-media-library",
+          "texts": ["cml-id3-1.0.6-LICENSE.txt", "cml-id3-1.0.6-NOTICE.md"]
+        },
+        {
+          "name": "@svta/cml-structured-field-values",
+          "version": "1.1.3",
+          "license": "Apache-2.0",
+          "source": "https://github.com/streaming-video-technology-alliance/common-media-library",
+          "texts": ["cml-structured-field-values-1.1.3-LICENSE.txt", "cml-structured-field-values-1.1.3-NOTICE.md"]
+        },
+        {
+          "name": "@svta/cml-cmcd",
+          "version": "2.4.0",
+          "license": "Apache-2.0",
+          "source": "https://github.com/streaming-video-technology-alliance/common-media-library",
+          "texts": ["cml-cmcd-2.4.0-LICENSE.txt"]
+        },
+        {
+          "name": "@svta/cml-utils",
+          "version": "1.5.0",
+          "license": "not confirmed",
+          "source": "https://github.com/streaming-video-technology-alliance/common-media-library",
+          "about": "It comes from the same project as the three packages above, which are under the Apache License 2.0. hls.js's source map does not list it, but its code is there.",
+          "missing": "its own licence file and notice, libs/utils in that project."
+        },
+        {
+          "name": "Babel's helpers",
+          "license": "MIT",
+          "source": "https://github.com/babel/babel",
+          "about": "A few small functions that Babel adds to what it builds. hls.js is built with it.",
+          "texts": ["babel-helpers-7.29.15-LICENSE.txt"],
+          "sign": "@@toPrimitive must return a primitive value."
+        },
+        {
+          "name": "@rollup/plugin-commonjs",
+          "license": "not confirmed",
+          "source": "https://github.com/rollup/plugins",
+          "about": "One small function, getDefaultExportFromCjs, that this plugin adds to what it builds.",
+          "missing": "its licence file.",
+          "sign": "function getDefaultExportFromCjs"
+        }
+      ],
+      "notes": [
+        {
+          "file": "src/utils/ewma.ts",
+          "comment": "compute an Exponential Weighted moving average\n- https://en.wikipedia.org/wiki/Moving_average#Exponential_moving_average\n - heavily inspired from shaka-player",
+          "about": "shaka-player is a project of its own, https://github.com/shaka-project/shaka-player. hls.js does not say whether code was taken from it."
+        },
+        {
+          "file": "src/utils/ewma-bandwidth-estimator.ts",
+          "comment": "EWMA Bandwidth Estimator\n - heavily inspired from shaka-player\nTracks bandwidth samples and estimates available bandwidth.\nBased on the minimum of two exponentially-weighted moving averages with\ndifferent half-lives.",
+          "about": "As for src/utils/ewma.ts."
+        },
+        {
+          "file": "src/utils/codecs.ts",
+          "comment": "from http://mp4ra.org/codecs.html\nvalues indicate codec selection preference (lower is higher priority)",
+          "about": "A list of the short names of video and sound formats, from the public register of the MP4 Registration Authority."
+        },
+        {
+          "file": "src/utils/attr-list.ts",
+          "comment": "adapted from https://github.com/kanongil/node-m3u8parse/blob/master/attrlist.js",
+          "about": "hls.js gives no notice for it.",
+          "missing": "the licence of node-m3u8parse."
+        },
+        {
+          "file": "src/utils/utf8-utils.ts",
+          "comment": "http://stackoverflow.com/questions/8936984/uint8array-to-string-in-javascript/22373197\nhttp://www.onicos.com/staff/iz/amuse/javascript/expert/utf.txt",
+          "about": "The second address is that of utf.js, whose notice is above. The first is an answer on Stack Overflow; hls.js gives no notice for it."
+        },
+        {
+          "file": "src/demux/tsdemuxer.ts",
+          "comment": "See FFMpeg for reference: https://github.com/FFmpeg/FFmpeg/blob/e4c8e80a2efee275f2a10fcf0424c9fc1d86e309/libavformat/mpegts.c#L2811-L2834",
+          "about": "FFmpeg is under the LGPL, version 2.1 or later. hls.js does not say that code was taken from it."
+        },
+        {
+          "file": "src/utils/vttparser.ts",
+          "comment": "Source: https://github.com/mozilla/vtt.js/blob/master/dist/vtt.js",
+          "about": "The same project as for src/utils/vttcue.ts, whose notice is above."
+        },
+        {
+          "file": "src/utils/hash.ts",
+          "comment": "From https://github.com/darkskyapp/string-hash",
+          "about": "string-hash is under CC0 1.0, a waiver of all rights. This is its README.",
+          "texts": ["string-hash-1.1.3-README.md"]
+        }
+      ]
+    }
+  },
+  "electron": {
+    "version": "45.6.1",
+    "chromium": "156.0.8078.129",
+    "about": "The program that Lurk runs in. Its notices are in two files of their own in the installed app. For this list, the files of Electron 45.6.1 for macOS were looked through; for Windows and Linux, those of Electron 45.4.1."
+  },
+  "installers": [
+    {
+      "system": "the app for macOS",
+      "about": "Electron for macOS brings four frameworks. The notices of Electron Framework.framework and Squirrel.framework are in LICENSES.chromium.html. It does not name the other two, and they hold no notice.",
+      "parts": [
+        {
+          "name": "Mantle",
+          "license": "MIT, with a part under a licence of its own (see the text)",
+          "source": "https://github.com/Mantle/Mantle",
+          "files": ["Contents/Frameworks/Mantle.framework"],
+          "about": "The framework does not say which version it is. This is the text of version 2.2.0.",
+          "texts": ["Mantle-2.2.0-LICENSE.md"]
+        },
+        {
+          "name": "ReactiveObjC",
+          "license": "MIT",
+          "source": "https://github.com/ReactiveCocoa/ReactiveObjC",
+          "files": ["Contents/Frameworks/ReactiveObjC.framework"],
+          "about": "The framework calls itself 3.1.0. This is the text of version 3.1.1.",
+          "texts": ["ReactiveObjC-3.1.1-LICENSE.md"]
+        }
+      ]
+    },
+    {
+      "system": "the AppImage for Linux",
+      "toolset": {
+        "appimage": "0.0.0"
+      },
+      "about": "A start program and six libraries that electron-builder adds, all from its archive appimage-12.0.1.7z (SHA-256 d12ff7eb8f1d1ec4652ca5237a7fbdca33acc0c758045636feca62dc6ecb8ec4), https://github.com/electron-userland/electron-builder-binaries/releases/tag/appimage-12.0.1. The files are from 2019. The archive holds no licence texts and does not say which sources they were built from; the versions named here are what the files say about themselves.",
+      "parts": [
+        {
+          "name": "AppImageKit's start program",
+          "version": "effcebc",
+          "license": "MIT",
+          "source": "https://github.com/AppImage/AppImageKit",
+          "files": ["the first part of the AppImage itself"],
+          "about": "This is the text of AppImageKit's release 12. The program holds squashfuse 0.1.100, zlib and liblzma.",
+          "texts": ["AppImageKit-12-LICENSE.txt"],
+          "missing": "the notices of squashfuse (https://github.com/vasi/squashfuse) and liblzma (https://tukaani.org/xz/)."
+        },
+        {
+          "name": "libXss",
+          "version": "1.0.0",
+          "license": "X11 (see the text)",
+          "source": "https://gitlab.freedesktop.org/xorg/lib/libxscrnsaver",
+          "files": ["usr/lib/libXss.so.1"],
+          "about": "This is the project's file COPYING of December 2026.",
+          "texts": ["libXss-COPYING.txt"]
+        },
+        {
+          "name": "libXtst",
+          "version": "6.1.0",
+          "license": "X11 and similar ones (see the text)",
+          "source": "https://gitlab.freedesktop.org/xorg/lib/libxtst",
+          "files": ["usr/lib/libXtst.so.6"],
+          "about": "This is the project's file COPYING of December 2026.",
+          "texts": ["libXtst-COPYING.txt"]
+        },
+        {
+          "name": "libnotify",
+          "version": "4.0.0",
+          "license": "LGPL-2.1",
+          "source": "https://gitlab.gnome.org/GNOME/libnotify",
+          "files": ["usr/lib/libnotify.so.4"],
+          "about": "This is the project's file COPYING of December 2026.",
+          "texts": ["libnotify-COPYING.txt"]
+        },
+        {
+          "name": "GConf",
+          "version": "3.2.6",
+          "license": "LGPL-2.0, not confirmed",
+          "source": "https://gitlab.gnome.org/Archive/gconf",
+          "files": ["usr/lib/libgconf-2.so.4"],
+          "texts": ["LGPL-2.0.txt"],
+          "missing": "the project's own file COPYING."
+        },
+        {
+          "name": "libindicator",
+          "license": "GPL-3.0, as its page on Launchpad says",
+          "source": "https://launchpad.net/libindicator",
+          "files": ["usr/lib/libindicator.so.7"],
+          "about": "The text of the GPL, version 3, is the one of Lurk's own licence, beside this file.",
+          "missing": "the project's own file COPYING, and the version of the library."
+        },
+        {
+          "name": "libappindicator",
+          "license": "LGPL-2.1 and LGPL-3.0, as its page on Launchpad says",
+          "source": "https://launchpad.net/libappindicator",
+          "files": ["usr/lib/libappindicator.so.1"],
+          "about": "The LGPL, version 3, adds to the GPL, version 3, whose text is the one of Lurk's own licence, beside this file.",
+          "texts": ["LGPL-2.1.txt", "LGPL-3.0.txt"],
+          "missing": "the project's own files COPYING, and the version of the library."
+        }
+      ]
+    },
+    {
+      "system": "the installer for Windows",
+      "toolset": {
+        "nsis": "0.0.0"
+      },
+      "about": "The installer and the uninstaller are programs made with NSIS. electron-builder takes it and its plug-ins from its archives nsis-3.0.4.1.7z (SHA-256 9877df902530f96357d13a7a31ae2b9df67f48b11ffc9a1700a7c961574ec5fa) and nsis-resources-3.4.1.7z (SHA-256 593a9a92ef958321293ac6a2ee61e64bf1bd543142a5bd6b3d310709cc924103), https://github.com/electron-userland/electron-builder-binaries/releases. Nobody has looked into these archives for this list yet; what they add is read from electron-builder's scripts.",
+      "parts": [
+        {
+          "name": "NSIS",
+          "version": "3.0.4.1",
+          "license": "not confirmed",
+          "source": "https://nsis.sourceforge.io",
+          "files": ["the installer itself", "Uninstall Lurk.exe"],
+          "missing": "its licence file COPYING."
+        },
+        {
+          "name": "StdUtils",
+          "license": "LGPL-2.1-or-later",
+          "source": "https://github.com/lordmulder/stdutils",
+          "files": ["a plug-in inside the installer"],
+          "about": "The first text is the notice in the plug-in's script file.",
+          "texts": ["StdUtils-header.txt", "LGPL-2.1.txt"],
+          "missing": "the version of the plug-in."
+        },
+        {
+          "name": "UAC, WinShell and Nsis7z",
+          "license": "not confirmed",
+          "files": ["plug-ins inside the installer"],
+          "missing": "their versions, sources and licences."
+        },
+        {
+          "name": "Direct3D HLSL Compiler",
+          "license": "not confirmed (\"© Microsoft Corporation. All rights reserved.\")",
+          "files": ["d3dcompiler_47.dll"],
+          "about": "A library of Microsoft that comes with Electron for Windows. It calls itself \"Direct3D HLSL Compiler for Redistribution\". LICENSES.chromium.html does not name it.",
+          "missing": "the terms under which Microsoft lets others pass it on."
+        }
+      ]
+    }
+  ],
+  "texts": {
+    "AppImageKit-12-LICENSE.txt": {
+      "from": "https://raw.githubusercontent.com/AppImage/AppImageKit/12/LICENSE",
+      "sha256": "b54da09f0d48f1c42a1b27035711ed41494551ed8a20b991746e669e6f944a94"
+    },
+    "babel-helpers-7.29.15-LICENSE.txt": {
+      "from": "npm package @babel/helpers 7.29.15, file LICENSE",
+      "sha256": "4be9d87b56a306293223b490c0d0b245e9e94f39884147bf051a6c7b825aeb30"
+    },
+    "cml-cmcd-2.4.0-LICENSE.txt": {
+      "from": "https://raw.githubusercontent.com/streaming-video-technology-alliance/common-media-library/cmcd-v2.4.0/libs/cmcd/LICENSE",
+      "sha256": "5994a6fd6ce598174918ed40464bda1cf7f9a43248912bc62134b6020c6641c8"
+    },
+    "cml-id3-1.0.6-LICENSE.txt": {
+      "from": "https://raw.githubusercontent.com/streaming-video-technology-alliance/common-media-library/id3-v1.0.6/libs/id3/LICENSE",
+      "sha256": "95cdf13a152329c8a60cf739d442f578a172727f0584bff42406126719312f62"
+    },
+    "cml-id3-1.0.6-NOTICE.md": {
+      "from": "https://raw.githubusercontent.com/streaming-video-technology-alliance/common-media-library/id3-v1.0.6/libs/id3/NOTICE.md",
+      "sha256": "358b37b8ed1d8c6a40d22b3deb41c59f4532ca8e05eb6647ad2d1614f11ee90b"
+    },
+    "cml-structured-field-values-1.1.3-LICENSE.txt": {
+      "from": "https://raw.githubusercontent.com/streaming-video-technology-alliance/common-media-library/structured-field-values-v1.1.3/libs/structured-field-values/LICENSE",
+      "sha256": "95cdf13a152329c8a60cf739d442f578a172727f0584bff42406126719312f62"
+    },
+    "cml-structured-field-values-1.1.3-NOTICE.md": {
+      "from": "https://raw.githubusercontent.com/streaming-video-technology-alliance/common-media-library/structured-field-values-v1.1.3/libs/structured-field-values/NOTICE.md",
+      "sha256": "a6e9cf2094a0ffa103221a01c7bf33277cf4d48e9e66949e024c62e51ea79d34"
+    },
+    "eventemitter3-5.0.4-LICENSE.txt": {
+      "from": "https://raw.githubusercontent.com/primus/eventemitter3/5.0.4/LICENSE",
+      "sha256": "3aecc12b1cb28832b5f65ab64291de96568c3f236a74d646281b4491f7bcadbf"
+    },
+    "LGPL-2.0.txt": {
+      "from": "https://www.gnu.org/licenses/old-licenses/lgpl-2.0.txt",
+      "sha256": "cc535c21133c895b56b374c8a1dc1eb948d99003ed2b47372069456b62f42b24"
+    },
+    "LGPL-2.1.txt": {
+      "from": "https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt",
+      "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+    },
+    "LGPL-3.0.txt": {
+      "from": "https://www.gnu.org/licenses/lgpl-3.0.txt",
+      "sha256": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118"
+    },
+    "libnotify-COPYING.txt": {
+      "from": "https://raw.githubusercontent.com/GNOME/libnotify/master/COPYING",
+      "sha256": "a190dc9c8043755d90f8b0a75fa66b9e42d4af4c980bf5ddc633f0124db3cee7"
+    },
+    "libXss-COPYING.txt": {
+      "from": "https://gitlab.freedesktop.org/xorg/lib/libxscrnsaver/-/raw/master/COPYING",
+      "sha256": "5cf3e16f5dd753a4c0853e8227134ab65f5562d9ef89b1a2d7681f5c8ac9feb5"
+    },
+    "libXtst-COPYING.txt": {
+      "from": "https://gitlab.freedesktop.org/xorg/lib/libxtst/-/raw/master/COPYING",
+      "sha256": "940190489c7a0e5ae3d83fc4fcbd79e0cd1b765bf1a4efd408293c1ee0332ceb"
+    },
+    "Mantle-2.2.0-LICENSE.md": {
+      "from": "https://raw.githubusercontent.com/Mantle/Mantle/2.2.0/LICENSE.md",
+      "sha256": "285eede6f638adc9c352be7d66134611e5ea95044095a84de9867fb864e66eab"
+    },
+    "ReactiveObjC-3.1.1-LICENSE.md": {
+      "from": "https://raw.githubusercontent.com/ReactiveCocoa/ReactiveObjC/3.1.1/LICENSE.md",
+      "sha256": "095fec1a3d6ad029fe0661fa6092a272d50af016b1771992e0bba9b2a73e7763"
+    },
+    "StdUtils-header.txt": {
+      "from": "npm package app-builder-lib 26.18.0, file templates/nsis/include/StdUtils.nsh, lines 1 to 21",
+      "sha256": "48cbd40903ff36adf76d47a35ddd9e51c27eb74a94d12b241b81a0e9be41f6b0"
+    },
+    "string-hash-1.1.3-README.md": {
+      "from": "https://raw.githubusercontent.com/darkskyapp/string-hash/v1.1.3/README.md",
+      "sha256": "1fa7fa0cabcb33619f1693a09c569a31ee6544333686e8b664a3c98e1c5346d9"
+    },
+    "url-toolkit-2.2.5-LICENSE.txt": {
+      "from": "https://raw.githubusercontent.com/tjenkinson/url-toolkit/v2.2.5/LICENSE",
+      "sha256": "0fa4bd51fab4d066970c481917d77f222253ee82344caf07efd03801aa558dff"
+    }
+  }
+}

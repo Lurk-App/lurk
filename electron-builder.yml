@@ -13,6 +13,12 @@ files:
   - package.json
 asar: true
 
+# electron-builder's own default, written down: these sets of tools put programs and libraries of others
+# into the AppImage and the Windows installer, and licenses/parts.json describes them.
+toolsets:
+  appimage: 0.0.0
+  nsis: 0.0.0
+
 # Switch off Electron features Lurk never uses, so they cannot be abused (see SECURITY.md).
 electronFuses:
   runAsNode: false

@@ -6,3 +6,4 @@ playwright-report/
 tour/out/
 package-lock.json
 LICENSE
+licenses/*.md

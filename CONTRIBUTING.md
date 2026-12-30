@@ -31,8 +31,9 @@ npm run check
 npm run tour
 ```
 
-`check` runs types, lint, formatting and the offline tests. `tour` builds the app and clicks
-through it; look at the screenshots in `tour/out/<system>/`.
+`check` runs types, lint, formatting, the notices ([Parts from others](#parts-from-others)) and the
+offline tests. `tour` builds the app and clicks through it; look at the screenshots in
+`tour/out/<system>/`.
 
 GitHub's log is public, and the tour plays real channels. With `CI` set, `tour/publicLog.ts` writes
 the log: a failure shows its step, file and line, the check that failed and that check's message –
@@ -91,6 +92,45 @@ Lurk is unofficial. To keep it that way without trouble:
   **A fork registers its own** at dev.twitch.tv (client type Public): Twitch may suspend a client id
   that several apps share. Development builds take one from `LURK_TWITCH_CLIENT_ID`; the tour uses
   a made-up one and answers Twitch itself.
+
+## Parts from others
+
+Lurk's installers hold the work of others: packages, Electron, and what electron-builder adds.
+`THIRD_PARTY_NOTICES.txt` names it, with the licence texts word for word. `npm run notices` writes
+that file from
+
+- `package-lock.json` and the licence files in `node_modules`, and
+- `licenses/`: the texts that no package brings, and `parts.json`, the list kept by hand of what no
+  package says by itself – what lies inside hls.js, in Electron and in each installer – with the
+  source and the SHA-256 of every text.
+
+`npm run check` fails when the file no longer fits, and the build stops for code that has no notice.
+So **a dependency's update makes the check red**, Dependabot's included. On that branch:
+
+```bash
+npm ci
+```
+
+```bash
+npm run notices
+```
+
+- If it writes the file, read what has changed (`git diff THIRD_PARTY_NOTICES.txt`) and commit it.
+- If it stops, it names what a person has to look at first; `licenses/parts.json` is the place to
+  write down the answer:
+  - _A new package:_ look through its built files for code and notices of others. Without any, its
+    name goes to `read`; with some, it gets an entry in `bundles`.
+  - _Another version or package inside hls.js:_ take the licence, and the NOTICE if there is one,
+    from that project's own repository at exactly that version, unchanged, into `licenses/`.
+  - _A new licence:_ ask in the pull request whether Lurk may ship it. Only then does it go to
+    `knownLicences` in `scripts/notices.mjs`.
+  - _Electron:_ look up the Chromium version in Electron's release notes, and whether the app holds
+    a library that `LICENSES.chromium.html` does not name.
+  - _Another set of tools in `electron-builder.yml`:_ look up what it puts into the installer, and
+    describe that.
+
+Never edit `THIRD_PARTY_NOTICES.txt` by hand, and never write a licence text from memory. If a text
+or a certainty is missing, say so in `missing`: it is then printed for everyone to see.
 
 ## Translations
 
