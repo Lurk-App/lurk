@@ -64,7 +64,7 @@ const openHermes = () => hermes.filter((connection) => !connection.socket.isClos
 
 /**
  * The minute's question about the playing channel, rewritten while set: 'ended' says the stream
- * ended, 'marker' gives the stream a marked title and a category of its own.
+ * ended, 'marker' gives the stream a marked title, a category of its own and 123456 viewers.
  */
 type Refresh = { login: string; mode: 'ended' | 'marker'; title: string; category: string; rewritten: number };
 /**
@@ -167,7 +167,8 @@ test.beforeAll(async () => {
       }
       const refresh = state.refresh;
       if (!refresh || url.host !== 'gql.twitch.tv' || !response.ok) return response;
-      type User = { login?: string; stream?: { title?: string; previewImageURL?: string; game?: unknown } | null };
+      type Stream = { title?: string; viewersCount?: number; previewImageURL?: string; game?: unknown };
+      type User = { login?: string; stream?: Stream | null };
       const body = (await response
         .clone()
         .json()
@@ -179,6 +180,8 @@ test.beforeAll(async () => {
       if (refresh.mode === 'ended') user.stream = null;
       else {
         user.stream.title = refresh.title;
+        // Six digits, as many as the info strip keeps room for: the channel Twitch has on may have fewer.
+        user.stream.viewersCount = 123_456;
         user.stream.game = { id: '0', name: refresh.category, displayName: refresh.category };
       }
       refresh.rewritten += 1;
@@ -906,18 +909,23 @@ test('the next minute brings the stream back with its new title, without a new s
 test('in the smallest window the strip still says how many watch, beside a long category', async () => {
   // The step before has just put it there; it stays until the next minute's answer.
   await expect(page.locator('.info-line .link').nth(1)).toHaveText(longCategory);
+  await expect(page.locator('.info-details')).toHaveText(/^123[.,]456 /);
   const own = await app.browserWindow(page);
   const usual = await own.evaluate((win) => win.getContentSize());
   await own.evaluate((win) => win.setContentSize(980, 620));
   try {
     // A scaled display may round by a pixel.
     await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(981);
-    // The number is whole when it has room together with the "…" that stands for the rest.
+    // The number is whole when it has room together with the "…" that stands for the rest. A copy in the strip's own
+    // styles is measured: with tabular-nums their computed "font" is empty, and a canvas silently keeps its own.
     const missing = await page.locator('.info-details').evaluate((details) => {
-      const context = document.createElement('canvas').getContext('2d')!;
-      context.font = getComputedStyle(details).font;
-      const [number] = details.textContent!.split(' ');
-      return context.measureText(`${number}…`).width - details.getBoundingClientRect().width;
+      const copy = document.createElement('span');
+      copy.textContent = `${details.textContent!.split(' ')[0]}…`;
+      Object.assign(copy.style, { position: 'absolute', visibility: 'hidden', width: 'max-content' });
+      details.append(copy);
+      const needed = copy.getBoundingClientRect().width;
+      copy.remove();
+      return needed - details.getBoundingClientRect().width;
     });
     expect(missing, publicText(await stripSizes())).toBeLessThanOrEqual(0);
   } finally {
