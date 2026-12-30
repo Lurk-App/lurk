@@ -52,6 +52,8 @@ let player: PlayerEngine;
 let stills: number[];
 /** The end that the banner for a break without a free channel has named, one after the other (s); null once it goes. */
 let banner: (number | null)[];
+/** How long each hidden break lasted (s), as the page was told at its end; it adds that to what was skipped. */
+let skipped: number[];
 /** Hears what the page is told, at once. */
 let onTold: (cause: string) => void;
 let mediaSource: FakeMediaSource;
@@ -346,7 +348,10 @@ async function play(
     onFilterFailed: () => tell('filter'),
     onAdHide: () => tell('hide'),
     onAdUpdate: () => tell('new end'),
-    onAdResume: () => tell('resume'),
+    onAdResume: (seconds) => {
+      skipped.push(seconds);
+      tell('resume');
+    },
     onSourceSwitch: () => tell('second source'),
     onDetour: () => tell('other channel'),
     onDetourEnd: () => tell('back'),
@@ -358,6 +363,7 @@ async function play(
   player = engine;
   stills = [];
   banner = [];
+  skipped = [];
   const target: PlayTarget = kind === 'live' ? { kind, login: 'channel' } : { kind, id: '1' };
   void engine.start(target, { startPosition, channelId: '1', paused });
   for (const { at, height } of choices) {
@@ -2137,6 +2143,8 @@ describe('a viewer who has paused', () => {
         const events = await play('live', 210);
         expect(causes(events)).toEqual(told);
         expect(events[0]!.at).toBeCloseTo(140, 1);
+        // Nothing was skipped while the viewer had paused.
+        expect(skipped).toEqual(way === 'a hidden break' ? [expect.closeTo(events[1]!.at - 140, 1)] : []);
         expect(left.paused).toBe(false);
       });
     }
