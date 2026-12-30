@@ -1532,10 +1532,12 @@ appimage-tools-runtime-20251108.tar.gz (SHA-256
 https://github.com/electron-userland/electron-builder-binaries/releases/tag/appimage@1.0.3.
 Nobody has looked into this archive for this list yet. The libraries named
 here are those of the archive that electron-builder uses by default,
-appimage-12.0.1. There the files of libXss, libXtst, libnotify and GConf give
-the versions 1.0.0, 6.1.0, 4.0.0 and 3.2.6. Every AppImage is checked for
-holding exactly these files, by their SHA-256 (npm run package:check). Until
-one has passed, their versions count as missing.
+appimage-12.0.1. There GConf's file gives the version 3.2.6. The files of
+libXss, libXtst and libnotify give only a number at the end of a file name,
+1.0.0, 6.1.0 and 4.0.0: such a number is counted separately and does not tell
+the version. Every AppImage is checked for holding exactly these files, by
+their SHA-256 (npm run package:check). Until one has passed, GConf's version
+counts as missing, too.
 
 --------------------------------------------------------------------------------
 AppImage's start program 20251108
@@ -1550,8 +1552,8 @@ is inferred from that name. This is the project's file LICENSE of December
 2026.
 
 Missing here: the licences of the five libraries that this text says are part
-of the program: musl libc, libfuse, squashfuse, libzstd and zlib. Their
-addresses are in it.
+of the program, and the version of each: musl libc, libfuse, squashfuse,
+libzstd and zlib. The addresses of the licences are in it.
 
 MIT License
 
@@ -3493,8 +3495,9 @@ nsis-resources-3.4.1.7z (SHA-256
 https://github.com/electron-userland/electron-builder-binaries/releases.
 Nobody has looked into these archives for this list yet; what they add is read
 from electron-builder's scripts. Next to the parts named here, comments in
-these scripts give three addresses, without saying whether code comes from
-there: http://nsis.sourceforge.net/Allow_only_one_installer_instance,
+these scripts give addresses, without saying whether code comes from there:
+http://nsis.sourceforge.net/Allow_only_one_installer_instance,
+http://nsis.sourceforge.net/Buttons_Header,
 https://nsis-dev.github.io/NSIS-Forums/html/t-172971.html and
 http://stackoverflow.com/questions/24595887.
 
@@ -3562,7 +3565,7 @@ WinShell and Nsis7z
 Licence: not confirmed
 File: plug-ins inside the installer
 
-Missing here: their versions, sources and licences.
+Missing here: the version of each, their sources and licences.
 
 --------------------------------------------------------------------------------
 StrContains

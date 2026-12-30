@@ -547,6 +547,19 @@ describe('the build', () => {
 });
 
 describe('THIRD_PARTY_NOTICES.txt', () => {
+  it('says in one line, in the words that a release looks for, that a version is missing', () => {
+    const { installers } = JSON.parse(readFileSync('licenses/parts.json', 'utf8')) as {
+      installers: { parts: { missing?: string }[] }[];
+    };
+    const parts = installers
+      .flatMap((installer) => installer.parts)
+      .filter(({ missing }) => missing?.includes('version'));
+    const said = readFileSync('THIRD_PARTY_NOTICES.txt', 'utf8')
+      .split(/\r?\n\r?\n/)
+      .filter((lines) => lines.startsWith('Missing here:') && lines.includes('the version of'));
+    expect(said).toHaveLength(parts.length);
+  });
+
   it('names the code that no licence file in node_modules shows', () => {
     const file = readFileSync('THIRD_PARTY_NOTICES.txt', 'utf8');
     for (const words of [

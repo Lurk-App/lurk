@@ -179,7 +179,7 @@
       "toolset": {
         "appimage": "1.0.3"
       },
-      "about": "A start program and libraries that electron-builder adds, all from its archive appimage-tools-runtime-20251108.tar.gz (SHA-256 84021a78ee214ae6fd33a2d62a92ba25542dd10bc86bf117a9b2d0bba44e7665), https://github.com/electron-userland/electron-builder-binaries/releases/tag/appimage@1.0.3. Nobody has looked into this archive for this list yet. The libraries named here are those of the archive that electron-builder uses by default, appimage-12.0.1. There the files of libXss, libXtst, libnotify and GConf give the versions 1.0.0, 6.1.0, 4.0.0 and 3.2.6. Every AppImage is checked for holding exactly these files, by their SHA-256 (npm run package:check). Until one has passed, their versions count as missing.",
+      "about": "A start program and libraries that electron-builder adds, all from its archive appimage-tools-runtime-20251108.tar.gz (SHA-256 84021a78ee214ae6fd33a2d62a92ba25542dd10bc86bf117a9b2d0bba44e7665), https://github.com/electron-userland/electron-builder-binaries/releases/tag/appimage@1.0.3. Nobody has looked into this archive for this list yet. The libraries named here are those of the archive that electron-builder uses by default, appimage-12.0.1. There GConf's file gives the version 3.2.6. The files of libXss, libXtst and libnotify give only a number at the end of a file name, 1.0.0, 6.1.0 and 4.0.0: such a number is counted separately and does not tell the version. Every AppImage is checked for holding exactly these files, by their SHA-256 (npm run package:check). Until one has passed, GConf's version counts as missing, too.",
       "parts": [
         {
           "name": "AppImage's start program",
@@ -189,7 +189,7 @@
           "files": ["the first part of the AppImage itself"],
           "about": "electron-builder calls it \"Runtime 20251108\"; that it comes from this project is inferred from that name. This is the project's file LICENSE of December 2026.",
           "texts": ["type2-runtime-LICENSE.txt"],
-          "missing": "the licences of the five libraries that this text says are part of the program: musl libc, libfuse, squashfuse, libzstd and zlib. Their addresses are in it."
+          "missing": "the licences of the five libraries that this text says are part of the program, and the version of each: musl libc, libfuse, squashfuse, libzstd and zlib. The addresses of the licences are in it."
         },
         {
           "name": "libXss",
@@ -256,7 +256,7 @@
       "toolset": {
         "nsis": "0.0.0"
       },
-      "about": "The installer and the uninstaller are programs made with NSIS. electron-builder takes it and its plug-ins from its archives nsis-3.0.4.1.7z (SHA-256 9877df902530f96357d13a7a31ae2b9df67f48b11ffc9a1700a7c961574ec5fa) and nsis-resources-3.4.1.7z (SHA-256 593a9a92ef958321293ac6a2ee61e64bf1bd543142a5bd6b3d310709cc924103), https://github.com/electron-userland/electron-builder-binaries/releases. Nobody has looked into these archives for this list yet; what they add is read from electron-builder's scripts. Next to the parts named here, comments in these scripts give three addresses, without saying whether code comes from there: http://nsis.sourceforge.net/Allow_only_one_installer_instance, https://nsis-dev.github.io/NSIS-Forums/html/t-172971.html and http://stackoverflow.com/questions/24595887.",
+      "about": "The installer and the uninstaller are programs made with NSIS. electron-builder takes it and its plug-ins from its archives nsis-3.0.4.1.7z (SHA-256 9877df902530f96357d13a7a31ae2b9df67f48b11ffc9a1700a7c961574ec5fa) and nsis-resources-3.4.1.7z (SHA-256 593a9a92ef958321293ac6a2ee61e64bf1bd543142a5bd6b3d310709cc924103), https://github.com/electron-userland/electron-builder-binaries/releases. Nobody has looked into these archives for this list yet; what they add is read from electron-builder's scripts. Next to the parts named here, comments in these scripts give addresses, without saying whether code comes from there: http://nsis.sourceforge.net/Allow_only_one_installer_instance, http://nsis.sourceforge.net/Buttons_Header, https://nsis-dev.github.io/NSIS-Forums/html/t-172971.html and http://stackoverflow.com/questions/24595887.",
       "parts": [
         {
           "name": "NSIS",
@@ -287,7 +287,7 @@
           "name": "WinShell and Nsis7z",
           "license": "not confirmed",
           "files": ["plug-ins inside the installer"],
-          "missing": "their versions, sources and licences."
+          "missing": "the version of each, their sources and licences."
         },
         {
           "name": "StrContains",
