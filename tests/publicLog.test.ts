@@ -3,7 +3,7 @@
 
 import type { FullConfig, Suite, TestCase, TestResult } from '@playwright/test/reporter';
 import { describe, expect, it, vi } from 'vitest';
-import PublicLog, { publicError, publicTextType, type TourCode } from '../tour/publicLog';
+import PublicLog, { hostsOf, publicError, publicTextType, type TourCode } from '../tour/publicLog';
 
 const tour: TourCode = {
   files: ['live.ts', 'player.spec.ts'],
@@ -51,6 +51,25 @@ describe('what the public log says of an error', () => {
     ]);
     expect(said(failure('after Tab 11'), 'after Tab 1', 'after Tab 11')[0]).toBe('after Tab 11');
     expect(said(failure('after Tab of Geheimname'), 'after Tab')[0]).toBe(leftOut);
+  });
+
+  it('names the hosts nobody expected, and nothing else of what the server of the tour was asked for', () => {
+    const request = (host: string) => ({
+      host,
+      path: '/Geheimname.txt',
+      query: new URLSearchParams('of=Geheimname'),
+      headers: { cookie: 'Geheimname' },
+      body: 'Geheimname',
+    });
+    const asked = ['a-1.lurk.invalid', 'b.lurk.invalid', 'a-1.lurk.invalid', '', 'Geheimname/x: y'].map(request);
+    const message = `asked for besides: ${hostsOf(asked)}`;
+    const failure = `Error: ${message}\n\n${check('toBe', 'received')}+   "/Geheimname.txt",`;
+    expect(said(failure, message)).toEqual([
+      'asked for besides: a-1.lurk.invalid, b.lurk.invalid, no host name',
+      'expect(…).toBe(…)',
+    ]);
+    expect(said(failure)).toEqual([leftOut, 'expect(…).toBe(…)']);
+    expect(hostsOf([])).toBe('none');
   });
 
   it('says of a thrown error only what stands in the code', () => {

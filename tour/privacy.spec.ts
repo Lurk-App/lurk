@@ -13,6 +13,8 @@ import enFollows from '../locales/en/follows.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
 import lurk from '../package.json' with { type: 'json' };
 import { startLurk } from './launch';
+import { publicText } from './live';
+import { hostsOf } from './publicLog';
 import { json, startProxy, startServer, type Answer, type Asked, type TourProxy, type TourServer } from './server';
 
 let server: TourServer;
@@ -77,6 +79,18 @@ async function answer({ host, path }: Asked): Promise<Answer> {
 
 async function start(...flags: string[]): Promise<void> {
   ({ app, page } = await startLurk(dataDir, ...server.flags(dataDir, '*'), ...flags));
+}
+
+/**
+ * All the server was asked for, in this order. If it was something else, GitHub's log names the hosts nobody
+ * expected: every host leads here and the channel is made up, so none of them can be a real channel's.
+ */
+function expectAsked(part: 'host' | 'path', expected: string[]): void {
+  const others = server.asked.filter((asked) => !expected.includes(asked[part]));
+  expect(
+    server.asked.map((asked) => asked[part]),
+    publicText(`asked for besides: ${hostsOf(others)}`),
+  ).toEqual(expected);
 }
 
 /** The main process asks, also in the sign-in's session and in ones that come later. */
@@ -221,7 +235,7 @@ test('an own filter stops the first request of a start, and the sign-in of "Von 
   await expect.poll(blocked).toContain('id.twitch.tv/oauth2/device');
   // What is not blocked arrives; of the rest the server heard nothing.
   await app.evaluate(({ net }) => net.fetch('https://free.lurk.invalid/').then(({ status }) => status));
-  expect(server.asked.map(({ host }) => host)).toEqual(['free.lurk.invalid']);
+  expectAsked('host', ['free.lurk.invalid']);
 });
 
 test('a start asks for the subscriptions once, and "Abos" asks again when the answer is old', async () => {
@@ -308,10 +322,7 @@ test('Chromium reports no request to an address a service names', async () => {
   });
   // Without the switch the report came within a second.
   await page.waitForTimeout(4000);
-  expect(server.asked.map(({ host }) => host)).toEqual([
-    'default.reporting.lurk.invalid',
-    'bare.reporting.lurk.invalid',
-  ]);
+  expectAsked('host', ['default.reporting.lurk.invalid', 'bare.reporting.lurk.invalid']);
 });
 
 test('every request carries the name of Lurk and none of a browser, whoever asks and in whichever session', async () => {
@@ -439,8 +450,7 @@ test('playlists and pieces of a video are fetched anew each time, and leave noth
       await window.lurk.twitch.segment('https://video.ttvnw.net/lurktour/1.ts', String(time), () => undefined);
     }
   });
-  const twice = ['/lurktour.m3u8', '/lurktour/1.ts', '/lurktour.m3u8', '/lurktour/1.ts'];
-  expect(server.asked.map(({ path }) => path)).toEqual(twice);
+  expectAsked('path', ['/lurktour.m3u8', '/lurktour/1.ts', '/lurktour.m3u8', '/lurktour/1.ts']);
   await app.close();
   expect(filesNaming(channel.login)).toEqual([]);
 });
