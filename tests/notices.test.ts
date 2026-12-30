@@ -321,6 +321,7 @@ describe('a person has to look at', () => {
     ...[
       '// Copyright Somebody Else, Inc. and others.',
       '/*! Copyright the authors of Thing */',
+      '/* PROVIDED BY THE COPYRIGHT HOLDERS */',
       '// thing, copyright Somebody Else',
       '// Permission is hereby granted, free of charge, to any person',
       'thing(); // Copyright (c) 2030 Somebody Else',
