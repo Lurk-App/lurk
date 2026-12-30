@@ -24,7 +24,30 @@ describe('the line of the info strip, where it is too short', () => {
       expect(stylesOf(text), text).toMatchObject({ overflow: 'hidden', 'text-overflow': 'ellipsis' });
   });
 
-  it('keeps room for the number of viewers, and some for the names', () => {
-    expect(stylesOf('.info-details')).toMatchObject({ flex: '1', 'min-width': 'min(9ch, 100% - 12ch)' });
+  // "flex" is grow, shrink and basis: the share of the room left over, whether it gives way, and the least it gets.
+  const [names, details] = ['.info-line .link', '.info-details'].map((text) =>
+    (stylesOf(text)['flex'] ?? '').split(' '),
+  );
+
+  it('gives room to the channel first, then to the category, then to the uptime', () => {
+    // A thousand times the share of the next one: less than a pixel goes past it before it is whole.
+    const channel = Number(stylesOf('.info-line .link:first-child')['flex-grow']);
+    expect(channel / Number(names![0]), 'the channel before the category').toBeGreaterThanOrEqual(1000);
+    expect(Number(names![0]) / Number(details![0]), 'the category before the uptime').toBeGreaterThanOrEqual(1000);
+  });
+
+  it('keeps both names wide enough to be clicked, and room for the number until they are at their least', () => {
+    expect(names!.slice(1)).toEqual(['0', '3ch']);
+    expect(details!.slice(1)).toEqual(['1', '9ch']);
+  });
+
+  it('gives no text more room than it needs', () => {
+    // Else a short name or number keeps its least and takes room from the others, also in a large window.
+    for (const text of ['.info-line .link', '.info-details'])
+      expect(stylesOf(text), text).toMatchObject({ 'max-width': 'max-content' });
+  });
+
+  it("does not cut the focus ring of its links, which is drawn outside of them and of the line's box", () => {
+    expect(Object.keys(stylesOf('.info-line')).filter((name) => name.startsWith('overflow'))).toEqual([]);
   });
 });

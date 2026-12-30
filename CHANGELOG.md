@@ -123,7 +123,11 @@ All notable changes to Lurk are listed here. The format follows
 - In a small window, sort and language left little or nothing of the title of Entdecken and of a
   category's page; they now go below it.
 - In a small window, the names of the channel and the category left little or no room for the number of
-  viewers under the picture. Now they end in "…" there, and the number stays.
+  viewers under the picture. Now the uptime gives way first there, then the category, then the channel's name,
+  each name down to a letter and "…", and the number last. In the smallest window with the chat shown it still
+  loses digits beside a sidebar wider than about 280 px; beside the widest, next to nothing of it is left.
+- The frame that shows the keyboard's focus was cut off around the channel and the category under the picture;
+  now it is whole.
 - On Linux, Chromium fetched a spelling dictionary for the system's language from Google, past Lurk's network
   filter, although Lurk checks no spelling; on Windows it did so for a language Windows has no dictionary for.
   Now nothing asks for one.

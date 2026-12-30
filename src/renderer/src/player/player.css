@@ -452,6 +452,10 @@
   user-select: text;
 }
 
+/* One line, as in the reference, also where it is too short for all of it. Each part starts at the least it keeps, and
+   the rest goes to the channel's name first, then to the category, then to what follows the number: each has a
+   thousand times the share of the next, so it is whole before that one grows. The line itself cuts nothing off, as
+   that would cut the focus ring of its links, too. */
 .info-line {
   display: flex;
   align-items: baseline;
@@ -459,26 +463,33 @@
   margin: 0;
   font-size: var(--type-callout);
   white-space: nowrap;
-  overflow: hidden;
 }
 
 .info-dot {
   color: var(--text-tertiary);
 }
 
-/* In a small window not everything fits. A button that may not cut its text never gets narrower than it, and the
-   names left the numbers no room at all. */
+/* No part takes more than its text, a short one not even its least. */
 .info-line .link,
 .info-details {
+  max-width: max-content;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* The uptime goes first, then the names: 9ch hold a number of viewers with six digits and the "…" in every font
-   tried. 12ch stay for the names and the dots, so that both links can be clicked beside the widest sidebar, too. */
+/* 3ch: a letter and the "…", still wide enough to be clicked. */
+.info-line .link {
+  flex: 1000 0 3ch;
+}
+
+.info-line .link:first-child {
+  flex-grow: 1000000;
+}
+
+/* 9ch: a number of viewers with six digits, or a video's length, and the "…" in every font tried. It gives way, too,
+   once both names are at their least: beside a wide sidebar in the smallest window (DESIGN.md). */
 .info-details {
-  flex: 1;
-  min-width: min(9ch, 100% - 12ch);
+  flex: 1 1 9ch;
   color: var(--text-secondary);
 }
 

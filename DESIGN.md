@@ -516,11 +516,20 @@ Built (stage 1, part 2):
       window counts as visible too). Windows and Linux are not checked.
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
     seit" (VODs: length, date, views); the avatar's ring follows the stream. Names and numbers stand in one line,
-    as on macOS. Where it is too short, the uptime gives way first, then both names, each with "…", so that
-    the number of viewers stays whole, also in the smallest window. Only a wider sidebar there takes room from
-    the number, too: the names keep enough to be clicked (calculated, not measured). While a stream plays,
-    title, category, viewers and uptime are asked again every 60 s, as on macOS, without restarting
-    the stream; a failed answer changes nothing and shows nothing. Offline: avatar 80, "ist gerade
+    as on macOS. Where it is too short, they give way in this order, each with "…": what follows the number (the
+    uptime; a video's date and views), the category, the channel's name, and last the number of viewers (a
+    video's length). A name keeps a letter and the "…" (3ch), wide enough to be clicked; a stream without a
+    category or viewers leaves its room to the others.
+    - In the smallest window, with the sidebar at its first width and the chat shown, the number is whole; in
+      macOS's font a channel's name of six letters is whole or nearly so, and a long category has a letter or two.
+    - A wider sidebar there leaves too little for all three. From about 280 px on (270 to 310, by font, language
+      and button) the number loses digits; beside the widest, 340, both names keep their letter and next to
+      nothing of the number is left. Without a category it stays whole up to about 320 px, and with one the
+      window has to be about 1040 wide for it beside the widest sidebar.
+    - Measured with these styles in Chromium 156 on macOS, in its font and four others, not in a running Lurk;
+      the fonts of Windows and Linux are not checked.
+  - While a stream plays, title, category, viewers and uptime are asked again every 60 s, as on macOS, without
+    restarting the stream; a failed answer changes nothing and shows nothing. Offline: avatar 80, "ist gerade
     offline", "Vergangene Übertragungen ansehen" – also for a live channel whose playlist Twitch no
     longer has (404: the stream ended since the channel was asked), as on macOS. A stream that ended while
     it was on plays to its end, and the last picture stands. When its last segments can no longer be loaded,
