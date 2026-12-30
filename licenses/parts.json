@@ -179,7 +179,7 @@
       "toolset": {
         "appimage": "1.0.3"
       },
-      "about": "A start program and libraries that electron-builder adds, all from its archive appimage-tools-runtime-20251108.tar.gz (SHA-256 84021a78ee214ae6fd33a2d62a92ba25542dd10bc86bf117a9b2d0bba44e7665), https://github.com/electron-userland/electron-builder-binaries/releases/tag/appimage@1.0.3. Nobody has looked into this archive for this list yet. The libraries named here are those of the archive that electron-builder uses by default, appimage-12.0.1. Every AppImage is checked for holding libraries of exactly these names (npm run package:check); which versions they are is not known yet.",
+      "about": "A start program and libraries that electron-builder adds, all from its archive appimage-tools-runtime-20251108.tar.gz (SHA-256 84021a78ee214ae6fd33a2d62a92ba25542dd10bc86bf117a9b2d0bba44e7665), https://github.com/electron-userland/electron-builder-binaries/releases/tag/appimage@1.0.3. Nobody has looked into this archive for this list yet. The libraries named here are those of the archive that electron-builder uses by default, appimage-12.0.1. There the files of libXss, libXtst, libnotify and GConf give the versions 1.0.0, 6.1.0, 4.0.0 and 3.2.6. Every AppImage is checked for holding exactly these files, by their SHA-256 (npm run package:check). Until one has passed, their versions count as missing.",
       "parts": [
         {
           "name": "AppImage's start program",
@@ -196,6 +196,7 @@
           "license": "X11 (see the text)",
           "source": "https://gitlab.freedesktop.org/xorg/lib/libxscrnsaver",
           "files": ["usr/lib/libXss.so.1"],
+          "sha256": "270fe6e4d430118793d01cac5c6081d0ea9e244cfcf510475bc779bef21b754a",
           "about": "This is the project's file COPYING of December 2026.",
           "texts": ["libXss-COPYING.txt"],
           "missing": "the version of the library."
@@ -205,6 +206,7 @@
           "license": "X11 and similar ones (see the text)",
           "source": "https://gitlab.freedesktop.org/xorg/lib/libxtst",
           "files": ["usr/lib/libXtst.so.6"],
+          "sha256": "38f9ccb12d2c477aad85db6279afc334d9f250f613884c188ace7232b83e9b68",
           "about": "This is the project's file COPYING of December 2026.",
           "texts": ["libXtst-COPYING.txt"],
           "missing": "the version of the library."
@@ -214,6 +216,7 @@
           "license": "LGPL-2.1",
           "source": "https://gitlab.gnome.org/GNOME/libnotify",
           "files": ["usr/lib/libnotify.so.4"],
+          "sha256": "8f42294247a886c5a94b2a0ce1c0b65e953616d7efe8da664b3826cdeae47948",
           "about": "This is the project's file COPYING of December 2026.",
           "texts": ["libnotify-COPYING.txt"],
           "missing": "the version of the library."
@@ -223,6 +226,7 @@
           "license": "LGPL-2.0, not confirmed",
           "source": "https://gitlab.gnome.org/Archive/gconf",
           "files": ["usr/lib/libgconf-2.so.4"],
+          "sha256": "ba977334112bb81f6457ee4aad833c6d5f1ff731c718073cd50777d613b23185",
           "texts": ["LGPL-2.0.txt"],
           "missing": "the project's own file COPYING, and the version of the library."
         },
@@ -231,6 +235,7 @@
           "license": "GPL-3.0, as its page on Launchpad says",
           "source": "https://launchpad.net/libindicator",
           "files": ["usr/lib/libindicator.so.7"],
+          "sha256": "3b61ae3424c4800975c1806245a2d286f6e1fc49cd9350913075c27a95f3c7a0",
           "about": "The text of the GPL, version 3, is the one of Lurk's own licence, beside this file.",
           "missing": "the project's own file COPYING, and the version of the library."
         },
@@ -239,6 +244,7 @@
           "license": "LGPL-2.1 and LGPL-3.0, as its page on Launchpad says",
           "source": "https://launchpad.net/libappindicator",
           "files": ["usr/lib/libappindicator.so.1"],
+          "sha256": "033b8803f20b98e8cd56fc8e75e3a71a552f75c0cff9bd0937f3ddd6ee5d2145",
           "about": "The LGPL, version 3, adds to the GPL, version 3, whose text is the one of Lurk's own licence, beside this file.",
           "texts": ["LGPL-2.1.txt", "LGPL-3.0.txt"],
           "missing": "the project's own files COPYING, and the version of the library."

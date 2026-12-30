@@ -21,6 +21,7 @@ const layouts = {
 };
 
 const noticesFile = 'THIRD_PARTY_NOTICES.txt';
+const listFile = 'licenses/parts.json';
 
 /** What electron-builder has packed for this system. @param {string} root the project */
 export function packed(root) {
@@ -69,6 +70,12 @@ const isNamed = (text, name) =>
     .slice(1)
     .some((after) => !/^[\w.]/.test(after));
 
+/** Neither a folder nor a link that leads nowhere can be read. @param {string} file */
+const sha256Of = (file) =>
+  existsSync(file) && statSync(file).isFile()
+    ? createHash('sha256').update(readFileSync(file)).digest('hex')
+    : 'no file';
+
 /** Everything that is wrong with an unpacked Lurk.
  * @param {string} root the project @param {System} system @param {string} app the unpacked Lurk */
 export function problemsIn(root, system, app) {
@@ -111,11 +118,23 @@ export function problemsIn(root, system, app) {
     for (const name of there.filter((name) => !isNamed(notices, name))) {
       problems.push(
         `${added}/${name} is there, and ${noticesFile} does not name it: ` +
-          'describe it in licenses/parts.json (CONTRIBUTING.md, "Parts from others")',
+          `describe it in ${listFile} (CONTRIBUTING.md, "Parts from others")`,
       );
     }
     for (const [, name = ''] of notices.matchAll(new RegExp(`File: ${added}/(\\S+)`, 'g'))) {
       if (!there.includes(name)) problems.push(`${noticesFile} names ${added}/${name}, which is not there`);
+    }
+    // The same name can stand for another version, which may have another licence.
+    /** @type {{ installers: { parts: { files?: string[], sha256?: string }[] }[] }} */
+    const { installers } = JSON.parse(readFileSync(join(root, listFile), 'utf8'));
+    const parts = installers.flatMap((installer) => installer.parts);
+    for (const file of there.map((name) => `${added}/${name}`)) {
+      const sha256 = parts.find(({ files }) => files?.[0] === file)?.sha256;
+      if (!sha256 || sha256Of(join(app, file)) === sha256) continue;
+      problems.push(
+        `${file} is not the file that ${listFile} describes (SHA-256): ` +
+          'find out which version it is, and its licence (CONTRIBUTING.md, "Parts from others")',
+      );
     }
   }
 
@@ -160,12 +179,7 @@ function describe(image, app) {
   console.log(`The start program says of itself: ${`${stdout}${stderr}`.trim()}`);
   const folder = join(app, 'usr/lib');
   for (const name of existsSync(folder) ? readdirSync(folder) : []) {
-    const file = join(folder, name);
-    // Neither a folder nor a link that leads nowhere can be read.
-    const isFile = existsSync(file) && statSync(file).isFile();
-    console.log(
-      `usr/lib/${name}: ${isFile ? createHash('sha256').update(readFileSync(file)).digest('hex') : 'no file'}`,
-    );
+    console.log(`usr/lib/${name}: ${sha256Of(join(folder, name))}`);
   }
 }
 

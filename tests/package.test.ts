@@ -44,6 +44,20 @@ const project: Files = {
   'package.json': '{ "version": "1.2.3" }',
   LICENSE: 'The licence of Lurk.',
   'THIRD_PARTY_NOTICES.txt': notices,
+  'licenses/parts.json': JSON.stringify({
+    installers: [
+      { parts: [{ files: ['the start program'] }, {}] },
+      // The SHA-256 of "one".
+      {
+        parts: [
+          {
+            files: ['usr/lib/libone.so.1'],
+            sha256: '7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed',
+          },
+        ],
+      },
+    ],
+  }),
   'locales/de/shell.json': '{ "pages": { "subscriptions": "Abos" } }',
   'locales/en/shell.json': '{ "pages": { "subscriptions": "Subscriptions" } }',
 };
@@ -157,6 +171,18 @@ describe('a packed Lurk', () => {
     expect(problems('darwin', (files) => delete files['Contents/Frameworks/Mantle.framework/A'])).toEqual([
       'THIRD_PARTY_NOTICES.txt names Contents/Frameworks/Mantle.framework, which is not there',
     ]);
+  });
+
+  it('has the very libraries that are described, not others of the same name', () => {
+    const another = expect.stringMatching(
+      /^usr\/lib\/libone\.so\.1 is not the file that licenses\/parts\.json describes/,
+    );
+    expect(problems('linux', (files) => (files['usr/lib/libone.so.1'] = 'newer'))).toEqual([another]);
+    const folder = (files: Files) => {
+      delete files['usr/lib/libone.so.1'];
+      files['usr/lib/libone.so.1/A'] = 'one';
+    };
+    expect(problems('linux', folder)).toEqual([another]);
   });
 
   it("has a menu entry on Linux that leaves Chromium's sandbox on", () => {
@@ -304,6 +330,20 @@ describe('the start of a packed Lurk', () => {
 });
 
 describe('the files of the packaging', () => {
+  it('know every library of the AppImage by its SHA-256', () => {
+    const list = JSON.parse(readFileSync('licenses/parts.json', 'utf8')) as {
+      installers: { parts: { files?: string[]; sha256?: string }[] }[];
+    };
+    const libraries = list.installers
+      .flatMap(({ parts }) => parts)
+      .filter(({ files }) => files?.[0]?.startsWith('usr/lib/'));
+    expect(libraries).toHaveLength(6);
+    for (const { files, sha256 } of libraries) {
+      expect(files).toHaveLength(1);
+      expect(sha256).toMatch(/^[0-9a-f]{64}$/);
+    }
+  });
+
   it('ask nobody to accept a licence: electron-builder does so for such a file in build/', () => {
     expect(readdirSync('build').filter((name) => /^(licen[sc]e|eula)[._]/i.test(name))).toEqual([]);
   });

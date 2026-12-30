@@ -132,13 +132,13 @@ npm run notices
   - _Electron:_ look up the Chromium version in Electron's release notes, and whether the app holds
     a library that `LICENSES.chromium.html` does not name.
   - _Another set of tools in `electron-builder.yml`:_ look up what it puts into the installer, and
-    describe that. For the AppImage, `npm run package:check` lists it.
+    describe that. For the AppImage, `npm run package:check` lists it with the SHA-256 of each file.
 
 `npm run package:check` looks into what `npm run package` has just made: the licences and the notices
 are in it, `node_modules` is not, and the notices name every framework of the Mac app and every
-library that the AppImage adds. CI runs it on Windows and Linux and then starts the packaged app. It
-does not package for macOS: when Electron or the packaging changes, run `npm run package:dir` and
-then the check on a Mac.
+library that the AppImage adds. Those libraries must be the very files that `parts.json` describes.
+CI runs it on Windows and Linux and then starts the packaged app. It does not package for macOS: when
+Electron or the packaging changes, run `npm run package:dir` and then the check on a Mac.
 
 Never edit `THIRD_PARTY_NOTICES.txt` by hand, and never write a licence text from memory. If a text
 or a certainty is missing, say so in `missing`: it is then printed for everyone to see.
@@ -167,7 +167,10 @@ GitHub Actions builds every release (`.github/workflows/release.yml`), never a p
 1. In one pull request, set the version and close its changelog section:
    - `npm version 0.1.0 --no-git-tag-version` sets it in `package.json` and `package-lock.json`;
    - in `CHANGELOG.md`, `## [Unreleased]` becomes `## [0.1.0] - <date>`, with a new, empty
-     `## [Unreleased]` above it.
+     `## [Unreleased]` above it;
+   - look for "the version of" in `THIRD_PARTY_NOTICES.txt`: **no release while a part under the LGPL
+     has no version there.** For the AppImage's libraries, the log of `npm run package:check` on
+     Linux says whether they are the files that `licenses/parts.json` describes.
 2. Once that is on `main` and CI is green there, tag the commit and push the tag:
 
    ```bash

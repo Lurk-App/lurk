@@ -1529,8 +1529,10 @@ appimage-tools-runtime-20251108.tar.gz (SHA-256
 https://github.com/electron-userland/electron-builder-binaries/releases/tag/appimage@1.0.3.
 Nobody has looked into this archive for this list yet. The libraries named
 here are those of the archive that electron-builder uses by default,
-appimage-12.0.1. Every AppImage is checked for holding libraries of exactly
-these names (npm run package:check); which versions they are is not known yet.
+appimage-12.0.1. There the files of libXss, libXtst, libnotify and GConf give
+the versions 1.0.0, 6.1.0, 4.0.0 and 3.2.6. Every AppImage is checked for
+holding exactly these files, by their SHA-256 (npm run package:check). Until
+one has passed, their versions count as missing.
 
 --------------------------------------------------------------------------------
 AppImage's start program 20251108

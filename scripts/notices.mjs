@@ -12,9 +12,10 @@ import { fileURLToPath } from 'node:url';
 
 /**
  * Something from others. It has texts (files in licenses/), or `missing` says openly which one is not here yet.
- * `sign`: a piece of its code, for a part of a bundle that neither the source map nor an import shows.
+ * `sign`: a piece of its code, for a part of a bundle that neither the source map nor an import shows. `sha256`: of
+ * its one file; scripts/package-check.mjs compares it.
  * @typedef {{
- *   name: string, version?: string, license: string, source?: string, files?: string[],
+ *   name: string, version?: string, license: string, source?: string, files?: string[], sha256?: string,
  *   about?: string, texts?: string[], missing?: string, sign?: string,
  * }} Part
  *
