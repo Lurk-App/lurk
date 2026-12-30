@@ -44,6 +44,8 @@ describe('the line of the info strip, where it is too short', () => {
     expect(details!['flex']).toMatch(/ 1 auto$/);
     expect(number).toMatchObject({ flex: 'none', 'max-width': '100%' });
     expect(stylesOf('.info-number::before')).toMatchObject({ content: "''", display: 'inline-block' });
+    // Room for a "…" and no more: what follows the number would take any other from the names.
+    expect(rest).toMatchObject({ flex: '1', width: '1em' });
   });
 
   it('has all the room up to the button, as its own width leaves out what follows the number', () => {
