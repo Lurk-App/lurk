@@ -38,7 +38,8 @@ describe('the line of the info strip, where it is too short', () => {
 
   it('keeps both names wide enough to be clicked, and room for the number until they are at their least', () => {
     expect(names!.slice(1)).toEqual(['0', '3ch']);
-    expect(details!.slice(1)).toEqual(['1', '9ch']);
+    // Six digits always, seven where the names have enough all the same.
+    expect(details!.slice(1).join(' ')).toBe('1 clamp(8.5ch, 100% - 14ch, 10ch)');
   });
 
   it('gives no text more room than it needs', () => {

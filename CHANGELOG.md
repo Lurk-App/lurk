@@ -124,8 +124,9 @@ All notable changes to Lurk are listed here. The format follows
   category's page; they now go below it.
 - In a small window, the names of the channel and the category left little or no room for the number of
   viewers under the picture. Now the uptime gives way first there, then the category, then the channel's name,
-  each name down to a letter and "…", and the number last. In the smallest window with the chat shown it still
-  loses digits beside a sidebar wider than about 280 px; beside the widest, next to nothing of it is left.
+  each name down to about a letter and "…", and the number last. In the smallest window with the chat shown,
+  a number of seven digits still loses one or two, and beside a sidebar wider than about 280 px one of six loses
+  some, too; beside the widest, its first digit without "…" or nothing is left.
 - The frame that shows the keyboard's focus was cut off around the channel and the category under the picture;
   now it is whole.
 - On Linux, Chromium fetched a spelling dictionary for the system's language from Google, past Lurk's network

@@ -518,16 +518,21 @@ Built (stage 1, part 2):
     seit" (VODs: length, date, views); the avatar's ring follows the stream. Names and numbers stand in one line,
     as on macOS. Where it is too short, they give way in this order, each with "…": what follows the number (the
     uptime; a video's date and views), the category, the channel's name, and last the number of viewers (a
-    video's length). A name keeps a letter and the "…" (3ch), wide enough to be clicked; a stream without a
-    category or viewers leaves its room to the others.
-    - In the smallest window, with the sidebar at its first width and the chat shown, the number is whole; in
-      macOS's font a channel's name of six letters is whole or nearly so, and a long category has a letter or two.
-    - A wider sidebar there leaves too little for all three. From about 280 px on (270 to 310, by font, language
-      and button) the number loses digits; beside the widest, 340, both names keep their letter and next to
-      nothing of the number is left. Without a category it stays whole up to about 320 px, and with one the
-      window has to be about 1040 wide for it beside the widest sidebar.
-    - Measured with these styles in Chromium 156 on macOS, in its font and four others, not in a running Lurk;
-      the fonts of Windows and Linux are not checked.
+    video's length). A name keeps about a letter and the "…" (3ch; in some fonts a wide one, as W, cuts into it),
+    wide enough to be clicked; a stream without a category or viewers leaves its room to the others.
+    - In the smallest window, with the sidebar at its first width and the chat shown, a number of up to six digits is
+      whole. In macOS's font a channel's name has 39 to 52 px there, by language and button: a narrow one of six
+      letters is whole, a wide one ends in "…" after two to four. A long category has a letter to three.
+    - Beside a long category seven digits lose one or two there, before the names are at their least: the number's
+      room goes by the width of a digit and of the line, not by its own text, which would take an element of its own.
+      From a window about 1000 wide on they are whole, beside the widest sidebar from about 1080.
+    - A wider sidebar in the smallest window leaves too little for all three. From about 280 px on (270 to 310, by
+      font, language and button) six digits lose some, too. Beside the widest, from 325 to 337 px on, both names
+      keep their letter, and of the number its first digit is left, without a "…", or nothing: a lone "1" can stand
+      for 123,456 there. Without a category it stays whole up to about 320 px, and with one the window has to be
+      about 1040 wide for it beside the widest sidebar.
+    - Measured with these styles in Chromium 156 on macOS, in its font and eleven others, not in a running Lurk;
+      Windows and Linux are not checked.
   - While a stream plays, title, category, viewers and uptime are asked again every 60 s, as on macOS, without
     restarting the stream; a failed answer changes nothing and shows nothing. Offline: avatar 80, "ist gerade
     offline", "Vergangene Übertragungen ansehen" – also for a live channel whose playlist Twitch no

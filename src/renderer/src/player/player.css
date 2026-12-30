@@ -477,7 +477,7 @@
   text-overflow: ellipsis;
 }
 
-/* 3ch: a letter and the "…", still wide enough to be clicked. */
+/* 3ch: about a letter and the "…" (a wide one, as W, cuts into it in some fonts), still wide enough to be clicked. */
 .info-line .link {
   flex: 1000 0 3ch;
 }
@@ -486,10 +486,11 @@
   flex-grow: 1000000;
 }
 
-/* 9ch: a number of viewers with six digits, or a video's length, and the "…" in every font tried. It gives way, too,
-   once both names are at their least: beside a wide sidebar in the smallest window (DESIGN.md). */
+/* Room for the number and the "…": 8.5ch hold six digits in every font tried, 10ch seven, or a video over ten hours.
+   Between them the names and dots come first, with 14ch: a channel's name of six letters needs that. The number gives
+   way, too, once both names are at their least: beside a wide sidebar in the smallest window (DESIGN.md). */
 .info-details {
-  flex: 1 1 9ch;
+  flex: 1 1 clamp(8.5ch, 100% - 14ch, 10ch);
   color: var(--text-secondary);
 }
 
