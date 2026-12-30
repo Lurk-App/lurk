@@ -124,6 +124,8 @@ test('a broken library.json is set aside, and the window says so and shows it', 
   await expect(host.getByRole('status')).toHaveText(text);
   await expect(host.locator('.toast.is-visible .toast-text')).toHaveText(text);
   await expect(host.locator('.toast-icon.is-error')).toBeVisible();
+  // The picture shows it as it stays, not as it fades in.
+  await expect(host.locator('.toast')).toHaveCSS('opacity', '1');
   await page.screenshot({ path: path.join(screenshots, '30-datei-beiseite.png') });
   const system = process.platform as 'darwin' | 'win32' | 'linux';
   await host.getByRole('button', { name: common.showInFolder[system], exact: true }).click();
@@ -387,6 +389,7 @@ test('a library.json that cannot be written: the window says so once, nothing cl
     await expect(host.getByRole('status')).toHaveText(text, { timeout: 20_000 });
     await expect(host.locator('.toast.is-visible .toast-text')).toHaveText(text);
     await expect(host.locator('.toast-icon.is-error')).toBeVisible();
+    await expect(host.locator('.toast')).toHaveCSS('opacity', '1');
     await page.screenshot({ path: path.join(screenshots, '31-datei-gesperrt.png') });
     const system = process.platform as 'darwin' | 'win32' | 'linux';
     await host.getByRole('button', { name: common.showInFolder[system], exact: true }).click();
