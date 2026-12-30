@@ -65,7 +65,10 @@ Only in the AppImage for Linux
 Only in the installer for Windows
   NSIS 3.0.4.1
   StdUtils
-  UAC, WinShell and Nsis7z
+  UAC 0.2.4.0
+  WinShell and Nsis7z
+  StrContains
+  GetProcessInfo 1.1
   Direct3D HLSL Compiler
 
 ================================================================================
@@ -81,9 +84,10 @@ electron-builder 26.18.0
 
 Licence: MIT
 
-The tool that makes the installers. The background of the DMG window for
-macOS, the start script AppRun in the AppImage and the script of the Windows
-installer are its own.
+The tool that makes the installers. The background of the DMG window for macOS
+and the start script AppRun in the AppImage are its own. So is the script of
+the Windows installer, as far as its files do not name others; the section on
+that installer does.
 
 The MIT License (MIT)
 
@@ -3483,7 +3487,11 @@ nsis-resources-3.4.1.7z (SHA-256
 593a9a92ef958321293ac6a2ee61e64bf1bd543142a5bd6b3d310709cc924103),
 https://github.com/electron-userland/electron-builder-binaries/releases.
 Nobody has looked into these archives for this list yet; what they add is read
-from electron-builder's scripts.
+from electron-builder's scripts. Next to the parts named here, comments in
+these scripts give three addresses, without saying whether code comes from
+there: http://nsis.sourceforge.net/Allow_only_one_installer_instance,
+https://nsis-dev.github.io/NSIS-Forums/html/t-172971.html and
+http://stackoverflow.com/questions/24595887.
 
 --------------------------------------------------------------------------------
 NSIS 3.0.4.1
@@ -3532,13 +3540,48 @@ Missing here: the version of the plug-in.
 The text is the same as under "libappindicator".
 
 --------------------------------------------------------------------------------
-UAC, WinShell and Nsis7z
+UAC 0.2.4.0
+--------------------------------------------------------------------------------
+
+Licence: not confirmed
+File: a plug-in inside the installer
+
+The version is that of the plug-in's script file, UAC.nsh.
+
+Missing here: its source and licence.
+
+--------------------------------------------------------------------------------
+WinShell and Nsis7z
 --------------------------------------------------------------------------------
 
 Licence: not confirmed
 File: plug-ins inside the installer
 
 Missing here: their versions, sources and licences.
+
+--------------------------------------------------------------------------------
+StrContains
+--------------------------------------------------------------------------------
+
+Licence: not confirmed
+File: a part of the installer's script
+
+The file StrContains.nsh says "Written by kenglish_hi" and "Adapted from
+StrReplace written by dandaman32".
+
+Missing here: its source and licence.
+
+--------------------------------------------------------------------------------
+GetProcessInfo 1.1
+--------------------------------------------------------------------------------
+
+Licence: not confirmed
+File: a part of the installer's script
+
+The file getProcessInfo.nsh calls itself "NSIS PROCESS INFO LIBRARY", version
+1.1 of 28 March 2011, and names "Sergius" for the changes in it.
+
+Missing here: its source and licence.
 
 --------------------------------------------------------------------------------
 Direct3D HLSL Compiler

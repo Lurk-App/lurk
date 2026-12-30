@@ -9,7 +9,7 @@
     {
       "name": "electron-builder",
       "from": "",
-      "about": "The tool that makes the installers. The background of the DMG window for macOS, the start script AppRun in the AppImage and the script of the Windows installer are its own."
+      "about": "The tool that makes the installers. The background of the DMG window for macOS and the start script AppRun in the AppImage are its own. So is the script of the Windows installer, as far as its files do not name others; the section on that installer does."
     }
   ],
   "excerpts": {
@@ -250,7 +250,7 @@
       "toolset": {
         "nsis": "0.0.0"
       },
-      "about": "The installer and the uninstaller are programs made with NSIS. electron-builder takes it and its plug-ins from its archives nsis-3.0.4.1.7z (SHA-256 9877df902530f96357d13a7a31ae2b9df67f48b11ffc9a1700a7c961574ec5fa) and nsis-resources-3.4.1.7z (SHA-256 593a9a92ef958321293ac6a2ee61e64bf1bd543142a5bd6b3d310709cc924103), https://github.com/electron-userland/electron-builder-binaries/releases. Nobody has looked into these archives for this list yet; what they add is read from electron-builder's scripts.",
+      "about": "The installer and the uninstaller are programs made with NSIS. electron-builder takes it and its plug-ins from its archives nsis-3.0.4.1.7z (SHA-256 9877df902530f96357d13a7a31ae2b9df67f48b11ffc9a1700a7c961574ec5fa) and nsis-resources-3.4.1.7z (SHA-256 593a9a92ef958321293ac6a2ee61e64bf1bd543142a5bd6b3d310709cc924103), https://github.com/electron-userland/electron-builder-binaries/releases. Nobody has looked into these archives for this list yet; what they add is read from electron-builder's scripts. Next to the parts named here, comments in these scripts give three addresses, without saying whether code comes from there: http://nsis.sourceforge.net/Allow_only_one_installer_instance, https://nsis-dev.github.io/NSIS-Forums/html/t-172971.html and http://stackoverflow.com/questions/24595887.",
       "parts": [
         {
           "name": "NSIS",
@@ -270,10 +270,33 @@
           "missing": "the version of the plug-in."
         },
         {
-          "name": "UAC, WinShell and Nsis7z",
+          "name": "UAC",
+          "version": "0.2.4.0",
+          "license": "not confirmed",
+          "files": ["a plug-in inside the installer"],
+          "about": "The version is that of the plug-in's script file, UAC.nsh.",
+          "missing": "its source and licence."
+        },
+        {
+          "name": "WinShell and Nsis7z",
           "license": "not confirmed",
           "files": ["plug-ins inside the installer"],
           "missing": "their versions, sources and licences."
+        },
+        {
+          "name": "StrContains",
+          "license": "not confirmed",
+          "files": ["a part of the installer's script"],
+          "about": "The file StrContains.nsh says \"Written by kenglish_hi\" and \"Adapted from StrReplace written by dandaman32\".",
+          "missing": "its source and licence."
+        },
+        {
+          "name": "GetProcessInfo",
+          "version": "1.1",
+          "license": "not confirmed",
+          "files": ["a part of the installer's script"],
+          "about": "The file getProcessInfo.nsh calls itself \"NSIS PROCESS INFO LIBRARY\", version 1.1 of 28 March 2011, and names \"Sergius\" for the changes in it.",
+          "missing": "its source and licence."
         },
         {
           "name": "Direct3D HLSL Compiler",
