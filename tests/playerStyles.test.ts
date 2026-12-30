@@ -42,6 +42,8 @@ describe('the line of the info strip, where it is too short', () => {
 
   it('gives the number the room of its own text, cuts it only where that is not left, and never without a "…"', () => {
     expect(details!['flex']).toMatch(/ 1 auto$/);
+    // Else it stops giving way, and the line runs under the button beside a wide sidebar.
+    expect(details).toMatchObject({ 'min-width': '0' });
     expect(number).toMatchObject({ flex: 'none', 'max-width': '100%' });
     expect(stylesOf('.info-number::before')).toMatchObject({ content: "''", display: 'inline-block' });
     // Room for a "…" and no more: what follows the number would take any other from the names.

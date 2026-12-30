@@ -521,8 +521,8 @@ Built (stage 1, part 2):
     video's length). A name keeps 3ch, about a letter and the "…", wide enough to be clicked. Only the smallest
     windows with the chat shown have too little room for that beside a wide sidebar: at 980 px, six digits are whole up
     to a sidebar of about 290 px (277 to 330 by font, language and button; beside the widest from a window of about
-    1040 px on), and from about 325 px on only their "…", or a part of it, is left. Measured in Chromium 156 on macOS in
-    16 fonts, not in a running Lurk, nor on Windows or Linux.
+    1040 px on), and from about 325 px on only their "…", a part of it or nothing is left. Measured in Chromium 156 on
+    macOS in 16 fonts, not in a running Lurk, nor on Windows or Linux.
   - While a stream plays, title, category, viewers and uptime are asked again every 60 s, as on macOS, without
     restarting the stream; a failed answer changes nothing and shows nothing. Offline: avatar 80, "ist gerade
     offline", "Vergangene Übertragungen ansehen" – also for a live channel whose playlist Twitch no
