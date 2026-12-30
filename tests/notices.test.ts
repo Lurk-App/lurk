@@ -79,7 +79,16 @@ function madeUp() {
           system: 'the image',
           toolset: { image: '0.0.0' },
           about: 'Adds a library.',
-          parts: [{ name: 'libmade', license: 'MIT', files: ['usr/lib/libmade.so'], texts: ['helper.txt'] }],
+          parts: [
+            {
+              name: 'libmade',
+              inferredVersion: '1.2',
+              license: 'MIT',
+              files: ['usr/lib/libmade.so'],
+              about: 'By its date it is 1.2.',
+              texts: ['helper.txt'],
+            },
+          ] as Record<string, unknown>[],
         },
       ],
       texts: {
@@ -159,6 +168,10 @@ describe('the notices', () => {
     expect(text).toContain('File: usr/lib/libmade.so');
     expect(text.split('Helper, copyright 2021 Hal')).toHaveLength(2);
     expect(text).toContain('The text is the same as under "helper".');
+  });
+
+  it('tell a version that is only inferred from one that somebody states', () => {
+    expect(text).toMatch(/\nlibmade\n-+\n\nVersion: 1\.2, inferred\nLicence: MIT\n[^]*\nBy its date it is 1\.2\.\n/);
   });
 
   it('hold the notice of a copied file without the marks of the comment', () => {
@@ -383,6 +396,11 @@ describe('a person has to look at', () => {
       'gone: in licenses/parts.json, but no longer in Lurk',
     ],
     ['a part without a text', ({ list }) => delete list.bundles.player.contains[1]!.missing, '@scope/hidden: neither'],
+    [
+      'an inferred version without what it follows from',
+      ({ list }) => delete list.installers[0]!.parts[0]!['about'],
+      'libmade: licenses/parts.json does not say what its version is inferred from',
+    ],
     ['a changed text', ({ files }) => (files['licenses/inner.txt'] += '.'), 'licenses/inner.txt: no longer the text'],
     ['a missing text', ({ files }) => delete files['licenses/inner.txt'], 'licenses/inner.txt: missing'],
     [
@@ -548,13 +566,24 @@ describe('the build', () => {
 });
 
 describe('THIRD_PARTY_NOTICES.txt', () => {
+  const { installers } = JSON.parse(readFileSync('licenses/parts.json', 'utf8')) as {
+    installers: {
+      parts: { name: string; license: string; version?: string; inferredVersion?: string; missing?: string }[];
+    }[];
+  };
+  const listed = installers.flatMap((installer) => installer.parts);
+
+  it('has a version for every part under the LGPL, or says that it is missing', () => {
+    const lesser = listed.filter(({ license }) => license.includes('LGPL'));
+    expect(lesser.map(({ name }) => name)).toContain('libfuse');
+    const silent = lesser.filter(
+      ({ version, inferredVersion, missing }) => !version && !inferredVersion && !missing?.includes('the version of'),
+    );
+    expect(silent).toEqual([]);
+  });
+
   it('says in one line, in the words that a release looks for, that a version is missing', () => {
-    const { installers } = JSON.parse(readFileSync('licenses/parts.json', 'utf8')) as {
-      installers: { parts: { missing?: string }[] }[];
-    };
-    const parts = installers
-      .flatMap((installer) => installer.parts)
-      .filter(({ missing }) => missing?.includes('version'));
+    const parts = listed.filter(({ missing }) => missing?.includes('version'));
     const said = readFileSync('THIRD_PARTY_NOTICES.txt', 'utf8')
       .split(/\r?\n\r?\n/)
       .filter((lines) => lines.startsWith('Missing here:') && lines.includes('the version of'));
@@ -569,6 +598,7 @@ describe('THIRD_PARTY_NOTICES.txt', () => {
       'Cole Bemis',
       '@svta/cml-utils',
       'Mantle',
+      'mimalloc',
       'Modernizr',
       'Evan Wallace',
       'kenglish_hi',

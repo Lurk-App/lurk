@@ -12,11 +12,12 @@ import { fileURLToPath } from 'node:url';
 
 /**
  * Something from others. It has texts (files in licenses/), or `missing` says openly which one is not here yet.
+ * `inferredVersion`: one that nobody states; `about` says what it follows from.
  * `sign`: a piece of its code, for a part of a bundle that neither the source map nor an import shows. `sha256`: of
  * its file, for scripts/package-check.mjs; a second one in `files` is a link to the first, with the same content.
  * @typedef {{
- *   name: string, version?: string, license: string, source?: string, files?: string[], sha256?: string,
- *   about?: string, texts?: string[], missing?: string, sign?: string,
+ *   name: string, version?: string, inferredVersion?: string, license: string, source?: string, files?: string[],
+ *   sha256?: string, about?: string, texts?: string[], missing?: string, sign?: string,
  * }} Part
  *
  * A package with work of others in its built files: what is in it, and the comments in it that name a source or a
@@ -185,11 +186,13 @@ export function notices(root) {
   };
 
   /** @param {Part} part @returns {Entry} */
-  const listed = ({ name, version, license, source, files, about, texts = [], missing }) => {
+  const listed = ({ name, version, inferredVersion, license, source, files, about, texts = [], missing }) => {
     if (!texts.length && !missing) problems.push(`${name}: neither a text nor what is missing in ${listFile}`);
+    if (inferredVersion && !about) problems.push(`${name}: ${listFile} does not say what its version is inferred from`);
     return {
       heading: [name, version].filter(Boolean).join(' '),
       lines: [
+        ...(inferredVersion ? [`Version: ${inferredVersion}, inferred`] : []),
         `Licence: ${license}`,
         ...(source ? [`Source: ${source}`] : []),
         ...(files ?? []).map((file) => `File: ${file}`),

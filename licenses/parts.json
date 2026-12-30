@@ -179,75 +179,129 @@
       "toolset": {
         "appimage": "1.0.3"
       },
-      "about": "A start program and libraries that electron-builder adds, all from its archive appimage-tools-runtime-20251108.tar.gz (SHA-256 84021a78ee214ae6fd33a2d62a92ba25542dd10bc86bf117a9b2d0bba44e7665), https://github.com/electron-userland/electron-builder-binaries/releases/tag/appimage@1.0.3. Nobody has looked into this archive for this list yet. The libraries named here are those of the archive that electron-builder uses by default, appimage-12.0.1. There GConf's file gives the version 3.2.6. The files of libXss, libXtst and libnotify give only a number at the end of a file name, 1.0.0, 6.1.0 and 4.0.0: such a number is counted separately and does not tell the version. Every AppImage is checked for holding exactly these files, by their SHA-256 (npm run package:check). Until one has passed, GConf's version counts as missing, too.",
+      "about": "A start program and six libraries that electron-builder adds. They come from its archive appimage-tools-runtime-20251108.tar.gz (SHA-256 84021a78ee214ae6fd33a2d62a92ba25542dd10bc86bf117a9b2d0bba44e7665), https://github.com/electron-userland/electron-builder-binaries/releases/tag/appimage@1.0.3. Nobody has opened it for this list. The script that makes it, https://github.com/electron-userland/electron-builder-binaries/tree/appimage@1.0.3/packages/appimage, takes the start program from the AppImage project and the libraries from Ubuntu 18.04. It gives the names of the libraries but not their versions: those named here are the ones that Ubuntu 18.04 had at the archive's date, 25 March 2026. The licences are those that Ubuntu's copyright files state for them. Every AppImage is checked for holding exactly these files, by their SHA-256 (npm run package:check).",
       "parts": [
         {
           "name": "AppImage's start program",
           "version": "20251108",
-          "license": "MIT, with parts under licences of their own (see the text)",
-          "source": "https://github.com/AppImage/type2-runtime",
+          "license": "MIT, with parts under licences of their own",
+          "source": "https://github.com/AppImage/type2-runtime/tree/20251108",
           "files": ["the first part of the AppImage itself"],
-          "about": "electron-builder calls it \"Runtime 20251108\"; that it comes from this project is inferred from that name. This is the project's file LICENSE of December 2026.",
+          "about": "This is the project's file LICENSE of December 2026. The program holds six libraries, which follow here. The file names all but mimalloc. Four of them come from Alpine Linux 3.21; the project does not say in which version. The program's source also names Alexander Larsson, MD5 code by Alexander Peslyak that WaterJuice modified (public domain, it says), and for the function mkdir_p a page by Jonathon Reinhart, https://gist.github.com/JonathonReinhart/8c0d90191c38af2dcadb102c4e202950.",
           "texts": ["type2-runtime-LICENSE.txt"],
-          "missing": "the licences of the five libraries that this text says are part of the program, and the version of each: musl libc, libfuse, squashfuse, libzstd and zlib. The addresses of the licences are in it."
+          "missing": "a licence for the function mkdir_p. That page names none."
+        },
+        {
+          "name": "libfuse",
+          "version": "3.15.0",
+          "license": "LGPL-2.1 (the library), GPL-2.0 (the project's other files)",
+          "source": "https://github.com/libfuse/libfuse/tree/fuse-3.15.0",
+          "files": ["inside the AppImage's start program"],
+          "about": "The AppImage project changes it with its patch https://github.com/AppImage/type2-runtime/blob/20251108/patches/libfuse/mount.c.diff.",
+          "texts": ["LGPL-2.1.txt"],
+          "missing": "the project's file LICENSE, which says what is under which licence."
+        },
+        {
+          "name": "squashfuse",
+          "version": "0.5.2",
+          "license": "a BSD licence with two conditions",
+          "source": "https://github.com/vasi/squashfuse/tree/0.5.2",
+          "files": ["inside the AppImage's start program"],
+          "about": "Authors: Dave Vasilevsky and Phillip Lougher.",
+          "missing": "its file LICENSE."
+        },
+        {
+          "name": "musl",
+          "inferredVersion": "1.2.5",
+          "license": "MIT",
+          "source": "https://musl.libc.org",
+          "files": ["inside the AppImage's start program"],
+          "about": "Authors: Rich Felker and others. By the start program's date it is Alpine Linux's package 1.2.5-r9.",
+          "missing": "its file COPYRIGHT."
+        },
+        {
+          "name": "zstd",
+          "inferredVersion": "1.5.6",
+          "license": "BSD-3-Clause",
+          "source": "https://github.com/facebook/zstd/tree/v1.5.6",
+          "files": ["inside the AppImage's start program"],
+          "about": "Authors: Meta Platforms, Inc. and affiliates. By the start program's date it is Alpine Linux's package 1.5.6-r2.",
+          "missing": "its file LICENSE."
+        },
+        {
+          "name": "zlib",
+          "inferredVersion": "1.3.1",
+          "license": "Zlib",
+          "source": "https://github.com/madler/zlib/tree/v1.3.1",
+          "files": ["inside the AppImage's start program"],
+          "about": "Authors: Jean-loup Gailly and Mark Adler. By the start program's date it is Alpine Linux's package 1.3.1-r2.",
+          "missing": "its file LICENSE."
+        },
+        {
+          "name": "mimalloc",
+          "inferredVersion": "2.1.7",
+          "license": "MIT",
+          "source": "https://github.com/microsoft/mimalloc/tree/v2.1.7",
+          "files": ["inside the AppImage's start program"],
+          "about": "Authors: Microsoft Corporation and Daan Leijen. By the start program's date it is Alpine Linux's package 2.1.7-r0.",
+          "missing": "its file LICENSE."
         },
         {
           "name": "libXss",
+          "inferredVersion": "1.2.2",
           "license": "X11 (see the text)",
           "source": "https://gitlab.freedesktop.org/xorg/lib/libxscrnsaver",
           "files": ["usr/lib/libXss.so.1"],
-          "sha256": "270fe6e4d430118793d01cac5c6081d0ea9e244cfcf510475bc779bef21b754a",
-          "about": "This is the project's file COPYING of December 2026.",
-          "texts": ["libXss-COPYING.txt"],
-          "missing": "the version of the library."
+          "about": "By the archive's date it is Ubuntu's package 1:1.2.2-1, https://launchpad.net/ubuntu/bionic/+source/libxss. The text is the project's file COPYING of December 2026.",
+          "texts": ["libXss-COPYING.txt"]
         },
         {
           "name": "libXtst",
+          "inferredVersion": "1.2.3",
           "license": "X11 and similar ones (see the text)",
           "source": "https://gitlab.freedesktop.org/xorg/lib/libxtst",
           "files": ["usr/lib/libXtst.so.6"],
-          "sha256": "38f9ccb12d2c477aad85db6279afc334d9f250f613884c188ace7232b83e9b68",
-          "about": "This is the project's file COPYING of December 2026.",
-          "texts": ["libXtst-COPYING.txt"],
-          "missing": "the version of the library."
+          "about": "By the archive's date it is Ubuntu's package 2:1.2.3-1, https://launchpad.net/ubuntu/bionic/+source/libxtst. The text is the project's file COPYING of December 2026.",
+          "texts": ["libXtst-COPYING.txt"]
         },
         {
           "name": "libnotify",
-          "license": "LGPL-2.1",
+          "inferredVersion": "0.7.7",
+          "license": "LGPL-2.1-or-later",
           "source": "https://gitlab.gnome.org/GNOME/libnotify",
           "files": ["usr/lib/libnotify.so.4"],
-          "sha256": "8f42294247a886c5a94b2a0ce1c0b65e953616d7efe8da664b3826cdeae47948",
-          "about": "This is the project's file COPYING of December 2026.",
+          "about": "Authors: Christian Hammond, John Palmieri, Christian Persch, Mike Hearn and Red Hat, Inc. By the archive's date it is Ubuntu's package 0.7.7-3ubuntu0.18.04.1, https://launchpad.net/ubuntu/bionic/+source/libnotify. The text is the project's file COPYING of December 2026.",
           "texts": ["libnotify-COPYING.txt"],
-          "missing": "the version of the library."
+          "missing": "its notice word for word, in Ubuntu's copyright file https://changelogs.ubuntu.com/changelogs/pool/main/libn/libnotify/libnotify_0.7.7-3ubuntu0.18.04.1/copyright."
         },
         {
           "name": "GConf",
-          "license": "LGPL-2.0, not confirmed",
+          "inferredVersion": "3.2.6",
+          "license": "LGPL-2.0-or-later",
           "source": "https://gitlab.gnome.org/Archive/gconf",
           "files": ["usr/lib/libgconf-2.so.4"],
-          "sha256": "ba977334112bb81f6457ee4aad833c6d5f1ff731c718073cd50777d613b23185",
+          "about": "Authors: Havoc Pennington, Red Hat Inc., the Free Software Foundation, Matthias Clasen, Novell, Mark McLoughlin and Sun Microsystems. By the archive's date it is Ubuntu's package 3.2.6-4ubuntu1, https://launchpad.net/ubuntu/bionic/+source/gconf.",
           "texts": ["LGPL-2.0.txt"],
-          "missing": "the project's own file COPYING, and the version of the library."
+          "missing": "its notice word for word, in Ubuntu's copyright file https://changelogs.ubuntu.com/changelogs/pool/universe/g/gconf/gconf_3.2.6-4ubuntu1/copyright."
         },
         {
           "name": "libindicator",
-          "license": "GPL-3.0, as its page on Launchpad says",
+          "inferredVersion": "16.10.0",
+          "license": "GPL-3.0",
           "source": "https://launchpad.net/libindicator",
-          "files": ["usr/lib/libindicator.so.7"],
-          "sha256": "3b61ae3424c4800975c1806245a2d286f6e1fc49cd9350913075c27a95f3c7a0",
-          "about": "The text of the GPL, version 3, is the one of Lurk's own licence, beside this file.",
-          "missing": "the project's own file COPYING, and the version of the library."
+          "files": ["usr/lib/libindicator3.so.7"],
+          "about": "Authors: Ted Gould and Canonical Ltd. By the archive's date it is Ubuntu's package 16.10.0+18.04.20180321.1-0ubuntu1, https://launchpad.net/ubuntu/bionic/+source/libindicator. The text of the GPL, version 3, is the one of Lurk's own licence, beside this file.",
+          "missing": "its notice word for word, in Ubuntu's copyright file https://changelogs.ubuntu.com/changelogs/pool/universe/libi/libindicator/libindicator_16.10.0+18.04.20180321.1-0ubuntu1/copyright."
         },
         {
           "name": "libappindicator",
-          "license": "LGPL-2.1 and LGPL-3.0, as its page on Launchpad says",
+          "inferredVersion": "12.10.1",
+          "license": "GPL-3.0 and LGPL-2.1, or LGPL-2.1 and LGPL-3.0: the sources disagree",
           "source": "https://launchpad.net/libappindicator",
-          "files": ["usr/lib/libappindicator.so.1"],
-          "sha256": "033b8803f20b98e8cd56fc8e75e3a71a552f75c0cff9bd0937f3ddd6ee5d2145",
-          "about": "The LGPL, version 3, adds to the GPL, version 3, whose text is the one of Lurk's own licence, beside this file.",
+          "files": ["usr/lib/libappindicator3.so.1"],
+          "about": "Authors: Canonical Ltd. By the archive's date it is Ubuntu's package 12.10.1+18.04.20200408.1-0ubuntu1, https://launchpad.net/ubuntu/bionic/+source/libappindicator. Ubuntu's copyright file puts it under the GPL, version 3, but for a few files under the LGPL, version 2.1. The project's page on Launchpad names the LGPL, versions 2.1 and 3. The LGPL, version 3, adds to the GPL, version 3, whose text is the one of Lurk's own licence, beside this file.",
           "texts": ["LGPL-2.1.txt", "LGPL-3.0.txt"],
-          "missing": "the project's own files COPYING, and the version of the library."
+          "missing": "its notice word for word, in Ubuntu's copyright file https://changelogs.ubuntu.com/changelogs/pool/main/liba/libappindicator/libappindicator_12.10.1+18.04.20200408.1-0ubuntu1/copyright."
         }
       ]
     },
