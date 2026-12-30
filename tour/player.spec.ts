@@ -916,7 +916,7 @@ test('in the smallest window the strip still says who is on and how many watch, 
   try {
     // A scaled display may round by a pixel.
     await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(981);
-    const { missing, channelFirst, clickable } = await page.locator('.info-line').evaluate((line) => {
+    const { missing, uptimeFirst, channelFirst, clickable } = await page.locator('.info-line').evaluate((line) => {
       const has = (element: Element) => element.getBoundingClientRect().width;
       // A copy in the text's own styles is measured: with tabular-nums their computed "font" is empty, and a canvas
       // silently keeps its own.
@@ -932,17 +932,21 @@ test('in the smallest window the strip still says who is on and how many watch, 
       const [channel, category] = line.querySelectorAll('.link');
       const details = line.querySelector('.info-details')!;
       const whole = (link: Element) => has(link) >= needs(link.textContent!, link) - 1;
-      // The least a name keeps (player.css): three digits, to a pixel.
+      // As in player.css, to a pixel: a name keeps at least three digits' width, the number has 8.5 to 10 of them.
       const least = needs('000', category!);
+      const digit = least / 3;
       return {
         // The number is whole when it has room together with the "…" that stands for the rest.
         missing: needs(`${details.textContent!.split(' ')[0]}…`, details) - has(details),
+        // This category is never whole here, so what follows the number gets no room of its own.
+        uptimeFirst: has(details) <= Math.min(Math.max(8.5 * digit, has(line) - 14 * digit), 10 * digit) + 1,
         channelFirst: whole(channel!) || has(category!) <= least + 1,
         clickable: [channel!, category!].every((link) => whole(link) || has(link) >= least - 1),
       };
     });
     expect(missing, publicText(await stripSizes())).toBeLessThanOrEqual(0);
     // Yes or no only: how wide the real name is could tell whose it is.
+    expect(uptimeFirst, 'the uptime gives way before the names do').toBe(true);
     expect(channelFirst, 'the category gives way before the name of the channel does').toBe(true);
     expect(clickable, 'both names are still wide enough to be clicked').toBe(true);
   } finally {
