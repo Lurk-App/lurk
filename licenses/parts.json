@@ -187,9 +187,9 @@
           "license": "MIT, with parts under licences of their own",
           "source": "https://github.com/AppImage/type2-runtime/tree/20251108",
           "files": ["the first part of the AppImage itself"],
-          "about": "This is the project's file LICENSE of December 2026. The program holds six libraries, which follow here. The file names all but mimalloc. Four of them come from Alpine Linux 3.21; the project does not say in which version. The program's source also names Alexander Larsson, MD5 code by Alexander Peslyak that WaterJuice modified (public domain, it says), and for the function mkdir_p a page by Jonathon Reinhart, https://gist.github.com/JonathonReinhart/8c0d90191c38af2dcadb102c4e202950.",
+          "about": "This is the project's file LICENSE of December 2026. The program holds six libraries, which follow here. The file names all but mimalloc. Four of them come from Alpine Linux 3.21; the project does not say in which version. The program's source also names Alexander Larsson, MD5 code by Alexander Peslyak that WaterJuice modified (public domain, it says), and for the function mkdir_p an answer on Stack Overflow, http://stackoverflow.com/a/2336245/119527, and a page by Jonathon Reinhart, https://gist.github.com/JonathonReinhart/8c0d90191c38af2dcadb102c4e202950.",
           "texts": ["type2-runtime-LICENSE.txt"],
-          "missing": "a licence for the function mkdir_p. That page names none."
+          "missing": "a licence for the function mkdir_p. Jonathon Reinhart's page names none."
         },
         {
           "name": "libfuse",
@@ -299,7 +299,7 @@
           "license": "GPL-3.0 and LGPL-2.1, or LGPL-2.1 and LGPL-3.0: the sources disagree",
           "source": "https://launchpad.net/libappindicator",
           "files": ["usr/lib/libappindicator3.so.1"],
-          "about": "Authors: Canonical Ltd. By the archive's date it is Ubuntu's package 12.10.1+18.04.20200408.1-0ubuntu1, https://launchpad.net/ubuntu/bionic/+source/libappindicator. Ubuntu's copyright file puts it under the GPL, version 3, but for a few files under the LGPL, version 2.1. The project's page on Launchpad names the LGPL, versions 2.1 and 3. The LGPL, version 3, adds to the GPL, version 3, whose text is the one of Lurk's own licence, beside this file.",
+          "about": "Copyright: Canonical Ltd. Upstream maintainer: Ted Gould. By the archive's date it is Ubuntu's package 12.10.1+18.04.20200408.1-0ubuntu1, https://launchpad.net/ubuntu/bionic/+source/libappindicator. Ubuntu's copyright file puts it under the GPL, version 3, but for a few files under the LGPL, version 2.1. The project's page on Launchpad names the LGPL, versions 2.1 and 3. The LGPL, version 3, adds to the GPL, version 3, whose text is the one of Lurk's own licence, beside this file.",
           "texts": ["LGPL-2.1.txt", "LGPL-3.0.txt"],
           "missing": "its notice word for word, in Ubuntu's copyright file https://changelogs.ubuntu.com/changelogs/pool/main/liba/libappindicator/libappindicator_12.10.1+18.04.20200408.1-0ubuntu1/copyright."
         }
@@ -310,7 +310,7 @@
       "toolset": {
         "nsis": "0.0.0"
       },
-      "about": "The installer and the uninstaller are programs made with NSIS. electron-builder takes it and its plug-ins from its archives nsis-3.0.4.1.7z (SHA-256 9877df902530f96357d13a7a31ae2b9df67f48b11ffc9a1700a7c961574ec5fa) and nsis-resources-3.4.1.7z (SHA-256 593a9a92ef958321293ac6a2ee61e64bf1bd543142a5bd6b3d310709cc924103), https://github.com/electron-userland/electron-builder-binaries/releases. Nobody has opened them for this list: what goes into the installer is read from electron-builder's scripts, and the versions, where nothing else is said, from the scripts that make the archives. Comments in electron-builder's scripts also give these addresses, without saying whether code comes from there: http://nsis.sourceforge.net/Allow_only_one_installer_instance, http://nsis.sourceforge.net/Buttons_Header, https://nsis-dev.github.io/NSIS-Forums/html/t-172971.html and http://stackoverflow.com/questions/24595887.",
+      "about": "The installer and the uninstaller are programs made with NSIS. electron-builder takes it and its plug-ins from its archives nsis-3.0.4.1.7z (SHA-256 9877df902530f96357d13a7a31ae2b9df67f48b11ffc9a1700a7c961574ec5fa) and nsis-resources-3.4.1.7z (SHA-256 593a9a92ef958321293ac6a2ee61e64bf1bd543142a5bd6b3d310709cc924103), https://github.com/electron-userland/electron-builder-binaries/releases. Nobody has opened them for this list: what goes into the installer is read from electron-builder's scripts, and NSIS's version from the script that makes its archive. Comments in electron-builder's scripts also give these addresses, without saying whether code comes from there: http://nsis.sourceforge.net/Allow_only_one_installer_instance, http://nsis.sourceforge.net/Buttons_Header, https://nsis-dev.github.io/NSIS-Forums/html/t-172971.html and http://stackoverflow.com/questions/24595887.",
       "parts": [
         {
           "name": "NSIS",
@@ -323,11 +323,11 @@
         },
         {
           "name": "StdUtils",
-          "version": "1.14",
+          "inferredVersion": "1.14",
           "license": "LGPL-2.1-or-later",
           "source": "https://github.com/lordmulder/stdutils/tree/1.14",
           "files": ["a plug-in inside the installer"],
-          "about": "Author: LoRd_MuldeR. The first text is the notice in the plug-in's script file.",
+          "about": "Author: LoRd_MuldeR. By electron-builder's script it is 1.14, from the author's StdUtils.2018-10-27.zip. That script came with the change right after the release of nsis-resources-3.4.1.7z, https://github.com/electron-userland/electron-builder-binaries/commit/7b45dff. The first text is the notice in the plug-in's script file.",
           "texts": ["StdUtils-header.txt", "LGPL-2.1.txt"],
           "missing": "the author's LGPL_CLARIFICATION.txt, on installers that carry the plug-in unchanged."
         },
@@ -367,11 +367,11 @@
         },
         {
           "name": "Nsis7z",
-          "version": "19.00",
+          "inferredVersion": "19.00",
           "license": "LGPL; its author gives no version number",
           "source": "https://nsis.sourceforge.io/Nsis7z_plug-in",
           "files": ["a plug-in inside the installer"],
-          "about": "Authors: Nik Medved, Marek Mizanin and Stuart Welch. It holds code of 7-Zip by Igor Pavlov. All three versions of the LGPL are in this file.",
+          "about": "Author: Nik Medved. It holds code of 7-Zip by Igor Pavlov. Another person's copy of the plug-in also names Marek Mizanin and Stuart Welch: https://github.com/kabofang/nsis7z/blob/master/Contrib/nsis7z/DOC/nsis7z.txt. By the same script as for StdUtils it is 19.00, from the author's Nsis7z_19.00.7z. All three versions of the LGPL are in this file.",
           "texts": ["LGPL-2.0.txt", "LGPL-2.1.txt", "LGPL-3.0.txt"],
           "missing": "its own licence file, and which LGPL its author means."
         },
@@ -405,7 +405,7 @@
           "name": "Direct3D HLSL Compiler",
           "license": "not confirmed (\"© Microsoft Corporation. All rights reserved.\")",
           "files": ["d3dcompiler_47.dll"],
-          "about": "A library of Microsoft that comes with Electron for Windows. Microsoft's REDIST list for the Windows SDK names it: https://learn.microsoft.com/en-us/legal/windows-sdk/redist. Neither Electron nor Chromium says under which terms their copy comes. Of the libraries that Electron for Windows brings, it is the only one without a notice in LICENSES.chromium.html.",
+          "about": "A library of Microsoft that comes with Electron for Windows. Microsoft's REDIST list for the Windows SDK names it: https://learn.microsoft.com/en-us/legal/windows-sdk/redist. Neither Electron nor Chromium says under which terms their copy comes. In Electron 45.4.1, LICENSES.chromium.html does not name it, but has notices for the other libraries beside Lurk.exe: dxcompiler.dll (DirectX-Shader-Compiler), ffmpeg.dll, vk_swiftshader.dll (SwiftShader), vulkan-1.dll (Vulkan Loader Components) and probably electron_wer.dll, which calls itself crashpad_wer.dll (Crashpad). Electron 45.6.1 brings libraries of the same names; its page for Windows was not read.",
           "missing": "the terms for this copy, and the version of the file."
         }
       ]
