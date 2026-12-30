@@ -176,11 +176,14 @@ GitHub Actions builds every release (`.github/workflows/release.yml`), never a p
    - in `CHANGELOG.md`, `## [Unreleased]` becomes `## [0.1.0] - <date>`, with a new, empty
      `## [Unreleased]` above it;
    - look for "the version of" in `THIRD_PARTY_NOTICES.txt`: **no release while a part under the LGPL
-     has no version there.** A version that is printed as inferred is enough for a preview and has to
-     be confirmed before 1.0. The number at the end of a library's file name, as in
-     `libnotify.so.4.0.0`, does not count as its version. `npm run package:check` must be green on
-     Linux: only then are the AppImage's libraries the files that `licenses/parts.json` describes.
-     The workflow makes no draft otherwise.
+     has no version there.** The number at the end of a library's file name, as in
+     `libnotify.so.4.0.0`, does not count as its version;
+   - look for ", inferred" there, too: for a part under the LGPL, confirm such a version, or ask in the
+     pull request whether a preview may go out without that. Before 1.0 all of them are confirmed. What
+     confirms one is the same file, by its SHA-256, in the package that the entry names; then it is the
+     part's `version` in `licenses/parts.json`. `npm run package:check` confirms none: it compares the
+     AppImage's libraries only with that list. It must be green all the same, or the workflow makes no
+     draft.
 2. Once that is on `main` and CI is green there, tag the commit and push the tag:
 
    ```bash
