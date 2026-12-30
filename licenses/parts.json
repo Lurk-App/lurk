@@ -57,10 +57,10 @@
         {
           "name": "@svta/cml-utils",
           "version": "1.5.0",
-          "license": "not confirmed",
+          "license": "Apache-2.0",
           "source": "https://github.com/streaming-video-technology-alliance/common-media-library",
-          "about": "It comes from the same project as the three packages above, which are under the Apache License 2.0. hls.js's source map does not list it, but its code is there.",
-          "missing": "its own licence file and notice, libs/utils in that project."
+          "about": "hls.js's source map does not list it, but its code is there. Its folder in that project, libs/utils, showed no file NOTICE.md at this version.",
+          "texts": ["cml-utils-1.5.0-LICENSE.txt"]
         },
         {
           "name": "Babel's helpers",
@@ -72,10 +72,10 @@
         },
         {
           "name": "@rollup/plugin-commonjs",
-          "license": "not confirmed",
+          "license": "MIT",
           "source": "https://github.com/rollup/plugins",
-          "about": "One small function, getDefaultExportFromCjs, that this plugin adds to what it builds.",
-          "missing": "its licence file.",
+          "about": "One small function, getDefaultExportFromCjs, that this plugin adds to what it builds. hls.js 1.7.4 names version 28.0.9 of the plugin. The text is the file LICENSE of the whole project at that version.",
+          "texts": ["plugin-commonjs-28.0.9-LICENSE.txt"],
           "sign": "function getDefaultExportFromCjs"
         }
       ],
@@ -98,8 +98,8 @@
         {
           "file": "src/utils/attr-list.ts",
           "comment": "adapted from https://github.com/kanongil/node-m3u8parse/blob/master/attrlist.js",
-          "about": "hls.js gives no notice for it.",
-          "missing": "the licence of node-m3u8parse."
+          "about": "node-m3u8parse is under the BSD 2-Clause License. hls.js gives no notice for it, and which state it took is unknown. This is the project's README of December 2026.",
+          "texts": ["node-m3u8parse-README.md"]
         },
         {
           "file": "src/utils/utf8-utils.ts",
@@ -132,8 +132,8 @@
           "version": "3.0.0pre",
           "license": "MIT, as react-dom says",
           "source": "https://github.com/Modernizr/Modernizr",
-          "about": "A few lines that ask whether the browser knows an event.",
-          "missing": "its licence text.",
+          "about": "A few lines that ask whether the browser knows an event. The text is Modernizr's file LICENSE of December 2026: it says 2026 and 4.0.0-alpha, but these lines are from 3.0.0pre.",
+          "texts": ["Modernizr-LICENSE.txt"],
           "sign": "setAttribute(\"oninput\", \"return;\")"
         }
       ],
@@ -197,9 +197,9 @@
           "license": "LGPL-2.1 (the library), GPL-2.0 (the project's other files)",
           "source": "https://github.com/libfuse/libfuse/tree/fuse-3.15.0",
           "files": ["inside the AppImage's start program"],
-          "about": "The AppImage project changes it with its patch https://github.com/AppImage/type2-runtime/blob/20251108/patches/libfuse/mount.c.diff.",
-          "texts": ["LGPL-2.1.txt"],
-          "missing": "the names of its authors, and the project's file LICENSE, which says what is under which licence."
+          "about": "The AppImage project changes it with its patch https://github.com/AppImage/type2-runtime/blob/20251108/patches/libfuse/mount.c.diff. The first text is libfuse's file LICENSE. It puts the library (the folders include and lib, and meson.build) under the LGPL, version 2.1, and all other files under the GPL, version 2. The start program is linked with the library; nobody has looked whether anything of the other files is in it. The text of the GPL, version 2, is not here.",
+          "texts": ["libfuse-3.15.0-LICENSE.txt", "LGPL-2.1.txt"],
+          "missing": "the names of its authors."
         },
         {
           "name": "squashfuse",
@@ -208,7 +208,7 @@
           "source": "https://github.com/vasi/squashfuse/tree/0.5.2",
           "files": ["inside the AppImage's start program"],
           "about": "Authors: Dave Vasilevsky and Phillip Lougher.",
-          "missing": "its file LICENSE."
+          "texts": ["squashfuse-0.5.2-LICENSE.txt"]
         },
         {
           "name": "musl",
@@ -216,8 +216,8 @@
           "license": "MIT",
           "source": "https://musl.libc.org",
           "files": ["inside the AppImage's start program"],
-          "about": "Authors: Rich Felker and others. By the start program's date it is Alpine Linux's package 1.2.5-r9.",
-          "missing": "its file COPYRIGHT."
+          "about": "Authors: Rich Felker and others. By the start program's date it is Alpine Linux's package 1.2.5-r9. The text is Debian's copy of musl's file COPYRIGHT for 1.2.5.",
+          "texts": ["musl-1.2.5-COPYRIGHT.txt"]
         },
         {
           "name": "zstd",
@@ -226,7 +226,7 @@
           "source": "https://github.com/facebook/zstd/tree/v1.5.6",
           "files": ["inside the AppImage's start program"],
           "about": "Authors: Meta Platforms, Inc. and affiliates. By the start program's date it is Alpine Linux's package 1.5.6-r2.",
-          "missing": "its file LICENSE."
+          "texts": ["zstd-1.5.6-LICENSE.txt"]
         },
         {
           "name": "zlib",
@@ -235,7 +235,7 @@
           "source": "https://github.com/madler/zlib/tree/v1.3.1",
           "files": ["inside the AppImage's start program"],
           "about": "Authors: Jean-loup Gailly and Mark Adler. By the start program's date it is Alpine Linux's package 1.3.1-r2.",
-          "missing": "its file LICENSE."
+          "texts": ["zlib-1.3.1-LICENSE.txt"]
         },
         {
           "name": "mimalloc",
@@ -244,7 +244,7 @@
           "source": "https://github.com/microsoft/mimalloc/tree/v2.1.7",
           "files": ["inside the AppImage's start program"],
           "about": "Authors: Microsoft Corporation and Daan Leijen. By the start program's date it is Alpine Linux's package 2.1.7-r0.",
-          "missing": "its file LICENSE."
+          "texts": ["mimalloc-2.1.7-LICENSE.txt"]
         },
         {
           "name": "libXss",
@@ -273,9 +273,8 @@
           "source": "https://gitlab.gnome.org/GNOME/libnotify",
           "files": ["usr/lib/libnotify.so.4", "usr/lib/libnotify.so.4.0.0"],
           "sha256": "980f4f40c18f122a5e560fb41147ccc1bcd13992a2bbf26b11c4ecb8081c0fd3",
-          "about": "Authors: Christian Hammond, John Palmieri, Christian Persch, Mike Hearn and Red Hat, Inc. By the archive's date it is Ubuntu's package 0.7.7-3ubuntu0.18.04.1, https://launchpad.net/ubuntu/bionic/+source/libnotify. The text is the project's file COPYING of December 2026.",
-          "texts": ["libnotify-COPYING.txt"],
-          "missing": "its notice word for word, in Ubuntu's copyright file https://changelogs.ubuntu.com/changelogs/pool/main/libn/libnotify/libnotify_0.7.7-3ubuntu0.18.04.1/copyright."
+          "about": "Authors: Christian Hammond, John Palmieri, Christian Persch, Mike Hearn and Red Hat, Inc. By the archive's date it is Ubuntu's package 0.7.7-3ubuntu0.18.04.1, https://launchpad.net/ubuntu/bionic/+source/libnotify. The first text is Ubuntu's copyright file for that package, the second the project's file COPYING of December 2026.",
+          "texts": ["libnotify-0.7.7-3ubuntu0.18.04.1-copyright.txt", "libnotify-COPYING.txt"]
         },
         {
           "name": "GConf",
@@ -284,9 +283,8 @@
           "source": "https://gitlab.gnome.org/Archive/gconf",
           "files": ["usr/lib/libgconf-2.so.4", "usr/lib/libgconf-2.so.4.1.5"],
           "sha256": "ad8ca9b6042cb2790ea143451e1f166fb4806aef2dd96fba00b20e37a32abf35",
-          "about": "Authors: Havoc Pennington, Red Hat Inc., the Free Software Foundation, Matthias Clasen, Novell, Mark McLoughlin and Sun Microsystems. By the archive's date it is Ubuntu's package 3.2.6-4ubuntu1, https://launchpad.net/ubuntu/bionic/+source/gconf.",
-          "texts": ["LGPL-2.0.txt"],
-          "missing": "its notice word for word, in Ubuntu's copyright file https://changelogs.ubuntu.com/changelogs/pool/universe/g/gconf/gconf_3.2.6-4ubuntu1/copyright."
+          "about": "Authors: Havoc Pennington, Red Hat Inc., the Free Software Foundation, Matthias Clasen, Novell, Mark McLoughlin and Sun Microsystems. By the archive's date it is Ubuntu's package 3.2.6-4ubuntu1, https://launchpad.net/ubuntu/bionic/+source/gconf. The first text is Ubuntu's copyright file for that package. Version 2 of the LGPL is still called \"Library General Public License\".",
+          "texts": ["gconf-3.2.6-4ubuntu1-copyright.txt", "LGPL-2.0.txt"]
         },
         {
           "name": "libindicator",
@@ -295,8 +293,8 @@
           "source": "https://launchpad.net/libindicator",
           "files": ["usr/lib/libindicator3.so.7", "usr/lib/libindicator3.so.7.0.0"],
           "sha256": "9ef1b4287cbf444af16f3e3da4fa97b6305a0329f457fb25b1ae6a6fd271baea",
-          "about": "Authors: Ted Gould and Canonical Ltd. By the archive's date it is Ubuntu's package 16.10.0+18.04.20180321.1-0ubuntu1, https://launchpad.net/ubuntu/bionic/+source/libindicator. The text of the GPL, version 3, is the one of Lurk's own licence, beside this file.",
-          "missing": "its notice word for word, in Ubuntu's copyright file https://changelogs.ubuntu.com/changelogs/pool/universe/libi/libindicator/libindicator_16.10.0+18.04.20180321.1-0ubuntu1/copyright."
+          "about": "Authors: Ted Gould and Canonical Ltd. By the archive's date it is Ubuntu's package 16.10.0+18.04.20180321.1-0ubuntu1, https://launchpad.net/ubuntu/bionic/+source/libindicator. This is Ubuntu's copyright file for that package. The text of the GPL, version 3, is the one of Lurk's own licence, beside this file.",
+          "texts": ["libindicator-16.10.0-copyright.txt"]
         },
         {
           "name": "libappindicator",
@@ -305,9 +303,8 @@
           "source": "https://launchpad.net/libappindicator",
           "files": ["usr/lib/libappindicator3.so.1", "usr/lib/libappindicator3.so.1.0.0"],
           "sha256": "e986459b76c7592b6ee5a27a3ed1bae6aded0c677e9d6efc52d34499006e7fde",
-          "about": "Copyright: Canonical Ltd. Upstream maintainer: Ted Gould. By the archive's date it is Ubuntu's package 12.10.1+18.04.20200408.1-0ubuntu1, https://launchpad.net/ubuntu/bionic/+source/libappindicator. Ubuntu's copyright file puts it under the GPL, version 3, but for a few files under the LGPL, version 2.1. The project's page on Launchpad names the LGPL, versions 2.1 and 3. The LGPL, version 3, adds to the GPL, version 3, whose text is the one of Lurk's own licence, beside this file.",
-          "texts": ["LGPL-2.1.txt", "LGPL-3.0.txt"],
-          "missing": "its notice word for word, in Ubuntu's copyright file https://changelogs.ubuntu.com/changelogs/pool/main/liba/libappindicator/libappindicator_12.10.1+18.04.20200408.1-0ubuntu1/copyright."
+          "about": "Copyright: Canonical Ltd. Upstream maintainer: Ted Gould. By the archive's date it is Ubuntu's package 12.10.1+18.04.20200408.1-0ubuntu1, https://launchpad.net/ubuntu/bionic/+source/libappindicator. The first text is Ubuntu's copyright file for that package. It puts the library under the GPL, version 3, but for a few files under the LGPL, version 2.1. The project's page on Launchpad names the LGPL, versions 2.1 and 3. The LGPL, version 3, adds to the GPL, version 3, whose text is the one of Lurk's own licence, beside this file.",
+          "texts": ["libappindicator-12.10.1-copyright.txt", "LGPL-2.1.txt", "LGPL-3.0.txt"]
         }
       ]
     },
@@ -324,8 +321,8 @@
           "license": "zlib/libpng, but for two of its modules",
           "source": "https://github.com/NSIS-Dev/nsis/tree/v304",
           "files": ["the installer itself", "Uninstall Lurk.exe"],
-          "about": "Authors: Nullsoft and contributors. electron-builder calls its copy 3.0.4.1. The module for bzip2 is under the bzip2 licence, the one for LZMA under the Common Public License 1.0 with a special exception. electron-builder lets NSIS compress with zlib, so these two are probably not in the installer. NSIS's own plug-ins System, nsExec and nsDialogs are in it.",
-          "missing": "its file COPYING, which holds the texts of these licences."
+          "about": "Authors: Nullsoft and contributors. electron-builder calls its copy 3.0.4.1; the text is the file COPYING of that copy. The module for bzip2 is under the bzip2 licence, the one for LZMA under the Common Public License 1.0 with a special exception. electron-builder lets NSIS compress with zlib, so these two are probably not in the installer. NSIS's own plug-ins System, nsExec and nsDialogs are in it.",
+          "texts": ["nsis-3.0.4.1-COPYING.txt"]
         },
         {
           "name": "StdUtils",
@@ -333,9 +330,8 @@
           "license": "LGPL-2.1-or-later",
           "source": "https://github.com/lordmulder/stdutils/tree/1.14",
           "files": ["a plug-in inside the installer"],
-          "about": "Author: LoRd_MuldeR. By electron-builder's script it is 1.14, from the author's StdUtils.2018-10-27.zip. That script came with a change made seconds before nsis-resources-3.4.1.7z was released, on 17 July 2019: https://github.com/electron-userland/electron-builder-binaries/commit/7b45dff. The release itself names the change before it. The first text is the notice in the plug-in's script file.",
-          "texts": ["StdUtils-header.txt", "LGPL-2.1.txt"],
-          "missing": "the author's LGPL_CLARIFICATION.txt, on installers that carry the plug-in unchanged."
+          "about": "Author: LoRd_MuldeR. By electron-builder's script it is 1.14, from the author's StdUtils.2018-10-27.zip. That script came with a change made seconds before nsis-resources-3.4.1.7z was released, on 17 July 2019: https://github.com/electron-userland/electron-builder-binaries/commit/7b45dff. The release itself names the change before it. The first text is the notice in the plug-in's script file, the second the author's note on installers that carry the plug-in unchanged. Towards its end the note also writes \"General Public License version 2.1\"; only the Lesser GPL has a version 2.1.",
+          "texts": ["StdUtils-header.txt", "StdUtils-1.14-LGPL_CLARIFICATION.txt", "LGPL-2.1.txt"]
         },
         {
           "name": "RHash",
@@ -343,15 +339,17 @@
           "source": "https://github.com/lordmulder/stdutils/tree/1.14/Contrib/StdUtils/src/rhash",
           "files": ["inside the plug-in StdUtils"],
           "about": "Author: Aleksey Kravchenko.",
-          "missing": "its file COPYING.txt, and the version of the code."
+          "texts": ["StdUtils-1.14-rhash-COPYING.txt"],
+          "missing": "the version of the code."
         },
         {
           "name": "BLAKE2",
           "license": "CC0-1.0",
           "source": "https://github.com/lordmulder/stdutils/tree/1.14/Contrib/StdUtils/src/blake2",
           "files": ["inside the plug-in StdUtils"],
-          "about": "Author: Samuel Neves, 2012.",
-          "missing": "its file COPYING.txt, and the version of the code."
+          "about": "Author: Samuel Neves, 2012, as the file blake2.h says. The text names no author.",
+          "texts": ["StdUtils-1.14-blake2-COPYING.txt"],
+          "missing": "the version of the code."
         },
         {
           "name": "UAC",
@@ -359,8 +357,8 @@
           "license": "zlib, as its page says",
           "source": "https://nsis.sourceforge.io/UAC_plug-in",
           "files": ["a plug-in inside the installer"],
-          "about": "Author: Anders. The plug-in's script file says 0.2.4. By its date it is 0.2.4c of 26 May 2015.",
-          "missing": "its licence text."
+          "about": "Author: Anders. The plug-in's script file says 0.2.4. By its date it is 0.2.4c of 26 May 2015. The text comes from a mirror of the project, https://github.com/nsis-community/plugin-uac. It names no author and no year.",
+          "texts": ["UAC-License.txt"]
         },
         {
           "name": "WinShell",
@@ -387,8 +385,8 @@
           "license": "zlib/libpng, by the general footer of the NSIS wiki",
           "source": "https://nsis.sourceforge.io/StrContains",
           "files": ["a part of the installer's script"],
-          "about": "Author: kenglish_hi, adapted from StrReplace by dandaman32. The footer puts the content of the wiki under that licence \"unless otherwise noted\". Neither the page nor the script notes anything else.",
-          "missing": "the text of that licence."
+          "about": "Author: kenglish_hi, adapted from StrReplace by dandaman32. The footer puts the content of the wiki under that licence \"unless otherwise noted\". Neither the page nor the script notes anything else. The text of that licence is in NSIS's file COPYING, under \"ZLIB/LIBPNG LICENSE\". The copyright line in that file is NSIS's own, not one for this script.",
+          "texts": ["nsis-3.0.4.1-COPYING.txt"]
         },
         {
           "name": "GetProcessInfo",
@@ -396,8 +394,9 @@
           "license": "zlib/libpng, by the general footer of the NSIS wiki",
           "source": "https://nsis.sourceforge.io/Get_process_info",
           "files": ["a part of the installer's script"],
-          "about": "The changes in version 1.1 are signed \"Sergius\". What the footer says is under \"StrContains 1.0\".",
-          "missing": "the text of that licence, and the name of the first author."
+          "about": "The changes in version 1.1 are signed \"Sergius\". What the footer says is under \"StrContains 1.0\". The text of the licence is again the one in NSIS's file COPYING, whose copyright line is not one for this script.",
+          "texts": ["nsis-3.0.4.1-COPYING.txt"],
+          "missing": "the name of the first author."
         },
         {
           "name": "NsisMultiUser",
@@ -442,9 +441,17 @@
       "from": "https://raw.githubusercontent.com/streaming-video-technology-alliance/common-media-library/structured-field-values-v1.1.3/libs/structured-field-values/NOTICE.md",
       "sha256": "a6e9cf2094a0ffa103221a01c7bf33277cf4d48e9e66949e024c62e51ea79d34"
     },
+    "cml-utils-1.5.0-LICENSE.txt": {
+      "from": "https://raw.githubusercontent.com/streaming-video-technology-alliance/common-media-library/utils-v1.5.0/libs/utils/LICENSE",
+      "sha256": "95cdf13a152329c8a60cf739d442f578a172727f0584bff42406126719312f62"
+    },
     "eventemitter3-5.0.4-LICENSE.txt": {
       "from": "https://raw.githubusercontent.com/primus/eventemitter3/5.0.4/LICENSE",
       "sha256": "3aecc12b1cb28832b5f65ab64291de96568c3f236a74d646281b4491f7bcadbf"
+    },
+    "gconf-3.2.6-4ubuntu1-copyright.txt": {
+      "from": "https://changelogs.ubuntu.com/changelogs/pool/universe/g/gconf/gconf_3.2.6-4ubuntu1/copyright",
+      "sha256": "275818f718b1575fe3db937a09a0e3909993173a580be6bb8cd9ab16773add53"
     },
     "LGPL-2.0.txt": {
       "from": "https://www.gnu.org/licenses/old-licenses/lgpl-2.0.txt",
@@ -457,6 +464,22 @@
     "LGPL-3.0.txt": {
       "from": "https://www.gnu.org/licenses/lgpl-3.0.txt",
       "sha256": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118"
+    },
+    "libappindicator-12.10.1-copyright.txt": {
+      "from": "https://changelogs.ubuntu.com/changelogs/pool/main/liba/libappindicator/libappindicator_12.10.1+18.04.20200408.1-0ubuntu1/copyright",
+      "sha256": "518f65dcd8b7a81d83c5e9dcdad5635b3d18e3e529a85ae53af0090a94ab508d"
+    },
+    "libfuse-3.15.0-LICENSE.txt": {
+      "from": "https://raw.githubusercontent.com/libfuse/libfuse/fuse-3.15.0/LICENSE",
+      "sha256": "b8832d9caaa075bbbd2aef24efa09f8b7ab66a832812d88c602da0c7b4397fad"
+    },
+    "libindicator-16.10.0-copyright.txt": {
+      "from": "https://changelogs.ubuntu.com/changelogs/pool/universe/libi/libindicator/libindicator_16.10.0+18.04.20180321.1-0ubuntu1/copyright",
+      "sha256": "2ff451abf91d34acfb35b943fa62d2b49053ae28aa6232dd6f8eddcacebb4b6b"
+    },
+    "libnotify-0.7.7-3ubuntu0.18.04.1-copyright.txt": {
+      "from": "https://changelogs.ubuntu.com/changelogs/pool/main/libn/libnotify/libnotify_0.7.7-3ubuntu0.18.04.1/copyright",
+      "sha256": "cc190b85aa0bcc028bbeb1022fb2ee5ba961c7d97f5196b62ef6ef594aeffd7f"
     },
     "libnotify-COPYING.txt": {
       "from": "https://raw.githubusercontent.com/GNOME/libnotify/master/COPYING",
@@ -474,9 +497,49 @@
       "from": "https://raw.githubusercontent.com/Mantle/Mantle/2.2.0/LICENSE.md",
       "sha256": "285eede6f638adc9c352be7d66134611e5ea95044095a84de9867fb864e66eab"
     },
+    "mimalloc-2.1.7-LICENSE.txt": {
+      "from": "https://raw.githubusercontent.com/microsoft/mimalloc/v2.1.7/LICENSE",
+      "sha256": "19c99805e7a44a34b297a75d1edea9985e300066dfc024d5c99d4236d4573b5d"
+    },
+    "Modernizr-LICENSE.txt": {
+      "from": "https://raw.githubusercontent.com/Modernizr/Modernizr/b7d14cfe8f90c6713b1fe92720bc0a1eafcb01c4/LICENSE",
+      "sha256": "2ae53766289f44df1f380e526aafe817f0f8d7c1f09479e2042478aef3e04c87"
+    },
+    "musl-1.2.5-COPYRIGHT.txt": {
+      "from": "https://sources.debian.org/data/main/m/musl/1.2.5-3/COPYRIGHT",
+      "sha256": "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af"
+    },
+    "node-m3u8parse-README.md": {
+      "from": "https://raw.githubusercontent.com/kanongil/node-m3u8parse/b9b0d1370147ef5735d9a58f1986dcc77806417d/README.md",
+      "sha256": "38cd92d2a547363b8a6dff32ec34af55e10e7771fc7575a9f4a9c784e7912810"
+    },
+    "nsis-3.0.4.1-COPYING.txt": {
+      "from": "https://raw.githubusercontent.com/electron-userland/electron-builder-binaries/nsis-3.0.4.1/nsis/COPYING",
+      "sha256": "3c8de989f6504d52f5f8dfafedb6668cd47201f5d01f1319570727c091425dd6"
+    },
+    "plugin-commonjs-28.0.9-LICENSE.txt": {
+      "from": "https://raw.githubusercontent.com/rollup/plugins/commonjs-v28.0.9/LICENSE",
+      "sha256": "7b8136f76c483d03597500bfa991aae9be68d4629e1121cbf9b93aa727efe305"
+    },
     "ReactiveObjC-3.1.1-LICENSE.md": {
       "from": "https://raw.githubusercontent.com/ReactiveCocoa/ReactiveObjC/3.1.1/LICENSE.md",
       "sha256": "095fec1a3d6ad029fe0661fa6092a272d50af016b1771992e0bba9b2a73e7763"
+    },
+    "squashfuse-0.5.2-LICENSE.txt": {
+      "from": "https://raw.githubusercontent.com/vasi/squashfuse/0.5.2/LICENSE",
+      "sha256": "9e909cc8a8ba27b1a649c964cf9eda37de911f3138c2b64e6d2f01703904ac13"
+    },
+    "StdUtils-1.14-blake2-COPYING.txt": {
+      "from": "https://raw.githubusercontent.com/lordmulder/stdutils/1.14/Contrib/StdUtils/src/blake2/COPYING.txt",
+      "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+    },
+    "StdUtils-1.14-LGPL_CLARIFICATION.txt": {
+      "from": "https://raw.githubusercontent.com/lordmulder/stdutils/1.14/LGPL_CLARIFICATION.txt",
+      "sha256": "49287ffa37d51910a8cb595d7ab64ebd2d42525384b16d4322783a0e57a77194"
+    },
+    "StdUtils-1.14-rhash-COPYING.txt": {
+      "from": "https://raw.githubusercontent.com/lordmulder/stdutils/1.14/Contrib/StdUtils/src/rhash/COPYING.txt",
+      "sha256": "8cf876d3406a2eed6c17ae804c8958bd78d3a0f63c30d6e2e789ab575e9fde40"
     },
     "StdUtils-header.txt": {
       "from": "npm package app-builder-lib 26.18.0, file templates/nsis/include/StdUtils.nsh, lines 1 to 21",
@@ -490,9 +553,21 @@
       "from": "https://raw.githubusercontent.com/AppImage/type2-runtime/main/LICENSE",
       "sha256": "aa154fc9070614bbe7921f89db11efd1dba7a1f3a41685958110e2230f9c0ca1"
     },
+    "UAC-License.txt": {
+      "from": "https://raw.githubusercontent.com/nsis-community/plugin-uac/4b9c5b1ac2bdb6325d4121aecbd212fa8a3e7c8d/License.txt",
+      "sha256": "dc66200eed16adc58e24a2a69403b304f8e025ba1967fc0d1aa9ef130d4ab412"
+    },
     "url-toolkit-2.2.5-LICENSE.txt": {
       "from": "https://raw.githubusercontent.com/tjenkinson/url-toolkit/v2.2.5/LICENSE",
       "sha256": "0fa4bd51fab4d066970c481917d77f222253ee82344caf07efd03801aa558dff"
+    },
+    "zlib-1.3.1-LICENSE.txt": {
+      "from": "https://raw.githubusercontent.com/madler/zlib/v1.3.1/LICENSE",
+      "sha256": "845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243"
+    },
+    "zstd-1.5.6-LICENSE.txt": {
+      "from": "https://raw.githubusercontent.com/facebook/zstd/v1.5.6/LICENSE",
+      "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
     }
   }
 }

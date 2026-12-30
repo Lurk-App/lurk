@@ -175,9 +175,9 @@ GitHub Actions builds every release (`.github/workflows/release.yml`), never a p
    - `npm version 0.1.0 --no-git-tag-version` sets it in `package.json` and `package-lock.json`;
    - in `CHANGELOG.md`, `## [Unreleased]` becomes `## [0.1.0] - <date>`, with a new, empty
      `## [Unreleased]` above it;
-   - look for "the version of" in `THIRD_PARTY_NOTICES.txt`: **no release while a part under the LGPL
-     has no version there.** The number at the end of a library's file name, as in
-     `libnotify.so.4.0.0`, does not count as its version;
+   - look for "the version of" after "Missing here:" in `THIRD_PARTY_NOTICES.txt` (a licence text holds
+     these words, too): **no release while a part under the LGPL has no version there.** The number at
+     the end of a library's file name, as in `libnotify.so.4.0.0`, does not count as its version;
    - look for ", inferred" there, too: for a part under the LGPL, confirm such a version, or ask in the
      pull request whether a preview may go out without that. Before 1.0 all parts under the LGPL are
      confirmed; the others may stay inferred, as those built into the AppImage's start program have no
