@@ -113,6 +113,7 @@ All notable changes to Lurk are listed here. The format follows
   second source, the unfiltered start after the filter failed, "Erneut versuchen".
 - On Linux the AppImage's menu entry no longer switches Chromium's sandbox off. Where the system does not
   allow that sandbox, Ubuntu 24.04 for example, Lurk still runs without it, and SECURITY.md now says so.
+- On Linux the AppImage starts without libfuse2, an old library that newer systems no longer bring.
 - The installed app is about 66 MB smaller: packages that it never loaded are no longer in it.
 
 ### Fixed

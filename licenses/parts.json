@@ -153,55 +153,54 @@
     {
       "system": "the AppImage for Linux",
       "toolset": {
-        "appimage": "0.0.0"
+        "appimage": "1.0.3"
       },
-      "about": "A start program and six libraries that electron-builder adds, all from its archive appimage-12.0.1.7z (SHA-256 d12ff7eb8f1d1ec4652ca5237a7fbdca33acc0c758045636feca62dc6ecb8ec4), https://github.com/electron-userland/electron-builder-binaries/releases/tag/appimage-12.0.1. The files are from 2019. The archive holds no licence texts and does not say which sources they were built from; the versions named here are what the files say about themselves.",
+      "about": "A start program and libraries that electron-builder adds, all from its archive appimage-tools-runtime-20251108.tar.gz (SHA-256 84021a78ee214ae6fd33a2d62a92ba25542dd10bc86bf117a9b2d0bba44e7665), https://github.com/electron-userland/electron-builder-binaries/releases/tag/appimage@1.0.3. Nobody has looked into this archive for this list yet. The libraries named here are those of the archive that electron-builder uses by default, appimage-12.0.1. Every AppImage is checked for holding libraries of exactly these names (npm run package:check); which versions they are is not known yet.",
       "parts": [
         {
-          "name": "AppImageKit's start program",
-          "version": "effcebc",
-          "license": "MIT",
-          "source": "https://github.com/AppImage/AppImageKit",
+          "name": "AppImage's start program",
+          "version": "20251108",
+          "license": "MIT, with parts under licences of their own (see the text)",
+          "source": "https://github.com/AppImage/type2-runtime",
           "files": ["the first part of the AppImage itself"],
-          "about": "This is the text of AppImageKit's release 12. The program holds squashfuse 0.1.100, zlib and liblzma.",
-          "texts": ["AppImageKit-12-LICENSE.txt"],
-          "missing": "the notices of squashfuse (https://github.com/vasi/squashfuse) and liblzma (https://tukaani.org/xz/)."
+          "about": "electron-builder calls it \"Runtime 20251108\"; that it comes from this project is inferred from that name. This is the project's file LICENSE of December 2026.",
+          "texts": ["type2-runtime-LICENSE.txt"],
+          "missing": "the licences of the five libraries that this text says are part of the program: musl libc, libfuse, squashfuse, libzstd and zlib. Their addresses are in it."
         },
         {
           "name": "libXss",
-          "version": "1.0.0",
           "license": "X11 (see the text)",
           "source": "https://gitlab.freedesktop.org/xorg/lib/libxscrnsaver",
           "files": ["usr/lib/libXss.so.1"],
           "about": "This is the project's file COPYING of December 2026.",
-          "texts": ["libXss-COPYING.txt"]
+          "texts": ["libXss-COPYING.txt"],
+          "missing": "the version of the library."
         },
         {
           "name": "libXtst",
-          "version": "6.1.0",
           "license": "X11 and similar ones (see the text)",
           "source": "https://gitlab.freedesktop.org/xorg/lib/libxtst",
           "files": ["usr/lib/libXtst.so.6"],
           "about": "This is the project's file COPYING of December 2026.",
-          "texts": ["libXtst-COPYING.txt"]
+          "texts": ["libXtst-COPYING.txt"],
+          "missing": "the version of the library."
         },
         {
           "name": "libnotify",
-          "version": "4.0.0",
           "license": "LGPL-2.1",
           "source": "https://gitlab.gnome.org/GNOME/libnotify",
           "files": ["usr/lib/libnotify.so.4"],
           "about": "This is the project's file COPYING of December 2026.",
-          "texts": ["libnotify-COPYING.txt"]
+          "texts": ["libnotify-COPYING.txt"],
+          "missing": "the version of the library."
         },
         {
           "name": "GConf",
-          "version": "3.2.6",
           "license": "LGPL-2.0, not confirmed",
           "source": "https://gitlab.gnome.org/Archive/gconf",
           "files": ["usr/lib/libgconf-2.so.4"],
           "texts": ["LGPL-2.0.txt"],
-          "missing": "the project's own file COPYING."
+          "missing": "the project's own file COPYING, and the version of the library."
         },
         {
           "name": "libindicator",
@@ -263,10 +262,6 @@
     }
   ],
   "texts": {
-    "AppImageKit-12-LICENSE.txt": {
-      "from": "https://raw.githubusercontent.com/AppImage/AppImageKit/12/LICENSE",
-      "sha256": "b54da09f0d48f1c42a1b27035711ed41494551ed8a20b991746e669e6f944a94"
-    },
     "babel-helpers-7.29.15-LICENSE.txt": {
       "from": "npm package @babel/helpers 7.29.15, file LICENSE",
       "sha256": "4be9d87b56a306293223b490c0d0b245e9e94f39884147bf051a6c7b825aeb30"
@@ -334,6 +329,10 @@
     "string-hash-1.1.3-README.md": {
       "from": "https://raw.githubusercontent.com/darkskyapp/string-hash/v1.1.3/README.md",
       "sha256": "1fa7fa0cabcb33619f1693a09c569a31ee6544333686e8b664a3c98e1c5346d9"
+    },
+    "type2-runtime-LICENSE.txt": {
+      "from": "https://raw.githubusercontent.com/AppImage/type2-runtime/main/LICENSE",
+      "sha256": "aa154fc9070614bbe7921f89db11efd1dba7a1f3a41685958110e2230f9c0ca1"
     },
     "url-toolkit-2.2.5-LICENSE.txt": {
       "from": "https://raw.githubusercontent.com/tjenkinson/url-toolkit/v2.2.5/LICENSE",

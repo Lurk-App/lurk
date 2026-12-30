@@ -50,11 +50,11 @@ Only in the app for macOS
   ReactiveObjC
 
 Only in the AppImage for Linux
-  AppImageKit's start program effcebc
-  libXss 1.0.0
-  libXtst 6.1.0
-  libnotify 4.0.0
-  GConf 3.2.6
+  AppImage's start program 20251108
+  libXss
+  libXtst
+  libnotify
+  GConf
   libindicator
   libappindicator
 
@@ -1462,38 +1462,34 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 Only in the AppImage for Linux
 ================================================================================
 
-A start program and six libraries that electron-builder adds, all from its
-archive appimage-12.0.1.7z (SHA-256
-d12ff7eb8f1d1ec4652ca5237a7fbdca33acc0c758045636feca62dc6ecb8ec4),
-https://github.com/electron-userland/electron-builder-binaries/releases/tag/appimage-12.0.1.
-The files are from 2019. The archive holds no licence texts and does not say
-which sources they were built from; the versions named here are what the files
-say about themselves.
+A start program and libraries that electron-builder adds, all from its archive
+appimage-tools-runtime-20251108.tar.gz (SHA-256
+84021a78ee214ae6fd33a2d62a92ba25542dd10bc86bf117a9b2d0bba44e7665),
+https://github.com/electron-userland/electron-builder-binaries/releases/tag/appimage@1.0.3.
+Nobody has looked into this archive for this list yet. The libraries named
+here are those of the archive that electron-builder uses by default,
+appimage-12.0.1. Every AppImage is checked for holding libraries of exactly
+these names (npm run package:check); which versions they are is not known yet.
 
 --------------------------------------------------------------------------------
-AppImageKit's start program effcebc
+AppImage's start program 20251108
 --------------------------------------------------------------------------------
 
-Licence: MIT
-Source: https://github.com/AppImage/AppImageKit
+Licence: MIT, with parts under licences of their own (see the text)
+Source: https://github.com/AppImage/type2-runtime
 File: the first part of the AppImage itself
 
-This is the text of AppImageKit's release 12. The program holds squashfuse
-0.1.100, zlib and liblzma.
+electron-builder calls it "Runtime 20251108"; that it comes from this project
+is inferred from that name. This is the project's file LICENSE of December
+2026.
 
-Missing here: the notices of squashfuse (https://github.com/vasi/squashfuse)
-and liblzma (https://tukaani.org/xz/).
+Missing here: the licences of the five libraries that this text says are part
+of the program: musl libc, libfuse, squashfuse, libzstd and zlib. Their
+addresses are in it.
 
 MIT License
 
-If not stated otherwise within the individual file or subdirectory, the
-original source code in this repository is licensed as below. This does not
-necessarily apply for all dependencies. For the sake of clarity, this license
-does NOT apply to the contents of AppImages that anyone may create.
-Software contained inside an AppImage may be licensed under any license at the
-discretion of the respecive rights holder(s).
-
-Copyright (c) 2004-18 Simon Peter
+Copyright (c) 2004-23 probonopd
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -1513,8 +1509,23 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+The AppImage runtime executable contains statically linked code from
+the following third party libraries, which are licensed under
+the following terms:
+
+* musl libc, licensed under the terms of
+  https://git.musl-libc.org/cgit/musl/tree/COPYRIGHT
+* libfuse, licensed under the terms of
+  https://github.com/libfuse/libfuse/blob/master/LGPL2.txt
+* squashfuse, licensed under the terms of
+  https://github.com/vasi/squashfuse/blob/master/LICENSE
+* libzstd, licensed under the terms of
+  https://github.com/facebook/zstd/blob/dev/LICENSE
+* zlib, licensed under the terms of
+  https://zlib.net/zlib_license.html
+
 --------------------------------------------------------------------------------
-libXss 1.0.0
+libXss
 --------------------------------------------------------------------------------
 
 Licence: X11 (see the text)
@@ -1522,6 +1533,8 @@ Source: https://gitlab.freedesktop.org/xorg/lib/libxscrnsaver
 File: usr/lib/libXss.so.1
 
 This is the project's file COPYING of December 2026.
+
+Missing here: the version of the library.
 
 Copyright (c) 1992  X Consortium
 
@@ -1574,7 +1587,7 @@ or other dealings in this Software without prior written authorization
 from the XFree86 Project.
 
 --------------------------------------------------------------------------------
-libXtst 6.1.0
+libXtst
 --------------------------------------------------------------------------------
 
 Licence: X11 and similar ones (see the text)
@@ -1582,6 +1595,8 @@ Source: https://gitlab.freedesktop.org/xorg/lib/libxtst
 File: usr/lib/libXtst.so.6
 
 This is the project's file COPYING of December 2026.
+
+Missing here: the version of the library.
 
 Copyright 1990, 1991 by UniSoft Group Limited
 Copyright 1992, 1993, 1995, 1998  The Open Group
@@ -1701,7 +1716,7 @@ of the information in this document.  This documentation is
 provided "as is" without express or implied warranty.
 
 --------------------------------------------------------------------------------
-libnotify 4.0.0
+libnotify
 --------------------------------------------------------------------------------
 
 Licence: LGPL-2.1
@@ -1709,6 +1724,8 @@ Source: https://gitlab.gnome.org/GNOME/libnotify
 File: usr/lib/libnotify.so.4
 
 This is the project's file COPYING of December 2026.
+
+Missing here: the version of the library.
 
 		  GNU LESSER GENERAL PUBLIC LICENSE
 		       Version 2.1, February 1999
@@ -2214,14 +2231,14 @@ necessary.  Here is a sample; alter the names:
 That's all there is to it!
 
 --------------------------------------------------------------------------------
-GConf 3.2.6
+GConf
 --------------------------------------------------------------------------------
 
 Licence: LGPL-2.0, not confirmed
 Source: https://gitlab.gnome.org/Archive/gconf
 File: usr/lib/libgconf-2.so.4
 
-Missing here: the project's own file COPYING.
+Missing here: the project's own file COPYING, and the version of the library.
 
                   GNU LIBRARY GENERAL PUBLIC LICENSE
                        Version 2, June 1991

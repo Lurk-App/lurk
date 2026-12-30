@@ -145,6 +145,15 @@ function unpack(image, into) {
   return join(into, app);
 }
 
+/** What is wrong with the start program. It is the first part of an AppImage, smaller than what is searched here; what
+ * follows it is compressed. @param {string} image */
+const startProblems = (image) =>
+  readFileSync(image)
+    .subarray(0, 2 ** 21)
+    .includes('libfuse.so.2')
+    ? ['the AppImage needs libfuse2, which newer systems do not bring (toolsets in electron-builder.yml)']
+    : [];
+
 /** What a person needs to describe a set of tools nobody has looked into. @param {string} image @param {string} app */
 function describe(image, app) {
   const { stdout, stderr } = spawnSync(image, ['--appimage-version'], { encoding: 'utf8' });
@@ -169,7 +178,7 @@ function check(root) {
   try {
     const unpacked = unpack(app, temporary);
     describe(app, unpacked);
-    return problemsIn(root, system, unpacked);
+    return [...startProblems(app), ...problemsIn(root, system, unpacked)];
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }

@@ -1,7 +1,17 @@
 // The checks of a packed Lurk (scripts/package-check.mjs, package-start.mjs), with packages made up for them.
 
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  chmodSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -216,6 +226,12 @@ describe('the command', () => {
       /^usr\/lib\/libone\.so\.1: 7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed$/m,
     );
     expect(readdirSync(TMPDIR)).toEqual([]);
+  });
+
+  it.runIf(here.includes('linux'))('is red for an AppImage that needs libfuse2', () => {
+    const cwd = pack('linux', sound.linux());
+    appendFileSync(join(cwd, release.linux), '# dlopen(): error loading libfuse.so.2\n');
+    expect(run(cwd, 'linux')).toMatchObject({ status: 1, stderr: expect.stringContaining('needs libfuse2') });
   });
 
   it.runIf(here.includes('linux'))('is red for an AppImage that does not unpack itself', () => {
