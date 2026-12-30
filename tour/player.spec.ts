@@ -867,17 +867,18 @@ test('a minute on, an answer that the stream ended leaves the chat and the bar',
 const longCategory = 'A made-up category with a long name';
 
 /**
- * The strip under the picture for GitHub's public log: sizes, yes or no, and nothing it says. Without the widths of the
- * line and of what follows the number: they would tell how wide the channel's name is.
+ * The strip under the picture for GitHub's public log: its own size, and nothing it says. No width of the line or of a
+ * text in it, not even the number's: where that is cut for the channel's name, it would tell how wide the name is.
  */
 const stripSizes = () =>
   page.evaluate(() => {
-    const width = (element: Element) => `${Math.round(element.getBoundingClientRect().width)} px`;
     const [strip, number] = ['strip', 'number'].map((name) => document.querySelector(`.info-${name}`));
     if (!strip) return `no strip in a window of ${window.innerWidth} px`;
     const drawn = number?.checkVisibility({ visibilityProperty: true }) ? 'drawn' : 'not drawn';
-    const viewers = number ? `the number ${width(number)} of ${number.scrollWidth} px, ${drawn}` : 'no number';
-    return `window ${window.innerWidth} px, strip ${width(strip)}, ${viewers}`;
+    const viewers = number
+      ? `the number ${number.scrollWidth > number.clientWidth ? 'cut' : 'whole'}, ${drawn}`
+      : 'no number';
+    return `window ${window.innerWidth} px, strip ${strip.clientWidth} px, ${viewers}`;
   });
 
 test('the next minute brings the stream back with its new title, without a new session', async () => {
@@ -947,7 +948,8 @@ test('in the smallest window the strip still says who is on and how many watch, 
         clickable: [channel!, category!].every((link) => whole(link) || has(link) >= least - 1),
       };
     });
-    expect(missing, publicText(await stripSizes())).toBeLessThanOrEqual(0);
+    // To a pixel: in some fonts the "…" is a little wider than the 1em it has.
+    expect(missing, publicText(`the number and its "…" have room (${await stripSizes()})`)).toBeLessThanOrEqual(1);
     // Yes or no only: how wide the real name is could tell whose it is.
     expect(uptimeFirst, 'the uptime gives way before the names do').toBe(true);
     expect(channelFirst, 'the category gives way before the name of the channel does').toBe(true);
