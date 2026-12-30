@@ -392,9 +392,8 @@ describe('the start of a packed Lurk', () => {
 });
 
 describe('the files of the packaging', () => {
-  // The SHA-256 of the newer tools' libraries come from the first run of package:check on Linux, which is an error
-  // while one is missing. Here "none yet" passes until then: the commit that adds them takes it out.
-  it('know every library of the AppImage by its name, and all of them by their SHA-256 or none yet', () => {
+  // Names and SHA-256 come from the log of package:check on Linux, which prints them all.
+  it('know every library of the AppImage by its two names and its SHA-256', () => {
     const list = JSON.parse(readFileSync('licenses/parts.json', 'utf8')) as {
       installers: { parts: { files?: string[]; sha256?: string }[] }[];
     };
@@ -403,9 +402,11 @@ describe('the files of the packaging', () => {
       .filter(({ files }) => files?.[0]?.startsWith('usr/lib/'));
     expect(libraries).toHaveLength(6);
     for (const file of libraries.flatMap(({ files }) => files)) expect(file).toMatch(/^usr\/lib\/lib[^/]+\.so\.\d/);
-    const sums = libraries.flatMap(({ sha256 }) => sha256 ?? []);
-    expect([0, libraries.length]).toContain(sums.length);
-    for (const sha256 of sums) expect(sha256).toMatch(/^[0-9a-f]{64}$/);
+    for (const { files, sha256 } of libraries) {
+      expect(files).toHaveLength(2);
+      expect(files![1]).toMatch(new RegExp(`^${files![0]!.replaceAll('.', '\\.')}\\.\\d`));
+      expect(sha256, files![0]).toMatch(/^[0-9a-f]{64}$/);
+    }
   });
 
   it('ask nobody to accept a licence: electron-builder does so for such a file in build/', () => {

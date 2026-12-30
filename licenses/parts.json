@@ -251,7 +251,8 @@
           "inferredVersion": "1.2.2",
           "license": "X11 (see the text)",
           "source": "https://gitlab.freedesktop.org/xorg/lib/libxscrnsaver",
-          "files": ["usr/lib/libXss.so.1"],
+          "files": ["usr/lib/libXss.so.1", "usr/lib/libXss.so.1.0.0"],
+          "sha256": "270fe6e4d430118793d01cac5c6081d0ea9e244cfcf510475bc779bef21b754a",
           "about": "By the archive's date it is Ubuntu's package 1:1.2.2-1, https://launchpad.net/ubuntu/bionic/+source/libxss. The text is the project's file COPYING of December 2026.",
           "texts": ["libXss-COPYING.txt"]
         },
@@ -260,7 +261,8 @@
           "inferredVersion": "1.2.3",
           "license": "X11 and similar ones (see the text)",
           "source": "https://gitlab.freedesktop.org/xorg/lib/libxtst",
-          "files": ["usr/lib/libXtst.so.6"],
+          "files": ["usr/lib/libXtst.so.6", "usr/lib/libXtst.so.6.1.0"],
+          "sha256": "a3343e51790f219fbb3cb48bc1ba267b4727d9e9277e43cdfc081deb14d910b2",
           "about": "By the archive's date it is Ubuntu's package 2:1.2.3-1, https://launchpad.net/ubuntu/bionic/+source/libxtst. The text is the project's file COPYING of December 2026.",
           "texts": ["libXtst-COPYING.txt"]
         },
@@ -269,7 +271,8 @@
           "inferredVersion": "0.7.7",
           "license": "LGPL-2.1-or-later",
           "source": "https://gitlab.gnome.org/GNOME/libnotify",
-          "files": ["usr/lib/libnotify.so.4"],
+          "files": ["usr/lib/libnotify.so.4", "usr/lib/libnotify.so.4.0.0"],
+          "sha256": "980f4f40c18f122a5e560fb41147ccc1bcd13992a2bbf26b11c4ecb8081c0fd3",
           "about": "Authors: Christian Hammond, John Palmieri, Christian Persch, Mike Hearn and Red Hat, Inc. By the archive's date it is Ubuntu's package 0.7.7-3ubuntu0.18.04.1, https://launchpad.net/ubuntu/bionic/+source/libnotify. The text is the project's file COPYING of December 2026.",
           "texts": ["libnotify-COPYING.txt"],
           "missing": "its notice word for word, in Ubuntu's copyright file https://changelogs.ubuntu.com/changelogs/pool/main/libn/libnotify/libnotify_0.7.7-3ubuntu0.18.04.1/copyright."
@@ -279,7 +282,8 @@
           "inferredVersion": "3.2.6",
           "license": "LGPL-2.0-or-later",
           "source": "https://gitlab.gnome.org/Archive/gconf",
-          "files": ["usr/lib/libgconf-2.so.4"],
+          "files": ["usr/lib/libgconf-2.so.4", "usr/lib/libgconf-2.so.4.1.5"],
+          "sha256": "ad8ca9b6042cb2790ea143451e1f166fb4806aef2dd96fba00b20e37a32abf35",
           "about": "Authors: Havoc Pennington, Red Hat Inc., the Free Software Foundation, Matthias Clasen, Novell, Mark McLoughlin and Sun Microsystems. By the archive's date it is Ubuntu's package 3.2.6-4ubuntu1, https://launchpad.net/ubuntu/bionic/+source/gconf.",
           "texts": ["LGPL-2.0.txt"],
           "missing": "its notice word for word, in Ubuntu's copyright file https://changelogs.ubuntu.com/changelogs/pool/universe/g/gconf/gconf_3.2.6-4ubuntu1/copyright."
@@ -289,7 +293,8 @@
           "inferredVersion": "16.10.0",
           "license": "GPL-3.0",
           "source": "https://launchpad.net/libindicator",
-          "files": ["usr/lib/libindicator3.so.7"],
+          "files": ["usr/lib/libindicator3.so.7", "usr/lib/libindicator3.so.7.0.0"],
+          "sha256": "9ef1b4287cbf444af16f3e3da4fa97b6305a0329f457fb25b1ae6a6fd271baea",
           "about": "Authors: Ted Gould and Canonical Ltd. By the archive's date it is Ubuntu's package 16.10.0+18.04.20180321.1-0ubuntu1, https://launchpad.net/ubuntu/bionic/+source/libindicator. The text of the GPL, version 3, is the one of Lurk's own licence, beside this file.",
           "missing": "its notice word for word, in Ubuntu's copyright file https://changelogs.ubuntu.com/changelogs/pool/universe/libi/libindicator/libindicator_16.10.0+18.04.20180321.1-0ubuntu1/copyright."
         },
@@ -298,7 +303,8 @@
           "inferredVersion": "12.10.1",
           "license": "GPL-3.0 and LGPL-2.1, or LGPL-2.1 and LGPL-3.0: the sources disagree",
           "source": "https://launchpad.net/libappindicator",
-          "files": ["usr/lib/libappindicator3.so.1"],
+          "files": ["usr/lib/libappindicator3.so.1", "usr/lib/libappindicator3.so.1.0.0"],
+          "sha256": "e986459b76c7592b6ee5a27a3ed1bae6aded0c677e9d6efc52d34499006e7fde",
           "about": "Copyright: Canonical Ltd. Upstream maintainer: Ted Gould. By the archive's date it is Ubuntu's package 12.10.1+18.04.20200408.1-0ubuntu1, https://launchpad.net/ubuntu/bionic/+source/libappindicator. Ubuntu's copyright file puts it under the GPL, version 3, but for a few files under the LGPL, version 2.1. The project's page on Launchpad names the LGPL, versions 2.1 and 3. The LGPL, version 3, adds to the GPL, version 3, whose text is the one of Lurk's own licence, beside this file.",
           "texts": ["LGPL-2.1.txt", "LGPL-3.0.txt"],
           "missing": "its notice word for word, in Ubuntu's copyright file https://changelogs.ubuntu.com/changelogs/pool/main/liba/libappindicator/libappindicator_12.10.1+18.04.20200408.1-0ubuntu1/copyright."

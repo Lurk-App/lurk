@@ -2198,6 +2198,7 @@ Version: 1.2.2, inferred
 Licence: X11 (see the text)
 Source: https://gitlab.freedesktop.org/xorg/lib/libxscrnsaver
 File: usr/lib/libXss.so.1
+File: usr/lib/libXss.so.1.0.0
 
 By the archive's date it is Ubuntu's package 1:1.2.2-1,
 https://launchpad.net/ubuntu/bionic/+source/libxss. The text is the project's
@@ -2261,6 +2262,7 @@ Version: 1.2.3, inferred
 Licence: X11 and similar ones (see the text)
 Source: https://gitlab.freedesktop.org/xorg/lib/libxtst
 File: usr/lib/libXtst.so.6
+File: usr/lib/libXtst.so.6.1.0
 
 By the archive's date it is Ubuntu's package 2:1.2.3-1,
 https://launchpad.net/ubuntu/bionic/+source/libxtst. The text is the project's
@@ -2391,6 +2393,7 @@ Version: 0.7.7, inferred
 Licence: LGPL-2.1-or-later
 Source: https://gitlab.gnome.org/GNOME/libnotify
 File: usr/lib/libnotify.so.4
+File: usr/lib/libnotify.so.4.0.0
 
 Authors: Christian Hammond, John Palmieri, Christian Persch, Mike Hearn and
 Red Hat, Inc. By the archive's date it is Ubuntu's package
@@ -2911,6 +2914,7 @@ Version: 3.2.6, inferred
 Licence: LGPL-2.0-or-later
 Source: https://gitlab.gnome.org/Archive/gconf
 File: usr/lib/libgconf-2.so.4
+File: usr/lib/libgconf-2.so.4.1.5
 
 Authors: Havoc Pennington, Red Hat Inc., the Free Software Foundation,
 Matthias Clasen, Novell, Mark McLoughlin and Sun Microsystems. By the
@@ -3409,6 +3413,7 @@ Version: 16.10.0, inferred
 Licence: GPL-3.0
 Source: https://launchpad.net/libindicator
 File: usr/lib/libindicator3.so.7
+File: usr/lib/libindicator3.so.7.0.0
 
 Authors: Ted Gould and Canonical Ltd. By the archive's date it is Ubuntu's
 package 16.10.0+18.04.20180321.1-0ubuntu1,
@@ -3426,6 +3431,7 @@ Version: 12.10.1, inferred
 Licence: GPL-3.0 and LGPL-2.1, or LGPL-2.1 and LGPL-3.0: the sources disagree
 Source: https://launchpad.net/libappindicator
 File: usr/lib/libappindicator3.so.1
+File: usr/lib/libappindicator3.so.1.0.0
 
 Copyright: Canonical Ltd. Upstream maintainer: Ted Gould. By the archive's
 date it is Ubuntu's package 12.10.1+18.04.20200408.1-0ubuntu1,
