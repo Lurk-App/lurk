@@ -20,8 +20,9 @@ Subscriptions, history, viewing time and clips stay on the user's computer. Succ
 stream, watching it undisturbed, replaying moments and keeping clips without ever logging in.
 
 Lurk is open source (GPL-3.0-or-later) and free, so the community can keep improving it. "Lizenzen …" in
-the menu shows its licence, the notices of everything from others in it, and the way to the source. It is an
-independent, unofficial project, not affiliated with Twitch, Kick or YouTube.
+the menu shows its licence, the notices of everything from others in it (where a text is still missing, it says
+so), and the way to the source. It is an independent, unofficial project, not affiliated with Twitch, Kick or
+YouTube.
 
 ## Positioning
 

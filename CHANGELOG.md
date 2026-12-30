@@ -58,7 +58,8 @@ All notable changes to Lurk are listed here. The format follows
   "Egoshooter", as it does there. Screen readers hear "Genre-Filter", not "Tag-Filter".
 - A category's page: a search for the tags streamers give, as on Entdecken and in the macOS app.
 - The installed app holds the text of Lurk's licence and the notices of everything from others in it
-  (LICENSE.txt, THIRD_PARTY_NOTICES.txt), and the release notes name the licence and the source.
+  (LICENSE.txt, THIRD_PARTY_NOTICES.txt; where a text is still missing, the file says so), and the
+  release notes name the licence and the source.
 - "Lizenzen …" below "Über Lurk" in the menu: Lurk's licence with a button to the source on GitHub, the notices
   and licence texts of everything from others in it (where a text is still missing, it says so), Electron's
   licence, and Chromium's own page in a window of its own. "Über Lurk" names the licence and says that there is no

@@ -47,12 +47,14 @@ Lurk is an independent, unofficial project, not affiliated with Twitch, Kick or 
 
 Lurk ist freie Software unter der GPL-3.0-or-later, ohne Gewährleistung. Der Quelltext dieser Version:
 <https://github.com/Lurk-App/lurk/tree/v{{version}}>. Der Lizenztext und die Hinweise zu allem, was
-von anderen stammt, liegen in der App als `LICENSE.txt` und `THIRD_PARTY_NOTICES.txt`.
+von anderen stammt, liegen in der App als `LICENSE.txt` und `THIRD_PARTY_NOTICES.txt`. Wo ein Text
+noch fehlt, steht es dabei.
 
 ## Licence and source
 
 Lurk is free software under the GPL-3.0-or-later, without any warranty. The source of this version:
 <https://github.com/Lurk-App/lurk/tree/v{{version}}>. The text of the licence and the notices of
-everything from others lie in the app as `LICENSE.txt` and `THIRD_PARTY_NOTICES.txt`.
+everything from others lie in the app as `LICENSE.txt` and `THIRD_PARTY_NOTICES.txt`. Where a text is
+still missing, the file says so.
 
 ## Änderungen / Changes
