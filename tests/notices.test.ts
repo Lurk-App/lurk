@@ -602,6 +602,8 @@ describe('THIRD_PARTY_NOTICES.txt', () => {
       'Modernizr',
       'Evan Wallace',
       'kenglish_hi',
+      'NsisMultiUser',
+      'Igor Pavlov',
       'uBlock Origin',
     ]) {
       expect(file).toContain(words);
