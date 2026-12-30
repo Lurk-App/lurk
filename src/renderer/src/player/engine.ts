@@ -55,6 +55,8 @@ import { builtInFilterList, FilterEngine } from '@shared/filterEngine';
 import { HlsPruner, type PruneReport } from '@shared/hlsPruner';
 import {
   adStep,
+  BreakStart,
+  endsBeforeReached,
   freshForMs,
   newerDetourTitle,
   otherSourceIsClear,
@@ -566,6 +568,8 @@ export class PlayerEngine {
   private watcher: PlaylistWatcher | null = null;
   /** The raw playlist of what plays (before the filter). */
   private raw: MediaPlaylist | null = null;
+  /** When its newest ad break began. */
+  private breakStart = new BreakStart();
   /**
    * A hidden break. `afterFailure`: hls.js has stopped (a failure at or during the break), so the
    * stream's playlist is read by `failureWatcher` and the stream plays anew when the break is over.
@@ -576,6 +580,8 @@ export class PlayerEngine {
   private unseen = new UnseenStream();
   /** Whether the viewer has paused what plays. */
   private viewerPause = new ViewerPause();
+  /** When the viewer last played on what the viewer had paused (ms since epoch). */
+  private playedOnAt = 0;
   /** What is attached now has shown a picture. */
   private hasPicture = false;
   private adTimer: number | undefined;
@@ -958,8 +964,8 @@ export class PlayerEngine {
       noAlternative: this.noAlternative !== null,
       otherSourceClear: this.filters !== null && otherSourceIsClear(this.watcher, now),
       hiding: this.hiding !== null,
+      adStart: this.breakStart.date,
       playbackDate: this.showing ? null : playbackDate,
-      paused: this.video.paused,
       now,
     });
     // While the viewer has paused, only the line that names the break's end changes.
@@ -1013,7 +1019,8 @@ export class PlayerEngine {
         return;
       }
     }
-    const playbackDate = reached ? null : (this.hls.playingDate?.getTime() ?? null);
+    const place = this.hls.playingDate?.getTime() ?? null;
+    const playbackDate = reached || (place !== null && this.isTooLate(place, now)) ? null : place;
     if (this.evaluateSwitch(now, playbackDate) || !this.watchesAds) return;
     const paused = this.viewerPaused;
     if (paused && !this.hiding) return;
@@ -1028,8 +1035,8 @@ export class PlayerEngine {
       hiding: this.hiding !== null,
       playing: this.streamPlaylist(),
       other: paused ? null : this.watcher,
+      adStart: this.breakStart.date,
       playbackDate,
-      paused: this.video.paused,
       now,
     });
     switch (step.action) {
@@ -1065,6 +1072,16 @@ export class PlayerEngine {
       case 'none':
         break;
     }
+  }
+
+  /**
+   * Nothing is filtered, and a break that ran when the viewer played on may be over before the picture, at `place`,
+   * reaches it: its ads would play. It is avoided or hidden at once, although what is loaded before it is lost.
+   */
+  private isTooLate(place: number, now: number): boolean {
+    const start = this.breakStart.date;
+    if (this.filtering || !this.raw || start === null || start > this.playedOnAt) return false;
+    return endsBeforeReached(this.raw, start, place, now);
   }
 
   /**
@@ -1220,6 +1237,7 @@ export class PlayerEngine {
     this.hls?.destroy();
     this.hls = null;
     this.raw = null;
+    this.breakStart = new BreakStart();
     this.emptySince = null;
     this.pruners.clear();
     if (options.reattach) this.callbacks.onReattach?.();
@@ -1274,6 +1292,7 @@ export class PlayerEngine {
     if (this.isLivePlayer) {
       // What plays, as Twitch sent it: the breaks and the stall watchdog judge from this.
       this.raw = parseMedia(text, url);
+      this.breakStart.read(this.raw);
       const { mediaSequence, segments, ended } = this.raw;
       const inBreak = this.filtering && edgeHasAd(this.raw);
       this.stallWatch?.playlistRead(mediaSequence + segments.length, ended, Date.now(), inBreak);
@@ -1686,13 +1705,12 @@ export class PlayerEngine {
   };
 
   /**
-   * The viewer plays on what the viewer had paused. A break that runs is avoided or hidden once the picture reaches
-   * it, or at once if the picture's place has left the playlist: hls.js then goes on at the live edge, in the break.
+   * The viewer plays on what the viewer had paused. What is loaded before a break that runs plays first, and the break
+   * is avoided or hidden once the picture reaches it (but see isTooLate).
    */
   private goOn(): void {
-    const place = this.hls?.playingDate?.getTime() ?? null;
-    const first = this.raw?.segments[0]?.programDate ?? null;
-    this.evaluateAds(place !== null && first !== null && place < first);
+    this.playedOnAt = Date.now();
+    this.evaluateAds();
     if (!this.hiding?.untold) return;
     // The stream had failed in the break, which still runs.
     this.hiding = { since: Date.now(), until: this.hiding.until, afterFailure: true };
@@ -1701,8 +1719,7 @@ export class PlayerEngine {
 
   /**
    * On at the live edge, after the time nobody could see the stream. An ad break there comes first: it is
-   * hidden or avoided at once, because the picture could no longer reach its start (a break that has run for
-   * a while has left the playlist with it) and would stand still until its end.
+   * hidden or avoided at once, as the way there leads into it.
    */
   private catchUp(): void {
     this.evaluateAds(true);

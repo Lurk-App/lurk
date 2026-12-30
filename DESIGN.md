@@ -532,9 +532,15 @@ Built (stage 1, part 2):
     "Zurück", "Erneut versuchen" and a raid that is followed.
     - Meanwhile an ad break changes nothing on screen: no second source, no other channel, no hiding, no way
       back from any of them, and nothing is said or counted; only the end that a banner names is kept up to
-      date. When the viewer plays on, Lurk looks at once. A break that is over leaves no trace, and one that
-      runs is avoided or hidden when the picture reaches it – at once if the picture's place has left the
-      playlist by then, as hls.js goes on at the live edge.
+      date.
+    - When the viewer plays on, what is loaded before a break plays first; a break that still runs when the
+      picture reaches it is avoided or hidden then, and one that is over by then leaves no trace, as the filter
+      has taken it out. Lurk keeps in mind when the break began: the playlist reaches back 30 s only.
+    - Where nothing is filtered – the ad blocker is off and the ad-break switch on, or the filter has failed –,
+      a break that is over at the live edge before the picture reaches it plays in full, for a viewer who had
+      paused as for anyone further behind than the break is long. So a break that runs when the viewer plays on
+      is avoided or hidden at once there, at the price of what is loaded before it, unless Twitch has said that
+      it lasts until the picture is there.
     - Where the stream or video has to be attached anew – after a failure, or because the viewer switches the
       ad blocker or the ad-break switch off or chooses "Nur Audio" –, it loads, shows its first picture and
       stands there, a video at its place (E38), and the spinner goes. Until that picture is there the time for a

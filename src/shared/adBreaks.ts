@@ -7,7 +7,7 @@
 // Hidden only from the moment playback reaches the ad: what plays before it must not be lost.
 
 import type { AdSwitchCandidate } from './library';
-import { currentAdStart, edgeHasAd, estimatedAdEnd, isAdFree, type MediaPlaylist } from './m3u8';
+import { edgeHasAd, estimatedAdEnd, isAdFree, type MediaPlaylist } from './m3u8';
 import type { ChannelRef } from './models';
 
 /** Real content the live edge needs before the hidden stream goes on. */
@@ -23,6 +23,30 @@ export interface WatchedPlaylist {
   playlist: MediaPlaylist | null;
   /** When it was read (ms since epoch); 0 before the first read. */
   readAt: number;
+}
+
+/**
+ * When the ad break at the live edge of what plays began (ms since epoch), from each of its playlists as it is read: at
+ * the end of the last real content. The playlist itself soon no longer says, as it reaches back 30 s only, and the
+ * picture of a viewer who had paused may be further behind.
+ */
+export class BreakStart {
+  /** The newest break's; null before the first one, and without dates. */
+  date: number | null = null;
+  private inBreak = false;
+  /** The end of the newest segment read so far. */
+  private readUntil: number | null = null;
+
+  read({ segments }: MediaPlaylist): void {
+    for (const { programDate, duration, isAd } of segments) {
+      if (programDate === null) continue;
+      const end = programDate + duration * 1000;
+      if (this.readUntil !== null && end <= this.readUntil) continue;
+      if (isAd && !this.inBreak) this.date = Math.min(programDate, this.readUntil ?? programDate);
+      this.inBreak = isAd;
+      this.readUntil = end;
+    }
+  }
 }
 
 export type AdStep =
@@ -45,9 +69,10 @@ export function adStep(input: {
   playing: MediaPlaylist | null;
   /** The other source's playlist, read in the background. */
   other: WatchedPlaylist | null;
-  /** The time of the picture on screen (ms since epoch), from the playlist's dates. */
+  /** When the break at the live edge began (BreakStart). */
+  adStart: number | null;
+  /** The time of the picture on screen (ms since epoch), from the playlist's dates; null: it counts as in the break. */
   playbackDate: number | null;
-  paused: boolean;
   now: number;
 }): AdStep {
   const { playing } = input;
@@ -59,12 +84,23 @@ export function adStep(input: {
     return { action: 'update', until: estimatedAdEnd(playing) };
   }
   if (!edgeHasAd(playing)) return { action: 'none' };
-  const start = currentAdStart(playing);
-  if (start !== null && input.playbackDate !== null && !input.paused && input.playbackDate < start - hideLeadMs) {
-    return { action: 'none' };
-  }
+  if (isAhead(input.adStart, input.playbackDate, hideLeadMs)) return { action: 'none' };
   if (otherClear) return { action: 'switch' };
   return { action: 'hide', until: estimatedAdEnd(playing) };
+}
+
+/** The picture is not at the break yet, to within `leadMs`. */
+function isAhead(adStart: number | null, playbackDate: number | null, leadMs: number): boolean {
+  return adStart !== null && playbackDate !== null && playbackDate < adStart - leadMs;
+}
+
+/**
+ * The break that began at `adStart` may be over at the live edge of `playing` before the picture reaches it, as far as
+ * Twitch has said when it ends. Lurk avoids and hides only what still runs then, and without the filter its ads play.
+ */
+export function endsBeforeReached(playing: MediaPlaylist, adStart: number, playbackDate: number, now: number): boolean {
+  const until = estimatedAdEnd(playing);
+  return until === null || until <= now + adStart - playbackDate;
 }
 
 /** A clip to play: random among the ten most viewed, none twice until all were seen. */
@@ -126,8 +162,9 @@ export function switchStep(input: {
   /** The second source can take over (the blocker's part comes first). */
   otherSourceClear: boolean;
   hiding: boolean;
+  /** As for adStep. */
+  adStart: number | null;
   playbackDate: number | null;
-  paused: boolean;
   now: number;
 }): SwitchStep {
   const { primary, now } = input;
@@ -149,16 +186,7 @@ export function switchStep(input: {
     return input.noAlternative && isAdFree(primary, returnClearSeconds) ? { action: 'idle' } : { action: 'none' };
   }
   if (input.otherSourceClear) return { action: 'none' };
-  const start = currentAdStart(primary);
-  if (
-    !input.hiding &&
-    !input.paused &&
-    start !== null &&
-    input.playbackDate !== null &&
-    input.playbackDate < start - switchLeadMs
-  ) {
-    return { action: 'none' };
-  }
+  if (!input.hiding && isAhead(input.adStart, input.playbackDate, switchLeadMs)) return { action: 'none' };
   const best = input.candidates.find((candidate) => candidateIsClear(candidate, now));
   if (best) return { action: 'show', candidate: best.id, until: estimatedAdEnd(primary) };
   return { action: 'noAlternative', until: estimatedAdEnd(primary) };

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   adStep,
+  BreakStart,
   candidateIsClear,
   channelInPicture,
+  endsBeforeReached,
   newerDetourTitle,
   otherSourceIsClear,
   pickClipSlugs,
@@ -43,8 +45,8 @@ describe('ad breaks while playing', () => {
       hiding: false,
       playing: playlist('ccccaa'),
       other: null,
+      adStart: start + 8000,
       playbackDate: start + 3 * 2000,
-      paused: false,
       now,
     });
     expect(step).toEqual({ action: 'none' });
@@ -55,8 +57,8 @@ describe('ad breaks while playing', () => {
       hiding: false,
       playing: playlist('ccccaa'),
       other: null,
+      adStart: start + 8000,
       playbackDate: start + 8 * 1000 - 100,
-      paused: false,
       now,
     });
     expect(step).toEqual({ action: 'hide', until: start + 8000 + 30_000 });
@@ -67,8 +69,8 @@ describe('ad breaks while playing', () => {
       hiding: false,
       playing: playlist('ccccaa'),
       other: fresh('cccccccc'),
+      adStart: start + 8000,
       playbackDate: start + 8000,
-      paused: false,
       now,
     });
     expect(step).toEqual({ action: 'switch' });
@@ -87,8 +89,8 @@ describe('ad breaks while playing', () => {
       hiding: true,
       playing: playlist('ccaaaa', 40),
       other: null,
+      adStart: start + 4000,
       playbackDate: null,
-      paused: true,
       now,
     });
     expect(step).toEqual({ action: 'update', until: start + 4000 + 40_000 });
@@ -96,10 +98,10 @@ describe('ad breaks while playing', () => {
 
   it('goes on once the live edge has 6 s of real content again (after the marked break)', () => {
     expect(
-      adStep({ hiding: true, playing: playlist('aaaacc', 8), other: null, playbackDate: null, paused: true, now }),
+      adStep({ hiding: true, playing: playlist('aaaacc', 8), other: null, adStart: start, playbackDate: null, now }),
     ).toMatchObject({ action: 'update' });
     expect(
-      adStep({ hiding: true, playing: playlist('aaaccc', 6), other: null, playbackDate: null, paused: true, now }),
+      adStep({ hiding: true, playing: playlist('aaaccc', 6), other: null, adStart: start, playbackDate: null, now }),
     ).toEqual({ action: 'resume' });
   });
 
@@ -109,20 +111,64 @@ describe('ad breaks while playing', () => {
         hiding: true,
         playing: playlist('ccaaaa'),
         other: fresh('cccccccc'),
+        adStart: start + 4000,
         playbackDate: null,
-        paused: true,
         now,
       }),
     ).toEqual({ action: 'resumeAndSwitch' });
   });
 
   it('does nothing without a playlist or without an ad', () => {
-    expect(adStep({ hiding: false, playing: null, other: null, playbackDate: null, paused: false, now })).toEqual({
+    expect(adStep({ hiding: false, playing: null, other: null, adStart: null, playbackDate: null, now })).toEqual({
       action: 'none',
     });
     expect(
-      adStep({ hiding: false, playing: playlist('cccccc'), other: null, playbackDate: null, paused: false, now }),
+      adStep({ hiding: false, playing: playlist('cccccc'), other: null, adStart: null, playbackDate: null, now }),
     ).toEqual({ action: 'none' });
+  });
+});
+
+describe('when a break began', () => {
+  /** What BreakStart says (in s) after each playlist, one read after the other; `from`: its first segment (index). */
+  const after = (...reads: [pattern: string, from: number][]) => {
+    const breakStart = new BreakStart();
+    return reads.map(([pattern, from]) => {
+      const read = playlist(pattern, null);
+      for (const segment of read.segments) segment.programDate! += from * 2000;
+      breakStart.read(read);
+      return breakStart.date === null ? null : (breakStart.date - start) / 1000;
+    });
+  };
+
+  it('stays known when the playlist no longer reaches back to it', () => {
+    expect(after(['cccc', 0], ['ccaa', 2], ['aaaa', 4], ['aaaa', 9])).toEqual([null, 8, 8, 8]);
+  });
+
+  it('is where the content ended that was read last, when the playlist has moved on past it', () => {
+    expect(after(['cccc', 0], ['aaaa', 7])).toEqual([null, 8]);
+  });
+
+  it('is the one of the newest break, also while content comes back at the edge', () => {
+    expect(after(['caac', 0], ['accc', 2], ['ccca', 4])).toEqual([2, 2, 14]);
+  });
+
+  it('is the first segment of a stream that begins with a break, and unknown without dates', () => {
+    expect(after(['aaaa', 0])).toEqual([0]);
+    const breakStart = new BreakStart();
+    const undated = playlist('ccaa', null);
+    for (const segment of undated.segments) segment.programDate = null;
+    breakStart.read(undated);
+    expect(breakStart.date).toBe(null);
+  });
+
+  it('may lie so far ahead that the break is over before the picture is there', () => {
+    // From 8 to 38 s, and the picture is `behind` seconds behind the clock, which says 20 s.
+    const over = (behind: number, adDuration: number | null = 30) =>
+      endsBeforeReached(playlist('ccccaa', adDuration), start + 8000, start + 20_000 - behind * 1000, start + 20_000);
+    expect(over(29)).toBe(false);
+    expect(over(30)).toBe(true);
+    // Twitch has not said when it ends.
+    expect(over(13, null)).toBe(true);
   });
 });
 
@@ -159,8 +205,8 @@ describe('the ad-break switch', () => {
     noAlternative: false,
     otherSourceClear: false,
     hiding: false,
+    adStart: start + 8000,
     playbackDate: null,
-    paused: false,
     now,
   };
 

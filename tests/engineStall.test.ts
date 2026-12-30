@@ -32,7 +32,7 @@ let opens: boolean;
 let ahead: (seconds: number) => number;
 /** Whether the segment that comes `at` seconds into the stream is an ad, which the filter removes, in that session. */
 let ad: (at: number, session: string) => boolean;
-/** From when to when Twitch announces an ad break, in seconds into the stream; null when it does not. */
+/** From when to when Twitch announces an ad break to the sessions that have it, in seconds into the stream, or null. */
 let announced: [number, number] | null;
 /** When the live stream ends, in that session. */
 let endsAt: (session: string) => number;
@@ -92,7 +92,7 @@ function playlist(live: boolean, session: string): string {
   const end = endsAt(session);
   const first = live ? 1000 + Math.floor(Math.min(now(), end) / 2) : 0;
   const lines = ['#EXTM3U', '#EXT-X-TARGETDURATION:6', `#EXT-X-MEDIA-SEQUENCE:${first}`];
-  if (announced) {
+  if (announced && ad(announced[0], session)) {
     const [from, to] = announced;
     const start = new Date(startedAt + from * 1000).toISOString();
     lines.push(`#EXT-X-DATERANGE:ID="stitched-ad-1",START-DATE="${start}",DURATION=${to - from}`);
@@ -123,6 +123,9 @@ class FakeVideo extends EventTarget {
   playbackRate = 1;
   textTracks = Object.assign(new EventTarget(), { length: 0 });
   querySelectorAll = () => [];
+  /** hls.js notes the announced ad breaks on a text track, unless the filter has taken them out. */
+  ownerDocument = { createElement: () => ({ track: {}, remove: () => undefined }) };
+  appendChild = () => undefined;
   getBoundingClientRect = () => ({ width: 1280, height: 720 });
   protected time = 0;
   private source = '';
@@ -1567,15 +1570,16 @@ describe('a stream nobody can see', () => {
     ['with sound', () => (seenVideo.muted = false)],
     ['in picture-in-picture', () => Object.assign(document, { pictureInPictureElement: seenVideo })],
   ] as const) {
-    it(`goes on from the second source at once when the viewer, who had paused it ${way}, plays it`, async () => {
+    it(`goes on from the second source in a break when the viewer, who had paused it ${way}, plays it`, async () => {
       ad = (seconds, session) => session === 'channel-primary' && seconds >= 70 && seconds < 250;
       choose();
       at(20, hide);
       at(50, () => seenVideo.pause());
       at(110, () => void seenVideo.play());
-      const told = await play('live', 130);
+      const told = await play('live', 160);
       expect(causes(told)).toEqual(['second source']);
-      expect(told[0]!.at).toBeCloseTo(110, 1);
+      // The picture is 76 s behind then.
+      near(told[0]!.at, 146);
       expect(left.paused).toBe(false);
     });
   }
@@ -1595,10 +1599,13 @@ describe('a stream nobody can see', () => {
     near(behindLast() - (await before), 80);
   });
 
+  /** A break from 60 s on is hidden by then: the picture is 16 s behind the live edge. */
+  const hiddenBy = 78;
+
   it('ends a hidden ad break in time, though the timers come once a minute', async () => {
     secondSource = false;
     ad = (seconds) => seconds >= 60 && seconds < 160;
-    at(70, hide);
+    at(hiddenBy, hide);
     const told = await play('live', 300);
     expect(causes(told)).toEqual(['hide', 'resume']);
     expect(told[1]!.at).toBeGreaterThan(160);
@@ -1609,7 +1616,7 @@ describe('a stream nobody can see', () => {
     secondSource = false;
     ad = (seconds) => seconds >= 60 && seconds < 160;
     playlistAnswer = (session) => (session === 'channel-primary' && now() > 80 && now() < 86 ? 404 : 200);
-    at(70, hide);
+    at(hiddenBy, hide);
     const told = await play('live', 300);
     expect(causes(told)).toEqual(['hide', 'resume']);
     expect(told[1]!.at).toBeGreaterThan(160);
@@ -1619,7 +1626,7 @@ describe('a stream nobody can see', () => {
   it('says in time that the stream is over when it ends in a hidden ad break', async () => {
     ad = (seconds) => seconds >= 60;
     endsAt = () => 130;
-    at(70, hide);
+    at(hiddenBy, hide);
     const told = await play('live', 300);
     expect(causes(told)).toEqual(['hide', 'over']);
     expect(told[1]!.at).toBeGreaterThan(130);
@@ -1633,7 +1640,7 @@ describe('a stream nobody can see', () => {
     it(`leaves a hidden ad break for the ${way} in time, too, which then waits for the return`, async () => {
       adSwitch = true;
       ad = (seconds, session) => seconds >= 60 && (session !== clear || seconds < 200);
-      at(70, hide);
+      at(hiddenBy, hide);
       const told = await play('live', 300);
       expect(causes(told)).toEqual(['hide', 'resume', way]);
       expect(told[2]!.at).toBeGreaterThan(200);
@@ -1732,6 +1739,17 @@ describe('a stream nobody can see', () => {
   });
 });
 
+it('sees first what comes before a break of the second source that begins just as that one takes over', async () => {
+  watch();
+  ad = (seconds, session) =>
+    session === 'channel-primary' ? seconds >= 100 && seconds < 260 : seconds >= 116 && seconds < 160;
+  const told = await play('live', 200);
+  expect(causes(told)).toEqual(['second source', 'hide', 'resume']);
+  near(told[0]!.at, 116);
+  // As far behind the live edge as every new attach.
+  near(told[1]!.at, 134);
+});
+
 describe('a viewer who has paused', () => {
   const pause = () => video.pause();
   const playOn = () => void video.play();
@@ -1762,27 +1780,90 @@ describe('a viewer who has paused', () => {
         expect(left).toEqual({ paused: false, time: expect.closeTo((await before).time + 20, 0) });
       });
 
-      it('is taken past a break that runs at once when it is played', async () => {
+      it('hears nothing either of one that is over once the picture is there', async () => {
         breakIn(70, 130, clear);
         at(60, pause);
+        const before = stateAt(61);
         at(110, playOn);
-        const events = await play('live', 300);
-        expect(causes(events)).toEqual(told);
-        expect(events[0]!.at).toBeCloseTo(110, 1);
-        expect(left.paused).toBe(false);
+        expect(await play('live', 220)).toEqual([]);
+        expect(left).toEqual({ paused: false, time: expect.closeTo((await before).time + 110, 0) });
       });
 
-      it('sees first what comes before a break that runs', async () => {
+      // hls.js reads a playlist only every 6 s for a picture this far behind, and it reaches back 30 s.
+      for (const [when, pauseAt, playAt, from] of [
+        ['after a short pause', 66, 76, 70],
+        ['after a longer one than a playlist holds', 60, 95, 75],
+        ['that is 6 s old', 60, 95, 89],
+        ['that is 4 s old', 60, 95, 91],
+        ['that is 2 s old', 60, 95, 93],
+        ['that has just begun', 60, 95, 95],
+        ['that comes soon after', 60, 95, 105],
+      ] as const) {
+        it(`sees first what comes before a break that runs, ${when}`, async () => {
+          breakIn(from, from + 90, clear);
+          at(pauseAt, pause);
+          at(playAt, playOn);
+          const events = await play('live', 300);
+          expect(causes(events)).toEqual(told);
+          // The picture is 16 s behind the edge, and the pause comes on top.
+          near(events[0]!.at, from + 16 + playAt - pauseAt);
+          expect(left.paused).toBe(false);
+        });
+      }
+
+      // The event comes after the pause, and Lurk looks every half a second from the start on.
+      it('stays where the viewer paused it just as Lurk looks', async () => {
         breakIn(70, 130, clear);
-        // The picture is 16 s behind the edge, and reaches the break ten seconds later than without the pause.
-        at(66, pause);
-        at(76, playOn);
-        const events = await play('live', 300);
-        expect(causes(events)).toEqual(told);
-        near(events[0]!.at, 96);
+        at(75, pause);
+        expect(await play('live', 180)).toEqual([]);
+        expect(left.paused).toBe(true);
       });
     });
   }
+
+  describe('whose ad blocker is off', () => {
+    beforeEach(() => {
+      blocker = false;
+    });
+
+    /** Paused from 60 to 95 s, with an ad break since `from` everywhere but on the other channel. */
+    const playedInBreak = (from: number, to: number) => {
+      breakIn(from, to, 'other-primary');
+      at(60, pause);
+      at(95, playOn);
+      return play('live', 300);
+    };
+
+    it.each([
+      ['its end is not known', null],
+      ['it ends before the picture is there', [80, 110]],
+    ] as const)('is taken past a break that runs at once, or its ads would play: %s', async (_why, says) => {
+      announced = says && [...says];
+      const told = await playedInBreak(80, 110);
+      expect(causes(told)).toEqual(['other channel', 'back']);
+      expect(told[0]!.at).toBeCloseTo(95, 1);
+    });
+
+    it('is so, too, when Lurk hears of the break only then', async () => {
+      const told = await playedInBreak(94, 124);
+      expect(causes(told)).toEqual(['other channel', 'back']);
+      expect(told[0]!.at).toBeGreaterThan(95);
+      expect(told[0]!.at).toBeLessThan(102);
+    });
+
+    it('sees first what comes before a break that begins after the viewer plays on, as in any other', async () => {
+      const told = await playedInBreak(105, 195);
+      expect(causes(told)).toEqual(['other channel', 'back']);
+      near(told[0]!.at, 156);
+    });
+
+    it('sees first what comes before a break that Twitch says lasts until the picture is there', async () => {
+      announced = [80, 170];
+      const told = await playedInBreak(80, 170);
+      expect(causes(told)).toEqual(['other channel', 'back']);
+      near(told[0]!.at, 131);
+    });
+  });
 
   it('stays with the other channel when the break is over, and is taken back when it is played', async () => {
     breakIn(70, 130, 'other-primary');
