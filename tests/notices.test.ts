@@ -515,11 +515,14 @@ describe('the build', () => {
     }
   });
 
-  it('gets no style sheet from a package by @import, which the guard cannot see', () => {
-    const sheets = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.css'));
-    const imports = sheets.flatMap((file) => readFileSync(join('src', file), 'utf8').match(/@import[^;]*/g) ?? []);
-    expect(imports.length).toBeGreaterThan(0);
-    for (const line of imports) expect(line).toMatch(/^@import\s+(?:url\()?['"]?\.\.?\//);
+  it('gets nothing from a package by @import or url() in a style sheet, which the guard cannot see', () => {
+    const sheets = readdirSync('src', { recursive: true, encoding: 'utf8' })
+      .filter((file) => file.endsWith('.css'))
+      .map((file) => readFileSync(join('src', file), 'utf8'));
+    const taken = sheets.flatMap((sheet) => sheet.match(/@import[^;]*|url\([^)]*/g) ?? []);
+    expect(taken.length).toBeGreaterThan(0);
+    for (const line of taken) expect(line).toMatch(/^(?:@import\s+|url\()(?:url\()?\s*['"]?\.\.?\//);
+    for (const sheet of sheets) expect(sheet).not.toContain('node_modules');
   });
 });
 

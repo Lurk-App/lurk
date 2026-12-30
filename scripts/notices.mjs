@@ -474,8 +474,9 @@ function compose(sections) {
 }
 
 /** Stops the build when code or a file of a package without a notice gets into the app: a development package
- * imported by mistake, another copy of a package, or code that a build tool adds. Style sheets that a style sheet
- * imports are not seen here (tests/notices.test.ts).
+ * imported by mistake, another copy of a package, or code that a build tool adds. What a style sheet takes is not seen
+ * here: another sheet by `@import`, or a small picture or font by `url()`, which Vite writes into the sheet as data
+ * (tests/notices.test.ts).
  * @param {string} root @returns {import('vite').Plugin} */
 export function noticeGuard(root) {
   const { lock, list } = readLists(root);
