@@ -473,7 +473,7 @@ test('a stream the viewer has paused stays so through a break, without a notice'
   test.setTimeout(300_000);
   const isPaused = () => video().evaluate((element: HTMLVideoElement) => element.paused);
   await twitchAdsOver();
-  const before = { source: await videoSource(), breaks: (await blockerTotals()).adBreaks };
+  const before = { source: await videoSource(), ...(await blockerTotals()) };
   await video().evaluate((element: HTMLVideoElement) => element.pause());
   const stood = await currentTime();
   await planAd('all', 20);
@@ -488,8 +488,10 @@ test('a stream the viewer has paused stays so through a break, without a notice'
   await expect.poll(currentTime, { timeout: 20_000 }).toBeGreaterThan(stood + 5);
   expect(await isPaused()).toBe(false);
   await expect(banners()).not.toContainText(player.midrollTitle);
-  // Neither hidden nor avoided.
-  expect((await blockerTotals()).adBreaks, 'breaks counted').toBe(before.breaks);
+  // Neither hidden nor avoided, though the filter had the break to take out.
+  const after = await blockerTotals();
+  expect(after.adBreaks, 'breaks counted').toBe(before.adBreaks);
+  expect(after.adSegments, 'ad segments taken out').toBeGreaterThan(before.adSegments);
   expect(await videoSource(), 'the stream as it was attached').toBe(before.source);
 });
 
