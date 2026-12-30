@@ -1617,7 +1617,10 @@ describe('a stream nobody can see', () => {
     near(behindLast() - (await before), 80);
   });
 
-  /** A break from 60 s on is hidden by then: the picture is 16 s behind the live edge. */
+  /**
+   * A break from 60 s on is hidden by then: the picture is 16 s behind the live edge. The timers come once a minute
+   * only from a minute later on, 138 s: what is not to wait for them has to happen after that.
+   */
   const hiddenBy = 78;
 
   it('ends a hidden ad break in time, though the timers come once a minute', async () => {
@@ -1643,12 +1646,13 @@ describe('a stream nobody can see', () => {
 
   it('says in time that the stream is over when it ends in a hidden ad break', async () => {
     ad = (seconds) => seconds >= 60;
-    endsAt = () => 130;
+    // The second source ends last, and only its own playlist says so.
+    endsAt = (session) => (session === 'channel-primary' ? 160 : 166);
     at(hiddenBy, hide);
     const told = await play('live', 300);
     expect(causes(told)).toEqual(['hide', 'over']);
-    expect(told[1]!.at).toBeGreaterThan(130);
-    expect(told[1]!.at).toBeLessThan(140);
+    expect(told[1]!.at).toBeGreaterThan(166);
+    expect(told[1]!.at).toBeLessThan(176);
   });
 
   for (const [way, clear] of [
