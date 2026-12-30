@@ -16,13 +16,26 @@ const apache = 'TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION';
 const innerText = `   Inner, copyright 2020 Ina\n${apache}\n`;
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 
-/** A player that holds three other packages, a view that needs a small one, and the tools of the build. */
+/** What React's files say of themselves. */
+const ownHeader = (name: string) => `/**
+ * @license ${name}
+ *
+ * Copyright (c) Vera and others.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+`;
+
+/** A player that holds three other packages, a view that needs a small one, a frame with a few lines from others, and
+ * the tools of the build. */
 function madeUp() {
   return {
     lock: {
       packages: {
-        '': { dependencies: { player: '1.0.0', view: '1.0.0' }, devDependencies: { devtool: '1.0.0' } },
+        '': { dependencies: { player: '1.0.0', view: '1.0.0', frame: '1.0.0' }, devDependencies: { devtool: '1.0.0' } },
         'node_modules/player': { version: '1.0.0', license: 'Apache-2.0' },
+        'node_modules/frame': { version: '1.0.0', license: 'MIT', dependencies: { view: '1.0.0' } },
         'node_modules/view': { version: '1.0.0', license: 'MIT', dependencies: { small: '^2.0.0' } },
         'node_modules/view/node_modules/small': { version: '2.0.0', license: 'ISC' },
         'node_modules/small': { version: '1.0.0', license: 'ISC' },
@@ -43,6 +56,7 @@ function madeUp() {
     list: {
       read: ['view', 'small'],
       tools: [{ name: 'roller', from: '', about: 'Builds the pages.' }],
+      excerpts: { roller: { file: 'THIRD-PARTY-LICENSE', words: 'Hedda' } } as Record<string, object>,
       bundles: {
         player: {
           file: 'dist/player.mjs',
@@ -52,6 +66,11 @@ function madeUp() {
             { name: 'helper', license: 'MIT', texts: ['helper.txt'], sign: 'function helped' },
           ] as Record<string, unknown>[],
           notes: [{ file: '../src/hash.ts', comment: 'From https://example.org/hash', about: 'A hash.' }],
+        },
+        frame: {
+          files: ['index.js', 'cjs/frame.js'],
+          contains: [{ name: 'Sniffer', version: '3.0', license: 'MIT', missing: 'its text.', sign: 'sniff("event")' }],
+          notes: [{ file: 'cjs/frame.js', comment: 'Sniffer 3.0 | MIT', about: 'The lines of Sniffer.' }],
         },
       },
       electron: { version: '1.0.0', chromium: '100.0', about: 'Runs it.' },
@@ -80,12 +99,23 @@ function madeUp() {
       'node_modules/player/LICENSE': 'Player\nLicensed under the Apache License, Version 2.0\n',
       'node_modules/player/NOTICE': 'Player says thank you\n',
       'node_modules/player/dist/player.mjs': 'function helped() {}\n',
+      'node_modules/frame/package.json': '{ "version": "1.0.0" }',
+      'node_modules/frame/LICENSE': 'Copyright (c) Vera and others.\n',
+      'node_modules/frame/index.js': "require('view');\n",
+      'node_modules/frame/cjs/frame.js': `${ownHeader('frame 1')}\n/*\n Sniffer 3.0 | MIT\n*/\nsniff("event");\n`,
+      // Lurk does not load this one.
+      'node_modules/frame/cjs/server.js': '/* Copyright (c) 2011 Mur */\n',
       'node_modules/view/package.json': '{ "version": "1.0.0" }',
-      'node_modules/view/LICENSE.md': 'View, copyright Vera\n',
+      'node_modules/view/LICENSE.md': 'View\nCopyright (c) Vera and others.\n',
+      'node_modules/view/index.js': `${ownHeader('React')}\nexport const view = 1;\n`,
+      // An icon.
+      'node_modules/view/icons/copyright.mjs': 'export const c = 1;\n',
+      'node_modules/view/node_modules/small/index.js': 'module.exports = 1;\n',
       'node_modules/view/node_modules/small/package.json': '{ "version": "2.0.0" }',
       'node_modules/view/node_modules/small/license': 'Small, copyright Sam\n',
       'node_modules/roller/package.json': '{ "version": "1.0.0" }',
       'node_modules/roller/LICENSE': 'Roller, copyright Rolf\n',
+      'node_modules/roller/THIRD-PARTY-LICENSE': 'Una\n\n---\n\nMIT License\n\nCopyright Hedda\n\n---\n\nUlf\n',
     } as Record<string, string | undefined>,
   };
 }
@@ -137,6 +167,17 @@ describe('the notices', () => {
 
   it('point from the short notice of the Apache licence to its whole text', () => {
     expect(text).toContain('The whole Apache License 2.0 is under "inner 1.0.0".');
+  });
+
+  it('name what a built file says of others, but not what Lurk does not load', () => {
+    expect(text).toContain('\nInside frame\n  Sniffer 3.0\n');
+    expect(text).toContain('\n\n    Sniffer 3.0 | MIT\n\n');
+    expect(text).not.toContain('Mur');
+  });
+
+  it("take the one part of a tool's list of licences that concerns Lurk", () => {
+    expect(text).toContain('\n\nRoller, copyright Rolf\n\nMIT License\n\nCopyright Hedda\n\n');
+    expect(text).not.toMatch(/Una|Ulf/);
   });
 
   it('name neither development packages nor what a tool needs to run', () => {
@@ -254,6 +295,72 @@ describe('a person has to look at', () => {
       ({ map }) => (map.sourcesContent![3] = ''),
       'player, ../src/hash.ts no longer says what licenses/parts.json has',
     ],
+    // All of these in packages in which a person has found nothing of others.
+    [
+      'a built file that names a source',
+      ({ files }) => (files['node_modules/view/index.js'] += '// Adapted from https://example.org/thing\n'),
+      'view, index.js names a source that licenses/parts.json does not have: Adapted from https://example.org/thing',
+    ],
+    [
+      'a built file that names a licence',
+      ({ files }) => (files['node_modules/view/index.js'] += '/*\n Thing 2.0 (Custom Build) | MIT\n*/\n'),
+      'view, index.js names a source that licenses/parts.json does not have: Thing 2.0 (Custom Build) | MIT',
+    ],
+    [
+      'a built file with a notice of somebody else',
+      ({ files }) => (files['node_modules/view/index.js'] += '/*! Copyright (c) 2030 Somebody Else */\n'),
+      'view, index.js, the notice in it is not in licenses/parts.json ("bundles")',
+    ],
+    [
+      'a built file with the notice of another package',
+      ({ files }) => (files['node_modules/view/node_modules/small/index.js'] += ownHeader('React')),
+      'small, index.js, the notice in it is not in licenses/parts.json ("bundles")',
+    ],
+    [
+      "a built file whose own notice says more than the package's licence file",
+      ({ files }) => (files['node_modules/view/index.js'] += ownHeader('React').replace(' */', ' * Thing | MIT\n */')),
+      'view, index.js, the notice in it is not in licenses/parts.json ("bundles")',
+    ],
+    [
+      'a package without a built file',
+      ({ files }) => {
+        delete files['node_modules/view/index.js'];
+        delete files['node_modules/view/icons/copyright.mjs'];
+      },
+      'view: a built file is missing',
+    ],
+    [
+      'a built file that Lurk loaded and that is gone',
+      ({ files }) => delete files['node_modules/frame/index.js'],
+      'frame: a built file is missing (index.js,cjs/frame.js)',
+    ],
+    [
+      'lines of others that are gone from a built file',
+      ({ files }) => (files['node_modules/frame/cjs/frame.js'] = '/* Sniffer 3.0 | MIT */'),
+      'frame no longer holds Sniffer',
+    ],
+    ...['ThirdPartyNotices.txt', 'THIRD-PARTY-LICENSE', 'dist/LICENSE', 'licenses/thing.txt'].map(
+      (file): [string, (project: Project) => void, string] => [
+        `a file called ${file}`,
+        ({ files }) => (files[`node_modules/view/${file}`] = 'Somebody Else\n'),
+        `view: a person has to look at its file ${file.replace('/thing.txt', '')} (licenses/parts.json, "excerpts")`,
+      ],
+    ),
+    [
+      'a list of licences that no longer holds the part',
+      ({ files }) => (files['node_modules/roller/THIRD-PARTY-LICENSE'] = 'Una\n---\nUlf\n'),
+      'roller: 0 parts of THIRD-PARTY-LICENSE hold the words in licenses/parts.json: Hedda',
+    ],
+    [
+      'a list of licences that is gone',
+      ({ files }) => delete files['node_modules/roller/THIRD-PARTY-LICENSE'],
+      'roller: 0 parts of THIRD-PARTY-LICENSE',
+    ],
+    [
+      'a list of licences of a package that is gone',
+      ({ list }) => (list.excerpts['gone'] = { file: 'LIST', words: 'Una' }),
+      'gone: in licenses/parts.json, but no longer in Lurk',
+    ],
     ['a part without a text', ({ list }) => delete list.bundles.player.contains[1]!.missing, '@scope/hidden: neither'],
     ['a changed text', ({ files }) => (files['licenses/inner.txt'] += '.'), 'licenses/inner.txt: no longer the text'],
     ['a missing text', ({ files }) => delete files['licenses/inner.txt'], 'licenses/inner.txt: missing'],
@@ -346,6 +453,7 @@ describe('the build', () => {
         '/lurk/node_modules/player/dist/player.mjs',
         'C:\\lurk\\node_modules\\view\\index.js?v=1',
         '/lurk/node_modules/view/node_modules/small/index.js',
+        '/lurk/node_modules/frame/cjs/frame.js',
         '/lurk/node_modules/electron/LICENSE?raw',
         '\0roller/runtime.js',
         'node:fs',
@@ -391,6 +499,11 @@ describe('the build', () => {
       [['/lurk/node_modules/player/dist/light.mjs']],
       'licenses/parts.json describes node_modules/player/dist/player.mjs',
     ],
+    [
+      'another file of a package whose files are named',
+      [['/lurk/node_modules/frame/cjs/server.js']],
+      'licenses/parts.json describes node_modules/frame/index.js, cjs/frame.js',
+    ],
   ])('stops for %s', (_name, output, message) => {
     expect(() => build(...output)).toThrow(message);
   });
@@ -413,7 +526,15 @@ describe('the build', () => {
 describe('THIRD_PARTY_NOTICES.txt', () => {
   it('names the code that no licence file in node_modules shows', () => {
     const file = readFileSync('THIRD_PARTY_NOTICES.txt', 'utf8');
-    for (const words of ['DASH Industry Forum', 'vtt.js Contributors', 'Cole Bemis', '@svta/cml-utils', 'Mantle']) {
+    for (const words of [
+      'DASH Industry Forum',
+      'vtt.js Contributors',
+      'Cole Bemis',
+      '@svta/cml-utils',
+      'Mantle',
+      'Modernizr',
+      'Evan Wallace',
+    ]) {
       expect(file).toContain(words);
     }
   });

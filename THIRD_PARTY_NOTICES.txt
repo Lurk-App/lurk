@@ -41,6 +41,10 @@ Inside hls.js
   src/utils/vttparser.ts, a source it names
   src/utils/hash.ts, a source it names
 
+Inside react-dom
+  Modernizr 3.0.0pre
+  cjs/react-dom-client.production.js, a source it names
+
 Electron, on every system
   Electron 45.6.1
   FFmpeg
@@ -318,6 +322,9 @@ rolldown 1.3.4
 Licence: MIT
 
 The tool that builds Lurk's pages. Its helper for modules is part of them.
+That helper goes back to esbuild at least in part: a comment in its source
+speaks of esbuild. The second text is the notice of esbuild in Rolldown's file
+THIRD-PARTY-LICENSE.
 
 MIT License
 
@@ -344,6 +351,28 @@ SOFTWARE.
 end of terms and conditions
 
 The licenses of externally maintained libraries from which parts of the Software is derived are listed [here](https://github.com/rolldown/rolldown/blob/main/THIRD-PARTY-LICENSE).
+
+MIT License
+
+Copyright (c) 2020 Evan Wallace
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 --------------------------------------------------------------------------------
 scheduler 0.28.0
@@ -1355,6 +1384,34 @@ To the extend possible by law, The Dark Sky Company, LLC has [waived all
 copyright and related or neighboring rights][cc0] to this library.
 
 [cc0]: http://creativecommons.org/publicdomain/zero/1.0/
+
+================================================================================
+Inside react-dom
+================================================================================
+
+Code of others that is part of react-dom, and that its own licence file does
+not name in full.
+
+--------------------------------------------------------------------------------
+Modernizr 3.0.0pre
+--------------------------------------------------------------------------------
+
+Licence: MIT, as react-dom says
+Source: https://github.com/Modernizr/Modernizr
+
+A few lines that ask whether the browser knows an event.
+
+Missing here: its licence text.
+
+--------------------------------------------------------------------------------
+cjs/react-dom-client.production.js, a source it names
+--------------------------------------------------------------------------------
+
+A file of react-dom with this comment:
+
+    Modernizr 3.0.0pre (Custom Build) | MIT
+
+These are the lines of Modernizr named above.
 
 ================================================================================
 Electron, on every system

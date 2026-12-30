@@ -101,8 +101,8 @@ that file from
 
 - `package-lock.json` and the licence files in `node_modules`, and
 - `licenses/`: the texts that no package brings, and `parts.json`, the list kept by hand of what no
-  package says by itself – what lies inside hls.js, in Electron and in each installer – with the
-  source and the SHA-256 of every text.
+  package says by itself – what lies inside hls.js and react-dom, in Electron and in each installer –
+  with the source and the SHA-256 of every text.
 
 `npm run check` fails when the file no longer fits, and the build stops for code that has no notice.
 So **a dependency's update makes the check red**, Dependabot's included. On that branch:
@@ -120,6 +120,11 @@ npm run notices
   write down the answer:
   - _A new package:_ look through its built files for code and notices of others. Without any, its
     name goes to `read`; with some, it gets an entry in `bundles`.
+  - _A built file that names a source, a licence or a copyright of others:_ the script searches the
+    comments of all packages in `read` again at every version. Such a package moves to `bundles`,
+    with the files that Lurk loads. Code that somebody copied without a word is not found this way.
+  - _A file with licences of others in a package:_ name it in `excerpts`, with words from the part
+    that concerns Lurk. That part is then printed.
   - _Another version or package inside hls.js:_ take the licence, and the NOTICE if there is one,
     from that project's own repository at exactly that version, unchanged, into `licenses/`.
   - _A new licence:_ ask in the pull request whether Lurk may ship it. Only then does it go to

@@ -1,10 +1,10 @@
 {
-  "read": ["html-parse-stringify", "i18next", "lucide-react", "react", "react-dom", "react-i18next", "scheduler"],
+  "read": ["html-parse-stringify", "i18next", "lucide-react", "react", "react-i18next", "scheduler"],
   "tools": [
     {
       "name": "rolldown",
       "from": "node_modules/vite",
-      "about": "The tool that builds Lurk's pages. Its helper for modules is part of them."
+      "about": "The tool that builds Lurk's pages. Its helper for modules is part of them. That helper goes back to esbuild at least in part: a comment in its source speaks of esbuild. The second text is the notice of esbuild in Rolldown's file THIRD-PARTY-LICENSE."
     },
     {
       "name": "electron-builder",
@@ -12,6 +12,9 @@
       "about": "The tool that makes the installers. The background of the DMG window for macOS, the start script AppRun in the AppImage and the script of the Windows installer are its own."
     }
   ],
+  "excerpts": {
+    "rolldown": { "file": "THIRD-PARTY-LICENSE", "words": "Copyright (c) 2020 Evan Wallace" }
+  },
   "bundles": {
     "hls.js": {
       "file": "dist/hls.mjs",
@@ -118,6 +121,27 @@
           "comment": "From https://github.com/darkskyapp/string-hash",
           "about": "string-hash is under CC0 1.0, a waiver of all rights. This is its README.",
           "texts": ["string-hash-1.1.3-README.md"]
+        }
+      ]
+    },
+    "react-dom": {
+      "files": ["client.js", "index.js", "cjs/react-dom-client.production.js", "cjs/react-dom.production.js"],
+      "contains": [
+        {
+          "name": "Modernizr",
+          "version": "3.0.0pre",
+          "license": "MIT, as react-dom says",
+          "source": "https://github.com/Modernizr/Modernizr",
+          "about": "A few lines that ask whether the browser knows an event.",
+          "missing": "its licence text.",
+          "sign": "setAttribute(\"oninput\", \"return;\")"
+        }
+      ],
+      "notes": [
+        {
+          "file": "cjs/react-dom-client.production.js",
+          "comment": "Modernizr 3.0.0pre (Custom Build) | MIT",
+          "about": "These are the lines of Modernizr named above."
         }
       ]
     }

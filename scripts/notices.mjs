@@ -18,20 +18,23 @@ import { fileURLToPath } from 'node:url';
  *   about?: string, texts?: string[], missing?: string, sign?: string,
  * }} Part
  *
- * A package whose built file holds other packages: that file, what is in it, and the comments in it that name a
- * source without a copyright line.
+ * A package with work of others in its built files: what is in it, and the comments in it that name a source or a
+ * licence without a copyright line. `file`: its one built file, whose source map shows what is inside; `files`: of a
+ * package without such a map, those that Lurk loads.
  * @typedef {{
- *   file: string, contains: Part[],
+ *   file?: string, files?: string[], contains: Part[],
  *   notes: { file: string, comment: string, about: string, texts?: string[], missing?: string }[],
  * }} Bundle
  *
  * What only one system's installer adds; `toolset`: electron-builder's set of tools it was read from.
  * @typedef {{ system: string, toolset?: Record<string, string>, about: string, parts: Part[] }} Installer
  *
- * licenses/parts.json. `read`: packages without such a file, looked through by a person. `tools`: development
- * packages that put something of their own into Lurk; `from` is the package that uses them.
+ * licenses/parts.json. `read`: packages in which a person found no work of others. `tools`: development packages
+ * that put something of their own into Lurk; `from` is the package that uses them. `excerpts`: the part of a
+ * package's list of other licences that concerns Lurk. Lines of dashes divide such a file; `words` are in that part.
  * @typedef {{
  *   read: string[], tools: { name: string, from: string, about: string }[], bundles: Record<string, Bundle>,
+ *   excerpts: Record<string, { file: string, words: string }>,
  *   electron: { version: string, chromium: string, about: string }, installers: Installer[],
  *   texts: Record<string, { from: string, sha256: string }>,
  * }} List
@@ -59,6 +62,15 @@ const copyrightPattern = /copyright\s+(?:\(c\)|©|\d{4})/i;
 /** A comment that names where code comes from. */
 const originPattern =
   /\b(?:adapted|borrowed|copied|derived|inspired|ported|taken) (?:from|by)\b|\b(?:from|source|for reference):?\s+https?:|stackoverflow\.com/i;
+/** A comment that names a licence. */
+const licencePattern = /@licen[sc]e\b|\blicen[sc]ed (?:by|under)\b|\b(?:MIT|BSD|ISC|Apache|[AL]?GPL|MPL|CC0)\b|\(c\)|©/;
+/** How a package's own files point to its licence file, which is printed whole. */
+const ownTermsPattern =
+  /licensed under the \S+ license(?: found in the|\.\s+See the)\s+LICENSE file in the root directory of this source tree/;
+/** The licence files that are printed whole, and what else can hold notices. */
+const licenceFilePattern = /^(licen[sc]e|copying|notice)([.-][^/]*)?$/i;
+const noticesNamePattern = /(licen[sc]e|copying|copyright|notice|third.?part(y|ies))[^/]*$/i;
+const codeFilePattern = /\.([cm]?[jt]sx?|map)$/;
 /** The package that code loads (types only do not count). */
 const importPattern =
   /(?:^[ \t]*(?:import|export)\b(?!\s+type\b)(?:[^'";]*?\bfrom)?|\b(?:require|import)\()\s*['"](@[^/'"]+\/[^/'"]+|[^./'"@][^/'"]*)/gm;
@@ -72,6 +84,13 @@ const readLists = (root) => ({ lock: readJson(join(root, 'package-lock.json')), 
 
 /** The package a file lies in; inside another package's node_modules, the inner one. @param {string} path */
 const packageOf = (path) => /.*node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(path)?.[1];
+
+/** Everything in a package's folder, without the packages that it carries. @param {string} folder */
+const filesIn = (folder) =>
+  (existsSync(folder) ? readdirSync(folder, { recursive: true, encoding: 'utf8' }) : [])
+    .map((file) => file.replaceAll('\\', '/'))
+    .filter((file) => !/(^|\/)node_modules(\/|$)/.test(file))
+    .sort();
 
 /** The place of a package in package-lock.json, as the package at `from` finds it.
  * @param {Lock} lock @param {string} from @param {string} name @returns {string | null} */
@@ -116,6 +135,23 @@ const bareComment = (comment) =>
     .replace(/^\s*\/\*+|\*+\/\s*$/g, '')
     .replace(/^[ \t]*(?:\*|\/\/) ?/gm, '')
     .trim();
+
+/** What a comment says beyond the package's own notice.
+ * @param {string} text @param {string} name @param {string} licence the package's licence file */
+function beyondOwnNotice(text, name, licence) {
+  if (!ownTermsPattern.test(text)) return text;
+  /** @param {string} line */
+  const isOwn = (line) =>
+    // react-dom and scheduler call themselves React, too.
+    line === '@license React' ||
+    line.startsWith(`@license ${name} `) ||
+    (/^copyright/i.test(line) && licence.includes(line));
+  return text
+    .replace(ownTermsPattern, '')
+    .split('\n')
+    .filter((line) => !isOwn(line))
+    .join('\n');
+}
 
 /** Our own sentences, in lines like those of the licence texts. @param {string} text */
 const wrap = (text) => text.replace(/(.{1,78})(?:\s+|$)/g, '$1\n').trimEnd();
@@ -173,40 +209,67 @@ export function notices(root) {
     }
     const found = readJson(join(folder, 'package.json')).version;
     if (found !== version) problems.push(`${name}: installed is ${found}, package-lock.json has ${version} (npm ci)`);
-    const files = readdirSync(folder).filter((file) => /^(licen[sc]e|copying|notice)([.-]|$)/i.test(file));
+    const named = filesIn(folder).filter((file) => noticesNamePattern.test(file) && !codeFilePattern.test(file));
+    const files = named.filter((file) => licenceFilePattern.test(file));
     if (!files.some((file) => !/^notice/i.test(file))) problems.push(`${name}: no licence file in the package`);
+    const excerpt = list.excerpts[name];
+    for (const file of named) {
+      if (files.includes(file) || file === excerpt?.file) continue;
+      problems.push(`${name}: a person has to look at its file ${file} (${listFile}, "excerpts")`);
+    }
+    const many = excerpt && existsSync(join(folder, excerpt.file)) ? readText(join(folder, excerpt.file)) : '';
+    const excerpts = many.split(/^-{3,}$/m).filter((part) => excerpt && part.includes(excerpt.words));
+    if (excerpt && excerpts.length !== 1) {
+      problems.push(
+        `${name}: ${excerpts.length} parts of ${excerpt.file} hold the words in ${listFile}: ${excerpt.words}`,
+      );
+    }
     return {
       heading: `${name} ${version}`,
       lines,
-      texts: files.sort().map((file) => withoutBlankLines(readText(join(folder, file)))),
+      texts: [...files.map((file) => readText(join(folder, file))), ...excerpts].map(withoutBlankLines),
     };
   };
 
-  /** What a package's built file holds of others. @param {string} name @param {string} place @param {Bundle} bundle
-   * @returns {Entry[]} */
-  const inside = (name, place, bundle) => {
-    const folder = join(root, place);
-    const mapFile = join(folder, `${bundle.file}.map`);
+  /** What a built file was made from, by its source map.
+   * @param {string} name @param {string} folder @param {string} built @returns {{ file: string, code: string }[]} */
+  const sourcesOf = (name, folder, built) => {
+    const mapFile = join(folder, `${built}.map`);
     if (!existsSync(mapFile)) {
-      problems.push(`${name}: no source map ${bundle.file}.map, so nobody can see what is inside`);
+      problems.push(`${name}: no source map ${built}.map, so nobody can see what is inside`);
       return [];
     }
     /** @type {{ sources: string[], sourcesContent?: (string | null)[] }} */
     const map = readJson(mapFile);
-    const sources = map.sources.map((file, index) => ({ file, code: map.sourcesContent?.[index] ?? null }));
-    if (!sources.length || sources.some(({ code }) => code === null)) {
-      problems.push(`${name}: the source map ${bundle.file}.map does not hold every source`);
+    if (!map.sources.length || map.sources.some((_, index) => typeof map.sourcesContent?.[index] !== 'string')) {
+      problems.push(`${name}: the source map ${built}.map does not hold every source`);
     }
+    return map.sources.map((file, index) => ({ file, code: map.sourcesContent?.[index] ?? '' }));
+  };
+
+  /** What a package's built files hold of others: all of them, unless the bundle names those that Lurk loads.
+   * @param {string} name @param {string} place @param {Bundle} bundle @returns {Entry[]} */
+  const inside = (name, place, bundle) => {
+    const folder = join(root, place);
+    const all = filesIn(folder);
+    const files = bundle.file ? [bundle.file] : (bundle.files ?? all.filter((file) => /\.[cm]?js$/.test(file)));
+    const there = files.filter((file) => all.includes(file));
+    if (!there.length || there.length < files.length)
+      problems.push(`${name}: a built file is missing (${files.join()})`);
+    const builtFiles = there.map((file) => ({ file, code: readText(join(folder, file)) }));
+    const sources = bundle.file ? sourcesOf(name, folder, bundle.file) : builtFiles;
+    if (!sources.length) return [];
 
     // The map can miss a package that is inside (hls.js 1.7.4: @svta/cml-utils), so what the sources load counts too.
+    // What a built file loads is not inside it.
     const packages = new Set(
-      sources.flatMap(({ file, code }) => [
+      (bundle.file ? sources : []).flatMap(({ file, code }) => [
         ...(packageOf(file) ? [/** @type {string} */ (packageOf(file))] : []),
-        ...[...(code ?? '').matchAll(importPattern)].map((match) => /** @type {string} */ (match[1])),
+        ...[...code.matchAll(importPattern)].map((match) => /** @type {string} */ (match[1])),
       ]),
     );
     /** @type {Record<string, string>} */
-    const versions = readJson(join(folder, 'package.json')).devDependencies ?? {};
+    const versions = (packages.size && readJson(join(folder, 'package.json')).devDependencies) || {};
     for (const inner of packages) {
       const version = versions[inner] ?? '(version unknown)';
       const part = bundle.contains.find((entry) => entry.name === inner);
@@ -214,18 +277,25 @@ export function notices(root) {
         problems.push(`${name} holds ${inner} ${version}, ${listFile} has ${part?.version ?? 'no entry for it'}`);
       }
     }
-    const built = existsSync(join(folder, bundle.file)) ? readText(join(folder, bundle.file)) : '';
+    const built = builtFiles.map(({ code }) => code).join('\n');
     for (const part of bundle.contains) {
       if (part.sign ? !built.includes(part.sign) : !packages.has(part.name)) {
         problems.push(`${name} no longer holds ${part.name}, which is in ${listFile}`);
       }
     }
 
+    const licence = all
+      .filter((file) => licenceFilePattern.test(file))
+      .map((file) => readText(join(folder, file)))
+      .join('\n');
     const comments = sources
       .flatMap(({ file, code }) =>
-        (code?.match(commentPattern) ?? []).map((text) => ({ file, text: bareComment(text) })),
+        (code.match(commentPattern) ?? []).map((text) => ({ file, text: bareComment(text) })),
       )
-      .filter(({ text }) => copyrightPattern.test(text) || originPattern.test(text));
+      .filter(({ text }) => {
+        const said = beyondOwnNotice(text, name, licence);
+        return [copyrightPattern, originPattern, licencePattern].some((pattern) => pattern.test(said));
+      });
     const copied = comments.filter(({ text }) => copyrightPattern.test(text));
     const origins = comments.filter((comment) => !copied.includes(comment));
     for (const { file, text } of origins) {
@@ -271,8 +341,15 @@ export function notices(root) {
       problems.push(`${name}: new, a person has to look for code of others in it (${listFile}, "read" or "bundles")`);
     }
   }
-  for (const name of [...list.read, ...Object.keys(list.bundles)]) {
+  for (const name of [...list.read, ...Object.keys(list.bundles), ...Object.keys(list.excerpts)]) {
     if (!names.includes(name)) problems.push(`${name}: in ${listFile}, but no longer in Lurk`);
+  }
+  // One look by a person does not count for every later version.
+  for (const [index, name] of names.entries()) {
+    if (!list.read.includes(name)) continue;
+    for (const { heading } of inside(name, /** @type {string} */ (places[index]), { contains: [], notes: [] })) {
+      problems.push(`${name}, ${heading} is not in ${listFile} ("bundles")`);
+    }
   }
 
   const { version, chromium, about } = list.electron;
@@ -413,8 +490,8 @@ export function noticeGuard(root) {
     // The window "Lizenzen …" shows this text. Nothing else of Electron's package belongs into the pages.
     if (place === 'node_modules/electron' && isFile('LICENSE')) return null;
     if (!places.includes(place)) return `${place} has no notice`;
-    const file = list.bundles[/** @type {string} */ (packageOf(place))]?.file;
-    return file && !isFile(file) ? `${listFile} describes ${place}/${file}` : null;
+    const { file, files = file ? [file] : [] } = list.bundles[/** @type {string} */ (packageOf(place))] ?? {};
+    return files.length && !files.some(isFile) ? `${listFile} describes ${place}/${files.join(', ')}` : null;
   };
   /** @param {string} id */
   const problemWithModule = (id) => {
