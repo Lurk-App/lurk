@@ -180,6 +180,13 @@ describe('the notices', () => {
     expect(text).not.toMatch(/Una|Ulf/);
   });
 
+  it('ask nobody about an address, or about a comment that only speaks of copyright', () => {
+    const lines =
+      "const page = 'https://example.org/MIT';\n// Copyright, trademark: signs. The copyright notice is below.\n";
+    const changed = write(({ files }) => (files['node_modules/view/index.js'] += lines));
+    expect(notices(changed)).toEqual({ text, problems: [] });
+  });
+
   it('name neither development packages nor what a tool needs to run', () => {
     expect(text).not.toContain('devtool');
   });
@@ -311,6 +318,19 @@ describe('a person has to look at', () => {
       ({ files }) => (files['node_modules/view/index.js'] += '/*! Copyright (c) 2030 Somebody Else */\n'),
       'view, index.js, the notice in it is not in licenses/parts.json ("bundles")',
     ],
+    ...[
+      '// Copyright Somebody Else, Inc. and others.',
+      '/*! Copyright the authors of Thing */',
+      '// thing, copyright Somebody Else',
+      '// Permission is hereby granted, free of charge, to any person',
+      'thing(); // Copyright (c) 2030 Somebody Else',
+      // The slashes in the string must not hide the start of the comment.
+      "thing(' // '); /*! Thing\n Copyright (c) 2030 Somebody Else */",
+    ].map((code): [string, (project: Project) => void, string] => [
+      `a built file with this comment: ${code}`,
+      ({ files }) => (files['node_modules/view/index.js'] += `${code}\n`),
+      'view, index.js, the notice in it is not in licenses/parts.json ("bundles")',
+    ]),
     [
       'a built file with the notice of another package',
       ({ files }) => (files['node_modules/view/node_modules/small/index.js'] += ownHeader('React')),

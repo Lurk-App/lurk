@@ -121,8 +121,9 @@ npm run notices
   - _A new package:_ look through its built files for code and notices of others. Without any, its
     name goes to `read`; with some, it gets an entry in `bundles`.
   - _A built file that names a source, a licence or a copyright of others:_ the script searches the
-    comments of all packages in `read` again at every version. Such a package moves to `bundles`,
-    with the files that Lurk loads. Code that somebody copied without a word is not found this way.
+    comments of all packages in `read` for the usual words again at every version. Such a package
+    moves to `bundles`, with the files that Lurk loads. A notice in other words is not found this
+    way, nor is code that somebody copied without a word.
   - _A file with licences of others in a package:_ name it in `excerpts`, with words from the part
     that concerns Lurk. That part is then printed.
   - _Another version or package inside hls.js:_ take the licence, and the NOTICE if there is one,

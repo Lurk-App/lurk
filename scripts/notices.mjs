@@ -57,9 +57,13 @@ const knownLicences = ['Apache-2.0', 'ISC', 'MIT'];
 
 const apacheTerms = 'TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION';
 
-/** A block comment, or line comments below each other. */
-const commentPattern = /\/\*[\s\S]*?\*\/|(?:^[ \t]*\/\/.*(?:\n|$))+/gm;
-const copyrightPattern = /copyright\s+(?:\(c\)|©|\d{4})/i;
+/** A block comment, line comments below each other, or one behind code: after a space, unlike the // of an address. */
+const commentPattern = /\/\*[\s\S]*?\*\/|(?:^[ \t]*\/\/.*(?:\n|$))+|(?<=[ \t])\/\/(?:(?!\/\*).)*/gm;
+/** A notice of its own. In the second one the capitals tell "Copyright Ann" from "the copyright holders". */
+const noticePatterns = [
+  /copyright\s+(?:\(c\)|©|\d{4})|permission is hereby granted/i,
+  /\b(?:Copyright|COPYRIGHT)\s+\S|\bcopyright\s+\p{Lu}/u,
+];
 /** A comment that names where code comes from. */
 const originPattern =
   /\b(?:adapted|borrowed|copied|derived|inspired|ported|taken) (?:from|by)\b|\b(?:from|source|for reference):?\s+https?:|stackoverflow\.com/i;
@@ -295,9 +299,9 @@ export function notices(root) {
       )
       .filter(({ text }) => {
         const said = beyondOwnNotice(text, name, licence);
-        return [copyrightPattern, originPattern, licencePattern].some((pattern) => pattern.test(said));
+        return [...noticePatterns, originPattern, licencePattern].some((pattern) => pattern.test(said));
       });
-    const copied = comments.filter(({ text }) => copyrightPattern.test(text));
+    const copied = comments.filter(({ text }) => noticePatterns.some((pattern) => pattern.test(text)));
     const origins = comments.filter((comment) => !copied.includes(comment));
     for (const { file, text } of origins) {
       if (!bundle.notes.some((note) => note.file === file && note.comment === text)) {
