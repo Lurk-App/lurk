@@ -91,7 +91,11 @@ function guard(target: Session): void {
   const own = lurkName(app.getVersion(), process.platform as Platform);
   const userAgents = nameTable(own);
   restrictPermissions(target);
-  // Lurk's fields do not use it, and on Windows and Linux Chromium may download its dictionaries.
+  // Lurk's fields do not use the spell checker. For the system's language Chromium fetches its dictionary from Google
+  // all the same, also switched off: on Linux, and on Windows for a language Windows has none for. That request
+  // passes no listener. It leaves only after this event, and without a language there is none.
+  target.setSpellCheckerLanguages([]);
+  // A Mac checks with the system's languages, and has only this switch.
   target.setSpellCheckerEnabled(false);
 
   target.webRequest.onBeforeRequest(web, (details, callback) => {

@@ -276,6 +276,8 @@ test('every session has the network filter, no permissions and no spell checker,
     const kept = session.fromPartition('persist:tour-kept');
     const look = async (target: Electron.Session, fetch: (url: string) => Promise<Response>) => ({
       spellChecker: target.isSpellCheckerEnabled(),
+      // Chromium fetches a dictionary for each, also switched off. On a Mac they are the system's, and nothing is.
+      languages: process.platform === 'darwin' ? [] : target.getSpellCheckerLanguages(),
       free: await fetch('https://free.lurk.invalid/').then(({ status }) => status, String),
       listed: await fetch('https://ad.doubleclick.net/').then(({ status }) => status, String),
     });
@@ -286,7 +288,7 @@ test('every session has the network filter, no permissions and no spell checker,
       kept: await look(kept, (url) => kept.fetch(url)),
     };
   });
-  const rules = { spellChecker: false, free: 200, listed: 'Error: net::ERR_BLOCKED_BY_CLIENT' };
+  const rules = { spellChecker: false, languages: [], free: 200, listed: 'Error: net::ERR_BLOCKED_BY_CLIENT' };
   expect(sessions).toEqual({ default: rules, follows: rules, later: rules, kept: rules });
   expect(server.asked.map(({ host }) => host)).not.toContain('ad.doubleclick.net');
 

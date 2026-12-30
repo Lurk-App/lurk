@@ -122,6 +122,9 @@ All notable changes to Lurk are listed here. The format follows
   the empty Abos page ask for the exact name.
 - In a small window, sort and language left little or nothing of the title of Entdecken and of a
   category's page; they now go below it.
+- On Linux, Chromium fetched a spelling dictionary for the system's language from Google, past Lurk's network
+  filter, although Lurk checks no spelling; on Windows it did so for a language Windows has no dictionary for.
+  Now nothing asks for one.
 - A data file that could not be used was taken for missing and written over, and the subscriptions and
   the history were gone. Now a broken library.json, settings.json, eigene-filter.txt or
   werbeblocker.json is set aside under a new name in the data folder, as the macOS app does with its
