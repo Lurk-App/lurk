@@ -36,8 +36,9 @@ function asar(...names: string[]): Buffer {
 }
 
 const notices = `Some words about Electron
-Framework.framework, which has its notices elsewhere.
+Framework.framework, which has its notices elsewhere, as has dxcompiler.dll on Windows.
 
+File: d3dcompiler_47.dll
 File: Contents/Frameworks/Mantle.framework
 File: usr/lib/libone.so.1
 File: usr/lib/libtwo.so.4
@@ -78,7 +79,13 @@ const sound: Record<System, () => Files> = {
       'Lurk Helper (GPU).app/A': '',
     }),
   }),
-  win32: () => ({ ...within('resources', { ...own, 'app.asar': asar('out', 'package.json') }), ...electron }),
+  win32: () => ({
+    ...within('resources', { ...own, 'app.asar': asar('out', 'package.json') }),
+    ...electron,
+    'Lurk.exe': 'MZ',
+    'd3dcompiler_47.dll': 'MZ',
+    'dxcompiler.dll': 'MZ',
+  }),
   linux: () => ({
     ...within('resources', { ...own, 'app.asar': asar('out', 'package.json') }),
     ...electron,
@@ -161,6 +168,12 @@ describe('a packed Lurk', () => {
         expect.stringContaining(`usr/lib/${name} (SHA-256 ${sum('one')}) is there, `),
       ]);
     }
+    // On Windows these are the DLLs beside Lurk.exe. The notices name dxcompiler.dll, not compiler.dll.
+    for (const name of ['unknown.dll', 'NEW.DLL', 'compiler.dll']) {
+      expect(problems('win32', (files) => (files[name] = 'MZ'))).toEqual([
+        expect.stringMatching(new RegExp(`^${name} \\(SHA-256 ${sum('MZ')}\\) is there, .* does not name it`)),
+      ]);
+    }
   });
 
   it('has every framework and library that the notices name', () => {
@@ -169,6 +182,9 @@ describe('a packed Lurk', () => {
     ]);
     expect(problems('darwin', (files) => delete files['Contents/Frameworks/Mantle.framework/A'])).toEqual([
       'THIRD_PARTY_NOTICES.txt names Contents/Frameworks/Mantle.framework, which is not there',
+    ]);
+    expect(problems('win32', (files) => delete files['d3dcompiler_47.dll'])).toEqual([
+      'THIRD_PARTY_NOTICES.txt names d3dcompiler_47.dll, which is not there',
     ]);
   });
 

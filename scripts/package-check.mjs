@@ -10,14 +10,19 @@ import { fileURLToPath } from 'node:url';
 
 /**
  * Where an unpacked Lurk has its own resources, the licences that Electron brings, and the frameworks or libraries
- * that Electron and electron-builder add.
+ * that Electron and electron-builder add. On Windows these lie beside Lurk.exe, among other files.
  * @typedef {'darwin' | 'win32' | 'linux'} System
- * @type {Record<System, { resources: string, licences: string, added?: string }>}
+ * @type {Record<System, { resources: string, licences: string, added: string, isAdded: RegExp }>}
  */
 const layouts = {
-  darwin: { resources: 'Contents/Resources', licences: 'Contents/Resources', added: 'Contents/Frameworks' },
-  win32: { resources: 'resources', licences: '.' },
-  linux: { resources: 'resources', licences: '.', added: 'usr/lib' },
+  darwin: {
+    resources: 'Contents/Resources',
+    licences: 'Contents/Resources',
+    added: 'Contents/Frameworks/',
+    isAdded: /^(?!Lurk Helper.*\.app$)/,
+  },
+  win32: { resources: 'resources', licences: '.', added: '', isAdded: /\.dll$/i },
+  linux: { resources: 'resources', licences: '.', added: 'usr/lib/', isAdded: /^/ },
 };
 
 const noticesFile = 'THIRD_PARTY_NOTICES.txt';
@@ -62,13 +67,12 @@ function topOfAsar(file) {
   return Object.keys(header.files);
 }
 
-/** Whether the text names exactly this file: "libX.so.1.2" is not "libX.so.1".
+/** Whether the text names exactly this file: "libX.so.1.2" is not "libX.so.1", nor is "dxcompiler.dll" "compiler.dll".
  * @param {string} text @param {string} name */
-const isNamed = (text, name) =>
-  text
-    .split(name)
-    .slice(1)
-    .some((after) => !/^[\w.]/.test(after));
+function isNamed(text, name) {
+  const around = text.split(name);
+  return around.slice(1).some((after, index) => !/^[\w.]/.test(after) && !/[\w.-]$/.test(around[index] ?? ''));
+}
 
 /** Neither a folder nor a link that leads nowhere can be read. @param {string} file */
 const sha256Of = (file) =>
@@ -81,7 +85,7 @@ const sha256Of = (file) =>
 export function problemsIn(root, system, app) {
   /** @type {string[]} */
   const problems = [];
-  const { resources, licences, added } = layouts[system];
+  const { resources, licences, added, isAdded } = layouts[system];
 
   /** @param {string} place @param {string} [original] */
   const needs = (place, original) => {
@@ -110,49 +114,47 @@ export function problemsIn(root, system, app) {
     problems.push('resources/elevate.exe is there without a notice (packElevateHelper in electron-builder.yml)');
   }
 
-  if (added) {
-    // The text is broken into lines, and a name can hold a space: "Electron Framework.framework".
-    const notices = readFileSync(join(root, noticesFile), 'utf8').replace(/\s+/g, ' ');
-    /** @type {{ installers: { parts: { files?: string[], sha256?: string }[] }[] }} */
-    const { installers } = JSON.parse(readFileSync(join(root, listFile), 'utf8'));
-    const parts = installers.flatMap((installer) => installer.parts);
-    /** @param {string} file */
-    const described = (file) => parts.find(({ files }) => files?.includes(file))?.sha256;
-    // With the SHA-256 in every problem, one run says all that the list needs.
-    /** @param {string} file @param {string | undefined} sha256 */
-    const withSum = (file, sha256) => (sha256 ? `${file} (SHA-256 ${sha256})` : file);
+  // The text is broken into lines, and a name can hold a space: "Electron Framework.framework".
+  const notices = readFileSync(join(root, noticesFile), 'utf8').replace(/\s+/g, ' ');
+  /** @type {{ installers: { parts: { files?: string[], sha256?: string }[] }[] }} */
+  const { installers } = JSON.parse(readFileSync(join(root, listFile), 'utf8'));
+  const parts = installers.flatMap((installer) => installer.parts);
+  /** @param {string} file */
+  const described = (file) => parts.find(({ files }) => files?.includes(file))?.sha256;
+  // With the SHA-256 in every problem, one run says all that the list needs.
+  /** @param {string} file @param {string | undefined} sha256 */
+  const withSum = (file, sha256) => (sha256 ? `${file} (SHA-256 ${sha256})` : file);
 
-    const folder = join(app, added);
-    const there = (existsSync(folder) ? readdirSync(folder) : []).filter((name) => !/^Lurk Helper.*\.app$/.test(name));
-    for (const name of there) {
-      const file = `${added}/${name}`;
-      const sha256 = sha256Of(join(app, file));
-      const found = withSum(file, sha256);
-      if (!isNamed(notices, name)) {
-        problems.push(
-          `${found} is there, and ${noticesFile} does not name it: ` +
-            `describe it in ${listFile} (CONTRIBUTING.md, "Parts from others")`,
-        );
-      } else if (described(file)) {
-        // The same name can stand for another version, which may have another licence.
-        if (sha256 === described(file)) continue;
-        problems.push(
-          `${found} is not the file that ${listFile} describes: ` +
-            'find out which version it is, and its licence (CONTRIBUTING.md, "Parts from others")',
-        );
-      } else if (system === 'linux') {
-        // The Mac's frameworks are folders, and package-lock.json says which Electron they come from.
-        problems.push(
-          `${found} has no SHA-256 in ${listFile}: ` +
-            'find out which version it is, and write both down (CONTRIBUTING.md, "Parts from others")',
-        );
-      }
+  const folder = join(app, added);
+  const there = (existsSync(folder) ? readdirSync(folder) : []).filter((name) => isAdded.test(name));
+  for (const name of there) {
+    const file = `${added}${name}`;
+    const sha256 = sha256Of(join(app, file));
+    const found = withSum(file, sha256);
+    if (!isNamed(notices, name)) {
+      problems.push(
+        `${found} is there, and ${noticesFile} does not name it: ` +
+          `describe it in ${listFile} (CONTRIBUTING.md, "Parts from others")`,
+      );
+    } else if (described(file)) {
+      // The same name can stand for another version, which may have another licence.
+      if (sha256 === described(file)) continue;
+      problems.push(
+        `${found} is not the file that ${listFile} describes: ` +
+          'find out which version it is, and its licence (CONTRIBUTING.md, "Parts from others")',
+      );
+    } else if (system === 'linux') {
+      // On the other systems they come with Electron, whose version is in package-lock.json. The Mac's are folders.
+      problems.push(
+        `${found} has no SHA-256 in ${listFile}: ` +
+          'find out which version it is, and write both down (CONTRIBUTING.md, "Parts from others")',
+      );
     }
-    for (const [, name = ''] of notices.matchAll(new RegExp(`File: ${added}/(\\S+)`, 'g'))) {
-      const file = `${added}/${name}`;
-      if (there.includes(name)) continue;
-      problems.push(`${noticesFile} names ${withSum(file, described(file))}, which is not there`);
-    }
+  }
+  for (const [, name = ''] of notices.matchAll(new RegExp(`File: ${added}(\\S+)`, 'g'))) {
+    const file = `${added}${name}`;
+    if (!isAdded.test(name) || there.includes(name)) continue;
+    problems.push(`${noticesFile} names ${withSum(file, described(file))}, which is not there`);
   }
 
   if (system === 'linux') {

@@ -131,17 +131,19 @@ npm run notices
   - _A new licence:_ ask in the pull request whether Lurk may ship it. Only then does it go to
     `knownLicences` in `scripts/notices.mjs`.
   - _Electron:_ look up the Chromium version in Electron's release notes, and whether the app holds
-    a library that `LICENSES.chromium.html` does not name.
+    a library that `LICENSES.chromium.html` does not name. For Windows, the entry on Microsoft's
+    `d3dcompiler_47.dll` says which DLLs that page covers, and in which Electron that was read.
   - _Another set of tools in `electron-builder.yml`:_ look up what it puts into the installer, and
     describe that. For the AppImage, `npm run package:check` on Linux says in one run which libraries
     are there, with the SHA-256 of each, and is red until `parts.json` has them all. A library can lie
     there twice, as a file and as a link to it: then both names are the `files` of one part.
 
 `npm run package:check` looks into what `npm run package` has just made: the licences and the notices
-are in it, `node_modules` is not, and the notices name every framework of the Mac app and every
-library that the AppImage adds. Those libraries must be the very files that `parts.json` describes.
-CI runs it on Windows and Linux and then starts the packaged app. It does not package for macOS: when
-Electron or the packaging changes, run `npm run package:dir` and then the check on a Mac.
+are in it, `node_modules` is not, and the notices name every framework of the Mac app, every DLL
+beside `Lurk.exe` and every library that the AppImage adds. The AppImage's must be the very files that
+`parts.json` describes. CI runs it on Windows and Linux and then starts the packaged app. It does not
+package for macOS: when Electron or the packaging changes, run `npm run package:dir` and then the
+check on a Mac.
 
 Never edit `THIRD_PARTY_NOTICES.txt` by hand, and never write a licence text from memory. If a text
 or a certainty is missing, say so in `missing`: it is then printed for everyone to see. A version that
