@@ -866,15 +866,18 @@ test('a minute on, an answer that the stream ended leaves the chat and the bar',
 /** As long as real ones get: whether the strip has room for everything must not hang on what is on at Twitch. */
 const longCategory = 'A made-up category with a long name';
 
-/** The strip under the picture for GitHub's public log: sizes, yes or no, and nothing it says. */
+/**
+ * The strip under the picture for GitHub's public log: sizes, yes or no, and nothing it says. Without the width of the
+ * line: where all of it fits, that would tell how wide the channel's name is.
+ */
 const stripSizes = () =>
   page.evaluate(() => {
     const width = (element: Element) => `${Math.round(element.getBoundingClientRect().width)} px`;
-    const [strip, line, details] = ['strip', 'line', 'details'].map((name) => document.querySelector(`.info-${name}`));
-    if (!strip || !line) return `no strip in a window of ${window.innerWidth} px`;
+    const [strip, details] = ['strip', 'details'].map((name) => document.querySelector(`.info-${name}`));
+    if (!strip) return `no strip in a window of ${window.innerWidth} px`;
     const drawn = details?.checkVisibility({ visibilityProperty: true }) ? 'drawn' : 'not drawn';
     const numbers = details ? `the numbers ${width(details)} of ${details.scrollWidth} px, ${drawn}` : 'no numbers';
-    return `window ${window.innerWidth} px, strip ${width(strip)}, its line ${width(line)}, ${numbers}`;
+    return `window ${window.innerWidth} px, strip ${width(strip)}, ${numbers}`;
   });
 
 test('the next minute brings the stream back with its new title, without a new session', async () => {
