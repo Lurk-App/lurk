@@ -906,7 +906,7 @@ test('the next minute brings the stream back with its new title, without a new s
   }
 });
 
-test('in the smallest window the strip still says how many watch, beside a long category', async () => {
+test('in the smallest window the strip still says who is on and how many watch, beside a long category', async () => {
   // The step before has just put it there; it stays until the next minute's answer.
   await expect(page.locator('.info-line .link').nth(1)).toHaveText(longCategory);
   await expect(page.locator('.info-details')).toHaveText(/^123[.,]456 /);
@@ -916,18 +916,35 @@ test('in the smallest window the strip still says how many watch, beside a long 
   try {
     // A scaled display may round by a pixel.
     await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(981);
-    // The number is whole when it has room together with the "…" that stands for the rest. A copy in the strip's own
-    // styles is measured: with tabular-nums their computed "font" is empty, and a canvas silently keeps its own.
-    const missing = await page.locator('.info-details').evaluate((details) => {
-      const copy = document.createElement('span');
-      copy.textContent = `${details.textContent!.split(' ')[0]}…`;
-      Object.assign(copy.style, { position: 'absolute', visibility: 'hidden', width: 'max-content' });
-      details.append(copy);
-      const needed = copy.getBoundingClientRect().width;
-      copy.remove();
-      return needed - details.getBoundingClientRect().width;
+    const { missing, channelFirst, clickable } = await page.locator('.info-line').evaluate((line) => {
+      const has = (element: Element) => element.getBoundingClientRect().width;
+      // A copy in the text's own styles is measured: with tabular-nums their computed "font" is empty, and a canvas
+      // silently keeps its own.
+      const needs = (text: string, place: Element) => {
+        const copy = document.createElement('span');
+        copy.textContent = text;
+        Object.assign(copy.style, { position: 'absolute', visibility: 'hidden', width: 'max-content' });
+        place.append(copy);
+        const width = has(copy);
+        copy.remove();
+        return width;
+      };
+      const [channel, category] = line.querySelectorAll('.link');
+      const details = line.querySelector('.info-details')!;
+      const whole = (link: Element) => has(link) >= needs(link.textContent!, link) - 1;
+      // The least a name keeps (player.css): three digits, to a pixel.
+      const least = needs('000', category!);
+      return {
+        // The number is whole when it has room together with the "…" that stands for the rest.
+        missing: needs(`${details.textContent!.split(' ')[0]}…`, details) - has(details),
+        channelFirst: whole(channel!) || has(category!) <= least + 1,
+        clickable: [channel!, category!].every((link) => whole(link) || has(link) >= least - 1),
+      };
     });
     expect(missing, publicText(await stripSizes())).toBeLessThanOrEqual(0);
+    // Yes or no only: how wide the real name is could tell whose it is.
+    expect(channelFirst, 'the category gives way before the name of the channel does').toBe(true);
+    expect(clickable, 'both names are still wide enough to be clicked').toBe(true);
   } finally {
     await own.evaluate((win, size) => win.setContentSize(size[0]!, size[1]!), usual);
   }
