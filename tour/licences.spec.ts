@@ -94,6 +94,7 @@ for (const { language, text, menu } of [
     });
 
     test('is named and built for screen readers', async () => {
+      // The region's name holds a colon: unquoted, YAML would end there.
       await expect(licences.locator('body')).toMatchAriaSnapshot(`
         - banner:
           - heading "${text.title}" [level=1]
@@ -105,7 +106,7 @@ for (const { language, text, menu } of [
             - radio "${text.electron.name}"
           - paragraph: ${text.lurk.note}
           - button "${text.lurk.source}"
-          - region "${text.textLabel.replace('{{name}}', text.lurk.name)}"
+          - 'region "${text.textLabel.replace('{{name}}', text.lurk.name)}"'
       `);
     });
 
@@ -133,7 +134,8 @@ for (const { language, text, menu } of [
 
     test('works with the keyboard alone', async () => {
       const { keyboard } = licences;
-      await choice('lurk').focus();
+      // Focus alone chooses nothing, and the step before ended with another part.
+      await choice('lurk').click();
       await keyboard.press('Tab');
       await expect(licences.getByRole('button', { name: text.lurk.source })).toBeFocused();
       await keyboard.press('Tab');
@@ -236,11 +238,19 @@ for (const { language, text, menu } of [
         await picture(chromium, `${mode}-chromium`);
       }
 
-      // Forced colours take every background and shadow away; the choice still has to show.
+      // Forced colours take every background and shadow away; the choice still has to show, in the system's own pair
+      // for a selection. That the two parts differ would not do: without the rule one is opaque, the other is not.
       await licences.emulateMedia({ forcedColors: 'active' });
-      const background = (part: (typeof parts)[number]['part']) =>
-        choice(part).evaluate((element) => getComputedStyle(element).backgroundColor);
-      expect(await background('electron')).not.toBe(await background('lurk'));
+      const selection = await licences.evaluate(() => {
+        const probe = document.createElement('i');
+        probe.style.cssText = 'forced-color-adjust: none; background: Highlight; color: HighlightText';
+        document.body.append(probe);
+        const { backgroundColor, color } = getComputedStyle(probe);
+        probe.remove();
+        return { backgroundColor, color };
+      });
+      await expect(choice('electron')).toHaveCSS('background-color', selection.backgroundColor);
+      await expect(choice('electron')).toHaveCSS('color', selection.color);
       await picture(licences, 'forced-colours');
       await licences.emulateMedia({ forcedColors: null });
     });
