@@ -1606,6 +1606,18 @@ describe('a stream nobody can see', () => {
       near(told[0]!.at, 146);
       expect(left.paused).toBe(false);
     });
+
+    it(`stays paused after a failure when the viewer has paused it unseen ${way}`, async () => {
+      secondSource = false;
+      choose();
+      let times = 3;
+      playlistAnswer = () => (now() >= 100 && times-- > 0 ? 404 : 200);
+      at(20, hide);
+      at(50, () => seenVideo.pause());
+      expect(causes(await play('live', 200))).toEqual(['filter']);
+      expect(attached).toHaveLength(2);
+      expect(left.paused).toBe(true);
+    });
   }
 
   it('keeps a hidden ad break paused, and catches up when that ended unseen', async () => {
@@ -1689,8 +1701,8 @@ describe('a stream nobody can see', () => {
 
   it('ends no stream whose segments fail meanwhile and come again soon after the return', async () => {
     segment = (seconds) => (seconds > 30 && seconds < 650 ? 503 : 200);
-    // The picture has just played all that came.
-    at(50, hide);
+    // The picture has played all that came and has stood for some seconds, so the watchdog is waiting already.
+    at(56, hide);
     at(630, show);
     expect(await play('live', 800)).toEqual([]);
   });
