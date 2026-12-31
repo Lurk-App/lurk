@@ -412,7 +412,9 @@ Built (stage 1, part 2):
     playlist whose last segment does not change for 30 s while the picture should move counts as a
     failure – AVPlayer's rule, which hls.js lacks (it would wait for ever); measured on Twitch's
     playlist as sent, so a break the filter removes never trips it, and not while paused (save until the
-    first picture of a new attach, see below), hidden, ended or after the window was throttled. Unlike
+    first picture of a new attach, see below), ended or after the window was throttled. It counts while a
+    break is hidden, too, or a stream lost there would stay hidden for ever: hls.js asks on, and its fatal
+    errors come too far apart to use up the two restarts. Unlike
     macOS: AVPlayer gives up after about 1.5 × the target duration, about 9 s on Twitch (its playlists
     declare 6 s), and Lurk waits 30 s – hls.js plays on from its buffer meanwhile, and a short hiccup at
     Twitch should not end in a failure, which while the filter prunes would blame the filter; the second

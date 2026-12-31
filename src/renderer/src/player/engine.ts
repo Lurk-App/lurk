@@ -1010,7 +1010,7 @@ export class PlayerEngine {
     const now = Date.now();
     // A break hidden after a failure ends in the error screen, rather than staying hidden for ever
     // (unlike macOS; see DESIGN.md), once its stream can no longer be read – or its playlist, read
-    // on, gets no new segment for 30 s (the stall watchdog's rule, which is off while hiding).
+    // on, gets no new segment for 30 s (the stall watchdog's rule, which is off once hls.js has stopped).
     if (this.hiding?.afterFailure) {
       const reader = this.failureWatcher;
       const stalled = reader?.isStalled() === true;
@@ -1341,7 +1341,9 @@ export class PlayerEngine {
     const hls = this.hls;
     if (this.stopped || !hls || !this.stallWatch) return;
     const isDue = !this.video.paused || hls.levels.length === 0 || (this.viewerPaused && !this.hasPicture);
-    if (late || this.hiding || !isDue) {
+    // While a break is hidden, the stream has to go on behind it, or the break's end is never seen: hls.js asks for
+    // ever, as its fatal errors come too far apart to use up the restarts.
+    if (late || this.hiding?.afterFailure || (!this.hiding && !isDue)) {
       this.stallWatch.startAgain(now);
       return;
     }

@@ -195,6 +195,8 @@ All notable changes to Lurk are listed here. The format follows
   window, the player blamed the ad blocker or loaded without end. It now asks Twitch again and plays the
   channel's new broadcast, if there is one, or says that the channel is offline. It does so, too, when the
   stream ended in the middle of a hidden ad break, which stayed hidden for ever.
+- When the connection to a stream was lost during a hidden ad break, the break stayed hidden for ever.
+  The error screen now comes after about 40 seconds; a stream that is back sooner goes on by itself.
 - The last changes and up to 30 seconds of watch time were lost when Windows shut down, restarted or
   logged off with Lurk open; Lurk now saves them first (not checked on Windows by hand). A change that
   could not be saved is tried again when Lurk quits.

@@ -1461,6 +1461,46 @@ describe('an ad break that Twitch marks only after its segments were read', () =
   }
 });
 
+describe('a hidden break whose stream is lost', () => {
+  beforeEach(() => {
+    ad = (seconds) => seconds >= 100 && seconds < 160;
+    secondSource = false;
+    // Each fails so late that the fatal errors come too far apart to use up the restarts, as with Twitch's variants.
+    playlistTakes = () => (now() > 135 ? 8000 : 0);
+    watch();
+  });
+
+  it('ends in the error screen, although hls.js would ask for ever', async () => {
+    playlistAnswer = () => (now() > 135 ? null : 200);
+    const told = await play('live', 400);
+    expect(causes(told)).toEqual(['hide', 'playlistUnreadable']);
+    expect(told[1]!.at).toBeGreaterThan(165);
+    expect(told[1]!.at).toBeLessThan(190);
+  });
+
+  it('goes on once the stream is back in time', async () => {
+    playlistAnswer = () => (now() > 135 && now() < 160 ? null : 200);
+    expect(causes(await play('live', 400))).toEqual(['hide', 'resume']);
+  });
+
+  it('starts anew when the stream comes back after hls.js was given up', async () => {
+    playlistAnswer = () => (now() > 135 && now() < 172 ? null : 200);
+    expect(causes(await play('live', 400))).toEqual(['hide', 'resume']);
+  });
+
+  it('is waited for however long it lasts while its playlist goes on', async () => {
+    ad = (seconds) => seconds >= 100 && seconds < 280;
+    expect(causes(await play('live', 400))).toEqual(['hide', 'resume']);
+  });
+
+  it('is not lost because the last segment before it never came', async () => {
+    ad = (seconds) => seconds >= 100 && seconds < 280;
+    playlistTakes = () => 0;
+    segment = (seconds) => (seconds > 90 && seconds < 280 ? 'silence' : 200);
+    expect(causes(await play('live', 400))).toEqual(['hide', 'resume']);
+  });
+});
+
 describe('a stream nobody can see', () => {
   beforeEach(watch);
 

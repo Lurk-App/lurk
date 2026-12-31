@@ -1232,13 +1232,11 @@ test('a break hidden after a failure whose stream can no longer be read ends in 
   // From now on the first source's playlists get no answer: read on in the background, it can no
   // longer be read. After 10 s the break ends in the error screen (unlike macOS, which stays
   // hidden): a playback failure, so the title and "Erneut versuchen" alone (D9). Without the
-  // failure before, hls.js would still be loading the hidden stream: its requests would go
-  // unanswered too, it would ask them again, be started again twice in 30 s, and only its next
-  // failure would keep the break hidden after a failure – which this rule would then end in the
-  // error screen as well, only later, so the 10 s could not be checked here.
+  // failure before, which hls.js now and then gets over (2026-12-31), the hidden stream counts as lost only
+  // once its playlist has stood for 30 s, and the 10 s follow.
   const lostAt = await setFault('lost', 'embed');
   const failed = page.getByText(player.failedTitle);
-  await expect(failed).toBeVisible({ timeout: 30_000 });
+  await expect(failed).toBeVisible({ timeout: 50_000 });
   const shownAt = await app.evaluate(() => Date.now());
   expect(shownAt - lostAt, 'not before the reads failed for 10 s').toBeGreaterThanOrEqual(9_500);
   await expect(errorText()).toHaveCount(0);
