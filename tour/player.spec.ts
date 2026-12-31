@@ -276,20 +276,22 @@ test('the chat connects, shows messages and emotes as images', async () => {
   const panel = page.getByRole('complementary', { name: chat.title });
   await expect(panel).toBeVisible();
   await expect(panel.getByRole('img', { name: chat.connected })).toBeVisible({ timeout: 20_000 });
-  await expect(panel.locator('.chat-row').first()).toBeVisible({ timeout: 30_000 });
-  // A busy chat shows emotes soon; each is an image with its name. A chat without any for a minute
-  // (a tournament's, CI 2026-11-24) says nothing about Lurk: the tour then watches the second
-  // channel's.
+  // A busy chat shows messages at once and emotes soon; each is an image with its name. A chat without any for
+  // a minute (a tournament's, CI 2026-11-24), or in which nobody writes for half a minute (CI 2026-12-31), says
+  // nothing about Lurk: the tour then watches the second channel's, which has to show both.
   test.setTimeout(240_000);
+  const row = panel.locator('.chat-row').first();
   const emote = panel.locator('img.chat-emote:not(.is-hidden), canvas.chat-emote').first();
-  const shown = await emote
-    .waitFor({ timeout: 60_000 })
+  const shown = await row
+    .waitFor({ timeout: 30_000 })
+    .then(() => emote.waitFor({ timeout: 60_000 }))
     .then(() => true)
     .catch(() => false);
   if (!shown) {
     await playFromSearch(page, twitch, second);
     await expect(panel.getByRole('img', { name: chat.connected })).toBeVisible({ timeout: 20_000 });
   }
+  await expect(row).toBeVisible({ timeout: 30_000 });
   await expect(emote).toBeVisible({ timeout: 60_000 });
   await expect(panel.getByText(chat.readOnly)).toBeVisible();
 });
