@@ -1441,6 +1441,26 @@ describe('a stream that ends in an ad break', () => {
   });
 });
 
+describe('an ad break that Twitch marks only after its segments were read', () => {
+  // The filter cuts them, whether the picture has loaded them or stands before them.
+  for (const [back, way] of [
+    [20, 'second source'],
+    [20, 'hide'],
+    [12, 'hide'],
+    [6, 'hide'],
+  ] as const) {
+    it(`does not leave the picture standing without a word: ${back} s of it, ${way}`, async () => {
+      secondSource = way !== 'hide';
+      ad = (seconds, session) =>
+        (way === 'hide' || session === 'channel-primary') && now() >= 100 && seconds >= 100 - back && seconds < 160;
+      const told = await play('live', 200);
+      expect(causes(told)).toEqual(way === 'hide' ? ['hide', 'resume'] : [way]);
+      // The picture is about 26 s behind this clock.
+      near(told[0]!.at, 126 - back);
+    });
+  }
+});
+
 describe('a stream nobody can see', () => {
   beforeEach(watch);
 

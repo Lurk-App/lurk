@@ -161,6 +161,15 @@ describe('when a break began', () => {
     expect(breakStart.date).toBe(null);
   });
 
+  it('moves back when segments read as content turn out to be ads, with or without a new one', () => {
+    expect(after(['cccc', 0], ['ccaa', 0], ['caaa', 1])).toEqual([null, 4, 4]);
+    expect(after(['cccccc', 0], ['ccaaaa', 1])).toEqual([null, 6]);
+    // Also after an earlier break, whose ads the playlist still has.
+    expect(after(['aacccc', 0], ['aaccaa', 0], ['accaaa', 1])).toEqual([0, 8, 8]);
+    // Its beginning has left the playlist.
+    expect(after(['cccc', 0], ['ccaa', 0], ['aaaa', 3])).toEqual([null, 4, 4]);
+  });
+
   it('may lie so far ahead that the break is over before the picture is there', () => {
     // From 8 to 38 s, and the picture is `behind` seconds behind the clock, which says 20 s.
     const over = (behind: number, adDuration: number | null = 30) =>

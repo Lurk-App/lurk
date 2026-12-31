@@ -28,7 +28,8 @@ export interface WatchedPlaylist {
 /**
  * When the ad break at the live edge of what plays began (ms since epoch), from each of its playlists as it is read: at
  * the end of the last real content. The playlist itself soon no longer says, as it reaches back 30 s only, and the
- * picture of a viewer who had paused may be further behind.
+ * picture of a viewer who had paused may be further behind. Segments may also turn out to be ads after they were read as
+ * content: the break then began there, and the filter cuts them, so the picture would wait before a later start.
  */
 export class BreakStart {
   /** The newest break's; null before the first one, and without dates. */
@@ -46,6 +47,11 @@ export class BreakStart {
       this.inBreak = isAd;
       this.readUntil = end;
     }
+    const lastContent = segments.findLastIndex((segment) => !segment.isAd);
+    const begun = segments[lastContent + 1]?.programDate ?? null;
+    if (begun === null) return;
+    this.date = this.inBreak && this.date !== null ? Math.min(this.date, begun) : begun;
+    this.inBreak = true;
   }
 }
 
