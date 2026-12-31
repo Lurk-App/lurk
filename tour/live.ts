@@ -602,6 +602,29 @@ export async function chooseQuality(app: ElectronApplication, page: Page, label:
   return listed;
 }
 
+/** How far the stream's picture is from the end of the stream (s), as hls.js knows it. */
+export const behindLive = (page: Page): Promise<number> =>
+  page
+    .locator('video.stage-video:not(.stage-clip)')
+    .evaluate((element: HTMLVideoElement) => element.seekable.end(0) - element.currentTime);
+
+/**
+ * After a pause of the viewer's the stream goes on where it stood, behind live by as long as the pause was, and a
+ * break is acted on only when the picture reaches it. So a step that paused puts the picture back to where it was,
+ * `before` seconds behind: the next step's break is then as near as ever.
+ */
+export async function backToLive(page: Page, before: number): Promise<void> {
+  expect(await behindLive(page), 'behind live by the pause').toBeGreaterThan(before + 20);
+  await page.locator('video.stage-video:not(.stage-clip)').evaluate((element: HTMLVideoElement, before) => {
+    element.currentTime = element.seekable.end(0) - before;
+  }, before);
+  const time = () =>
+    page.locator('video.stage-video:not(.stage-clip)').evaluate((e: HTMLVideoElement) => e.currentTime);
+  const from = await time();
+  await expect.poll(time, { timeout: 20_000, message: 'the stream plays on near live' }).toBeGreaterThan(from + 2);
+  expect(await behindLive(page), 'near live again').toBeLessThan(before + 10);
+}
+
 /**
  * The stream's picture-in-picture, as the page sees it: whether the stream's video holds the window,
  * whether any element does, and how often the video it was last entered on has left it since.

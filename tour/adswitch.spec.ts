@@ -20,6 +20,8 @@ import type { BrowseStream } from '../src/shared/browse';
 import type { ChannelRef } from '../src/shared/models';
 import {
   askAgain,
+  backToLive,
+  behindLive,
   chooseQuality,
   enterPictureInPicture,
   filterFailedOnly,
@@ -533,6 +535,7 @@ test('a stream the viewer has paused stays so through a break with another chann
   const adSegments = async () => (await page.evaluate(() => window.lurk.blocker.state())).totals.adSegments;
   await favouriteClear();
   const before = await adSegments();
+  const behind = await behindLive(page);
   await video().evaluate((element: HTMLVideoElement) => element.pause());
   const stood = await media();
   await planAd(primary.login, 20);
@@ -550,6 +553,7 @@ test('a stream the viewer has paused stays so through a break with another chann
   await expect(banners()).not.toContainText(detourPrefix());
   expect((await media()).source, 'the stream as it was attached').toBe(stood.source);
   expect(await adSegments(), 'the filter had the break to take out').toBeGreaterThan(before);
+  await backToLive(page, behind);
 });
 
 test('the shield while B shows plays B again and keeps it, with the chat note', async () => {

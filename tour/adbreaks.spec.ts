@@ -23,6 +23,8 @@ import enCommon from '../locales/en/common.json' with { type: 'json' };
 import enPlayer from '../locales/en/player.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
 import {
+  backToLive,
+  behindLive,
   chooseQuality,
   enterPictureInPicture,
   filterFailedOnly,
@@ -450,8 +452,7 @@ test('a stream that stood still unseen goes on at the live edge, and a break mea
       if (unseen) element.pause();
       else void element.play();
     }, unseen);
-  /** How far the picture is from the end of the stream, as hls.js knows it. */
-  const behind = () => video().evaluate((element: HTMLVideoElement) => element.seekable.end(0) - element.currentTime);
+  const behind = () => behindLive(page);
   await twitchAdsOver();
   const before = { behind: await behind(), breaks: (await blockerTotals()).adBreaks };
   await setUnseen(true);
@@ -473,7 +474,7 @@ test('a stream the viewer has paused stays so through a break, without a notice'
   test.setTimeout(300_000);
   const isPaused = () => video().evaluate((element: HTMLVideoElement) => element.paused);
   await twitchAdsOver();
-  const before = { source: await videoSource(), ...(await blockerTotals()) };
+  const before = { source: await videoSource(), behind: await behindLive(page), ...(await blockerTotals()) };
   await video().evaluate((element: HTMLVideoElement) => element.pause());
   const stood = await currentTime();
   await planAd('all', 20);
@@ -493,6 +494,7 @@ test('a stream the viewer has paused stays so through a break, without a notice'
   expect(after.adBreaks, 'breaks counted').toBe(before.adBreaks);
   expect(after.adSegments, 'ad segments taken out').toBeGreaterThan(before.adSegments);
   expect(await videoSource(), 'the stream as it was attached').toBe(before.source);
+  await backToLive(page, before.behind);
 });
 
 test('with ads only in the first session, the stream goes on from the second source', async () => {
