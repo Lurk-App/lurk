@@ -11,8 +11,11 @@ export class FakeWindow extends EventEmitter {
   /** Channel and value of every message to its page. */
   sent: unknown[][] = [];
   private destroyed = false;
+  /** It closes: its page is gone, and 'closed' is still to come. */
+  pageGone = false;
   readonly webContents = Object.assign(new EventEmitter(), {
     send: (...message: unknown[]) => void this.sent.push(message),
+    isDestroyed: () => this.destroyed || this.pageGone,
   });
 
   constructor(readonly options: BrowserWindowConstructorOptions) {

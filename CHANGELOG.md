@@ -170,6 +170,7 @@ All notable changes to Lurk are listed here. The format follows
   that the import failed. JSON with a byte order mark, as Windows' editor can write it, is read as JSON.
 - Closed while the settings were open, the main window did not come back when Lurk was started once more,
   nor on macOS with a click on the Dock icon.
+- Started once more in the moment one of its windows closed, Lurk could fail instead of opening it again.
 - After a tag was chosen or removed with the keyboard, nothing had the focus; now it goes to the
   capsule's × and back to the field.
 - In English, three buttons in the settings were capitalised unlike the others ("Reset watch time …").
