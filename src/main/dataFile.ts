@@ -5,6 +5,8 @@
 // - Readable, but Lurk would leave something out: the first write copies the original first.
 // - The file is there and cannot be read, or is a link whose target is not there now: nothing is written
 //   to it in this session. (The macOS app begins empty there and writes over it.)
+// - A save fails (a full disk, a locked file, no right to write): the old file stays, the text is tried
+//   again a few seconds later, with the next change and when Lurk quits. The second failure is told.
 // The copies stay until the user deletes the history, which can still stand in those of library.json.
 
 import { app } from 'electron';
@@ -53,6 +55,12 @@ export interface CopiesDeleted {
   left: string[];
 }
 
+/**
+ * A failed save is tried again this much later, once: what holds a file for a moment (a virus scanner, a
+ * backup) is gone by then, and a notice from the start has left the window (7 s), so none cuts it short.
+ */
+const secondTryMs = 8000;
+
 export class DataFile {
   private isBlocked = false;
   /** The original holds something the next write would drop: copy it first. */
@@ -67,6 +75,14 @@ export class DataFile {
   private turn = 0;
   /** A save up to this turn is older than what saveSync() wrote. */
   private overtaken = 0;
+  /**
+   * Whether the saves work. After the first that fails, the second try is awaited ('waiting') and made
+   * ('retrying'); when that fails too, the user is told, and it is 'lasting'. Any success ends it.
+   */
+  private trouble: 'none' | 'waiting' | 'retrying' | 'lasting' = 'none';
+  private retryTimer: NodeJS.Timeout | undefined;
+  /** The turn of the second try, once it is made. */
+  private secondTry = 0;
 
   constructor(private readonly id: DataFileId) {}
 
@@ -78,6 +94,14 @@ export class DataFile {
   /** The file is there but could not be read: nothing is written to it in this session. */
   get blocked(): boolean {
     return this.isBlocked;
+  }
+
+  /**
+   * The last save failed: what the user changed since is only in memory. Never while the file is blocked,
+   * as nothing is saved then.
+   */
+  get failing(): boolean {
+    return this.trouble !== 'none';
   }
 
   /** What the file holds, or null: no file yet, set aside, or blocked. Once, at the start. */
@@ -119,7 +143,10 @@ export class DataFile {
     });
   }
 
-  /** Writes a store's state. A failure is logged; the text is tried again by flush(). */
+  /**
+   * Writes a store's state. A failure is logged; the newest text is tried again once after a few seconds,
+   * and by flush(). When the second try fails too, the window says so (dataNotices.ts).
+   */
   save(text: string): void {
     if (this.isBlocked) return;
     this.unsaved = text;
@@ -186,6 +213,7 @@ export class DataFile {
       writeFileAtomicSync(this.path, text);
       this.overtaken = ++this.turn;
       this.unsaved = null;
+      this.recovered();
     } catch (error) {
       console.error(`Could not save ${this.name}`, error);
       this.save(text);
@@ -230,13 +258,41 @@ export class DataFile {
       this.copyOriginal();
       await writeFileAtomic(this.path, text, () => turn > this.overtaken);
       if (turn === this.turn) this.unsaved = null;
+      this.recovered();
       return true;
     } catch (error) {
       // What saveSync() overtook has nothing left to save.
       if (turn <= this.overtaken) return true;
       console.error(`Could not save ${this.name}`, error);
+      this.failed(turn);
       return false;
     }
+  }
+
+  /**
+   * Changes that fail while the second try is awaited neither put it off nor count as one, nor does one
+   * still being written when it is made.
+   */
+  private failed(turn: number): void {
+    if (this.trouble === 'none') {
+      this.trouble = 'waiting';
+      this.retryTimer = setTimeout(() => {
+        this.trouble = 'retrying';
+        this.secondTry = this.turn + 1;
+        // By now perhaps newer than the text that failed.
+        if (this.unsaved !== null) this.save(this.unsaved);
+      }, secondTryMs);
+    } else if (this.trouble === 'retrying' && turn >= this.secondTry) {
+      this.trouble = 'lasting';
+      dataNotices.report({ file: this.id, kind: 'unsaved' }, this.path);
+    }
+  }
+
+  private recovered(): void {
+    if (this.trouble === 'none') return;
+    clearTimeout(this.retryTimer);
+    this.trouble = 'none';
+    dataNotices.saved(this.id);
   }
 
   private block(reason: unknown): void {

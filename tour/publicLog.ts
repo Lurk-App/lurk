@@ -20,6 +20,16 @@ import type {
 /** The annotation that vouches for a message built from values (publicText in live.ts). */
 export const publicTextType = 'public text';
 
+/**
+ * The hosts a server of the tour's own (server.ts) was asked for, for a message that goes into the public log. Only for
+ * steps that lead every host to this computer and give Lurk no real channel: elsewhere a host can be anyone's. The
+ * hosts alone, as an address, a header or a body can hold a name.
+ */
+export function hostsOf(asked: readonly { host: string }[]): string {
+  const hosts = asked.map(({ host }) => (/^[a-z\d.-]+$/.test(host) ? host : 'no host name'));
+  return [...new Set(hosts)].join(', ') || 'none';
+}
+
 /** The tour's files, and all their code. */
 export type TourCode = { files: string[]; code: string };
 

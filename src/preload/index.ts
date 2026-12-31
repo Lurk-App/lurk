@@ -65,6 +65,10 @@ const api: LurkApi = {
     retry: () => void ipcRenderer.invoke(Channel.followsRetry),
     close: () => void ipcRenderer.invoke(Channel.followsClose),
   },
+  licences: {
+    openSource: () => void ipcRenderer.invoke(Channel.licencesOpenSource),
+    openChromium: () => void ipcRenderer.invoke(Channel.licencesOpenChromium),
+  },
   library: {
     get: () => ipcRenderer.invoke(Channel.libraryGet),
     onChange: (listener) => subscribe<LibraryState>(Channel.libraryChanged, listener),
@@ -81,6 +85,7 @@ const api: LurkApi = {
   },
   data: {
     notices: () => ipcRenderer.invoke(Channel.dataNotices),
+    onNotice: (listener) => subscribe<void>(Channel.dataNoticesChanged, listener),
     state: () => ipcRenderer.invoke(Channel.dataState),
     showInFolder: (target) => void ipcRenderer.invoke(Channel.dataShowInFolder, target),
   },

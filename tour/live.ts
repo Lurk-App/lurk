@@ -24,7 +24,9 @@ const german = async (page: Page) => (await page.evaluate(() => document.documen
 /**
  * Vouches for a check's message that is built from values: GitHub's public log prints a message only if it
  * stands in quotes in the tour's code or came through here (publicLog.ts). For numbers, times and words of
- * Lurk's or the tour's own – never for a name, a title, an address or anything else from Twitch.
+ * Lurk's or the tour's own – never for a name, a title, an address or anything else from Twitch. The one
+ * exception is hostsOf (publicLog.ts), only in steps that lead every host to this computer and know no
+ * real channel.
  */
 export function publicText(text: string): string {
   test.info().annotations.push({ type: publicTextType, description: text });
@@ -474,7 +476,7 @@ const adAllowance = 200_000;
  * the wait fails at once: a press would hide a failure of Lurk's. With `filterHolds` it also fails at once
  * when Lurk says that its filter failed: the picture that comes then is unfiltered.
  */
-async function pictureRuns(
+export async function pictureRuns(
   page: Page,
   twitch: TwitchNotes,
   channel: string | null,
@@ -598,6 +600,29 @@ export async function chooseQuality(app: ElectronApplication, page: Page, label:
   // The bar's button keeps the focus after the click, and focus keeps the bar open.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   return listed;
+}
+
+/** How far the stream's picture is from the end of the stream (s), as hls.js knows it. */
+export const behindLive = (page: Page): Promise<number> =>
+  page
+    .locator('video.stage-video:not(.stage-clip)')
+    .evaluate((element: HTMLVideoElement) => element.seekable.end(0) - element.currentTime);
+
+/**
+ * After a pause of the viewer's the stream goes on where it stood, behind live by as long as the pause was, and a
+ * break is acted on only when the picture reaches it. So a step that paused puts the picture back to where it was,
+ * `before` seconds behind: the next step's break is then as near as ever.
+ */
+export async function backToLive(page: Page, before: number): Promise<void> {
+  expect(await behindLive(page), 'behind live by the pause').toBeGreaterThan(before + 20);
+  await page.locator('video.stage-video:not(.stage-clip)').evaluate((element: HTMLVideoElement, before) => {
+    element.currentTime = element.seekable.end(0) - before;
+  }, before);
+  const time = () =>
+    page.locator('video.stage-video:not(.stage-clip)').evaluate((e: HTMLVideoElement) => e.currentTime);
+  const from = await time();
+  await expect.poll(time, { timeout: 20_000, message: 'the stream plays on near live' }).toBeGreaterThan(from + 2);
+  expect(await behindLive(page), 'near live again').toBeLessThan(before + 10);
 }
 
 /**

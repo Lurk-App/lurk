@@ -18,6 +18,7 @@ import {
 } from '../src/shared/dataFiles';
 import { readLibrary, watchTimeLimit, type LibraryState } from '../src/shared/library';
 import { defaultSettings, normalizeSettings, readSettings } from '../src/shared/settings';
+import { allowSaves, canRefuse, refuseSaves } from './refusals';
 
 const electron = vi.hoisted(() => ({
   folder: '',
@@ -64,6 +65,9 @@ const flushed = expect.objectContaining({ flush: true });
 /** The files a start kept: "library-unlesbar-…", "library-sicherung-…". */
 const kept = (word: 'unlesbar' | 'sicherung') => files().filter((name) => name.includes(`-${word}-`));
 
+type Stores = Record<'libraryStore' | 'settingsStore' | 'blocker', { flush(): Promise<void> }>;
+const started: Stores[] = [];
+
 /** Lurk starts: nothing is in memory, the data folder is as it was left. */
 async function start() {
   vi.resetModules();
@@ -73,6 +77,7 @@ async function start() {
   const { settingsStore } = await import('../src/main/settingsStore');
   const { blocker } = await import('../src/main/blocker');
   const { showInFolder } = await import('../src/main/showInFolder');
+  started.push({ libraryStore, settingsStore, blocker });
   return { DataFile, dataNotices, libraryStore, settingsStore, blocker, showInFolder };
 }
 
@@ -108,7 +113,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
   for (const mocked of [
     lurk.readdirSync,
@@ -120,9 +125,12 @@ afterEach(() => {
     lurk.writeFile,
   ])
     vi.mocked(mocked as typeof lurk.rename).mockReset();
+  allowSaves(electron.folder);
+  // An empty folder takes everything: no save that failed is tried again in the next test's folder.
+  for (const name of files()) fs.rmSync(inFolder(name), { recursive: true, force: true });
+  await Promise.all(started.splice(0).flatMap((stores) => Object.values(stores).map((store) => store.flush())));
   vi.mocked(console.warn).mockRestore();
   vi.mocked(console.error).mockRestore();
-  fs.chmodSync(electron.folder, 0o755);
   fs.rmSync(electron.folder, { recursive: true, force: true });
 });
 
@@ -202,6 +210,15 @@ describe('a start with files that are in order', () => {
 
     settingsStore.update({ privacy: { saveHistory: false } });
     await vi.waitFor(() => expect(text('settings.json')).toContain('"saveHistory": false'));
+  });
+
+  it('keeps counting watch time with the history switched off, as the macOS app does', async () => {
+    const { libraryStore, settingsStore } = await start();
+    settingsStore.update({ privacy: { saveHistory: false } });
+    libraryStore.record({ ...view('10'), target: { kind: 'vod', id: '10' } });
+    libraryStore.addWatchTime('1', 5);
+    await libraryStore.flush();
+    expect(stored()).toEqual({ subscriptions: [], history: [], progress: {}, watchTime: { '1': 5 } });
   });
 });
 
@@ -756,6 +773,421 @@ describe('a write that fails', () => {
     expect(next.blocker.state().user.text).toBe('! a\n||neu.example^');
     expect(next.dataNotices.take()).toEqual([]);
   });
+});
+
+describe('a save that fails is tried again, and then the window says so', () => {
+  /** Lurk's own clock stands still until the test moves it; the files and the 50 ms of a lock run on. */
+  const holdClock = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  /** Waits for what Lurk writes meanwhile. */
+  async function until(check: () => void): Promise<void> {
+    const end = performance.now() + 5000;
+    for (;;) {
+      try {
+        return check();
+      } catch (error) {
+        if (performance.now() > end) throw error;
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+  }
+  /** Moves the clock; `failures` saves then fail, one after the other. */
+  async function pass(ms: number, failures = 0): Promise<void> {
+    vi.mocked(console.error).mockClear();
+    vi.advanceTimersByTime(ms);
+    await until(() => expect(console.error).toHaveBeenCalledTimes(failures));
+  }
+  const retryMs = 8000;
+  const volume = () => normalizeSettings(JSON.parse(text('settings.json'))).player.volume;
+  /** Each store with a file of its own there, a change of it, and how long the store waits with it. */
+  const saves = [
+    ['library', 1500, ({ libraryStore }: Started) => libraryStore.unsubscribe('2')],
+    ['settings', 0, ({ settingsStore }: Started) => void settingsStore.update({ player: { volume: 0.2 } })],
+    ['blockerTotals', 2000, ({ blocker }: Started) => blocker.record({ kind: 'switch', channel: 'Gronkh' })],
+  ] as const satisfies [DataFileId, number, (app: Started) => void][];
+  type Started = Awaited<ReturnType<typeof start>>;
+  /** The stores whose last save failed. */
+  const failing = ({ libraryStore, settingsStore, blocker }: Started) =>
+    Object.entries({ libraryStore, settingsStore, blocker }).flatMap(([name, store]) => (store.failing ? [name] : []));
+  /** The files that hold something else than before. */
+  const changed = (before: Buffer[]) => files().filter((name, index) => !bytes(name).equals(before[index]!));
+
+  async function startWithFiles() {
+    put('library.json', fileText(library));
+    put('settings.json', fileText(defaultSettings));
+    put('werbeblocker.json', fileText(emptyTotals));
+    put('eigene-filter.txt', '||alt.example^');
+    const app = await start();
+    app.settingsStore.get();
+    app.libraryStore.get();
+    app.blocker.load();
+    const announced = vi.fn();
+    app.dataNotices.onReport(announced);
+    holdClock();
+    return { ...app, announced };
+  }
+
+  it.runIf(canRefuse).each(saves)('%s: the second try saves it, and nobody hears of it', async (file, wait, change) => {
+    const app = await startWithFiles();
+    const before = files().map(bytes);
+    refuseSaves(electron.folder);
+    change(app);
+    await pass(wait, 1);
+    expect(files().map(bytes)).toEqual(before);
+
+    allowSaves(electron.folder);
+    await pass(retryMs - 1);
+    expect(files().map(bytes)).toEqual(before);
+    vi.advanceTimersByTime(1);
+    // Nothing is left to try once it is saved.
+    await until(() => expect(vi.getTimerCount()).toBe(0));
+    await until(() => expect(failing(app)).toEqual([]));
+    expect(files()).toEqual(['eigene-filter.txt', 'library.json', 'settings.json', 'werbeblocker.json']);
+    expect(changed(before)).toEqual([dataFileNames[file]]);
+    expect(app.announced).not.toHaveBeenCalled();
+    expect(app.dataNotices.take()).toEqual([]);
+  });
+
+  it.runIf(canRefuse).each(saves)('%s: when that fails too, the window hears it once', async (file, wait, change) => {
+    const app = await startWithFiles();
+    const { dataNotices, announced } = app;
+    const before = files().map(bytes);
+    refuseSaves(electron.folder);
+    change(app);
+    await pass(wait, 1);
+    expect(announced).not.toHaveBeenCalled();
+    await pass(retryMs, 1);
+    expect(announced).toHaveBeenCalledOnce();
+    expect(dataNotices.take()).toEqual([{ file, kind: 'unsaved' }]);
+    await app.showInFolder({ kind: 'notice' });
+    expect(electron.showItemInFolder.mock.calls).toEqual([[inFolder(dataFileNames[file])]]);
+
+    // No third try by itself. The next changes fail without a word, and what was saved before is untouched.
+    await pass(60_000);
+    expect(vi.getTimerCount()).toBe(0);
+    await app.libraryStore.flush();
+    await app.settingsStore.flush();
+    await app.blocker.flush();
+    expect(files().map(bytes)).toEqual(before);
+    expect(announced).toHaveBeenCalledOnce();
+    expect(dataNotices.take()).toEqual([]);
+  });
+
+  it.runIf(canRefuse)('says it once a session, also when it worked in between', async () => {
+    const { libraryStore, dataNotices, announced } = await startWithFiles();
+    expect(libraryStore.failing).toBe(false);
+    refuseSaves(electron.folder);
+    libraryStore.unsubscribe('2');
+    await pass(1500, 1);
+    expect(libraryStore.failing).toBe(true);
+    await pass(retryMs, 1);
+    expect(dataNotices.take()).toHaveLength(1);
+
+    // The disk is back: the next change saves all there is.
+    allowSaves(electron.folder);
+    libraryStore.subscribe([channel('7', 'carla')]);
+    await pass(1500);
+    await until(() => expect(logins(stored())).toEqual(['anna', 'carla']));
+    await until(() => expect(libraryStore.failing).toBe(false));
+
+    refuseSaves(electron.folder);
+    libraryStore.unsubscribe('7');
+    await pass(1500, 1);
+    await pass(retryMs, 1);
+    expect(libraryStore.failing).toBe(true);
+    expect(announced).toHaveBeenCalledOnce();
+    expect(dataNotices.take()).toEqual([]);
+    expect(logins(stored())).toEqual(['anna', 'carla']);
+  });
+
+  it.runIf(canRefuse)(
+    'keeps the changes made meanwhile: they neither put the second try off nor count as it',
+    async () => {
+      const { settingsStore, announced } = await startWithFiles();
+      refuseSaves(electron.folder);
+      settingsStore.update({ player: { volume: 0.1 } });
+      await pass(0, 1);
+      for (const volume of [0.2, 0.3]) {
+        vi.advanceTimersByTime(2000);
+        settingsStore.update({ player: { volume } });
+        await pass(0, 1);
+      }
+      expect(announced).not.toHaveBeenCalled();
+      allowSaves(electron.folder);
+      await pass(3999);
+      expect(volume()).toBe(defaultSettings.player.volume);
+      await pass(1);
+      await until(() => expect(volume()).toBe(0.3));
+
+      // One of them that can be saved ends it: nothing is written a second time.
+      refuseSaves(electron.folder);
+      settingsStore.update({ player: { volume: 0.4 } });
+      await pass(0, 1);
+      allowSaves(electron.folder);
+      settingsStore.update({ player: { volume: 0.5 } });
+      await until(() => expect(volume()).toBe(0.5));
+      await until(() => expect(vi.getTimerCount()).toBe(0));
+      vi.mocked(lurk.writeFile).mockClear();
+      await pass(retryMs);
+      expect(lurk.writeFile).not.toHaveBeenCalled();
+      expect(announced).not.toHaveBeenCalled();
+    },
+  );
+
+  it('a change still being written when the second try is due does not count as it, one behind it does', async () => {
+    const { settingsStore, dataNotices, announced } = await startWithFiles();
+    const full = failure('ENOSPC');
+    /** A first save fails; the next change is being written when the 8 s are up. Ends that write. */
+    const failAndHold = async (volume: number) => {
+      vi.mocked(lurk.writeFile).mockClear().mockRejectedValueOnce(full);
+      settingsStore.update({ player: { volume: 0.9 } });
+      await pass(0, 1);
+      let end = () => {};
+      vi.mocked(lurk.writeFile).mockImplementationOnce(() => new Promise((_, reject) => (end = () => reject(full))));
+      await pass(retryMs - 1);
+      settingsStore.update({ player: { volume } });
+      await until(() => expect(lurk.writeFile).toHaveBeenCalledTimes(2));
+      vi.advanceTimersByTime(1);
+      return () => end();
+    };
+    (await failAndHold(0.2))();
+    await until(() => expect(volume()).toBe(0.2));
+    await until(() => expect(settingsStore.failing).toBe(false));
+    expect(console.error).toHaveBeenCalledTimes(1);
+    expect(announced).not.toHaveBeenCalled();
+    expect(dataNotices.take()).toEqual([]);
+
+    // A newer change takes the second try's place, and fails like it.
+    const end = await failAndHold(0.3);
+    settingsStore.update({ player: { volume: 0.4 } });
+    vi.mocked(lurk.writeFile).mockRejectedValueOnce(full);
+    end();
+    await until(() => expect(console.error).toHaveBeenCalledTimes(2));
+    expect(announced).toHaveBeenCalledOnce();
+    expect(dataNotices.take()).toEqual([{ file: 'settings', kind: 'unsaved' }]);
+    expect(volume()).toBe(0.2);
+  });
+
+  it.runIf(canRefuse)('names every file that cannot be saved, when a second one follows the first', async () => {
+    const app = await startWithFiles();
+    const { libraryStore, settingsStore, dataNotices, announced, showInFolder } = app;
+    refuseSaves(electron.folder);
+    // At the same moment; the library waits 1.5 s with its save.
+    libraryStore.unsubscribe('2');
+    settingsStore.update({ player: { volume: 0.2 } });
+    await pass(0, 1);
+    await pass(1500, 1);
+    await pass(retryMs - 1500, 1);
+    expect(announced).toHaveBeenCalledTimes(1);
+    expect(dataNotices.take()).toEqual([{ file: 'settings', kind: 'unsaved' }]);
+    await pass(1500, 1);
+    // The new notice takes the first one's place in the window: it must not hide it.
+    expect(announced).toHaveBeenCalledTimes(2);
+    expect(dataNotices.take()).toEqual([
+      { file: 'library', kind: 'unsaved' },
+      { file: 'settings', kind: 'unsaved' },
+    ]);
+    await showInFolder({ kind: 'notice' });
+    expect(electron.showItemInFolder).toHaveBeenLastCalledWith(inFolder('library.json'));
+
+    // Both are saved again; a third one that fails then is alone.
+    allowSaves(electron.folder);
+    await Promise.all([libraryStore.flush(), settingsStore.flush()]);
+    refuseSaves(electron.folder);
+    app.blocker.record({ kind: 'switch', channel: 'Gronkh' });
+    await pass(2000, 1);
+    await pass(retryMs, 1);
+    expect(dataNotices.take()).toEqual([{ file: 'blockerTotals', kind: 'unsaved' }]);
+  });
+
+  it.runIf(canRefuse)('names one that fails for good again too, when another follows', async () => {
+    const { libraryStore, settingsStore, dataNotices, announced } = await startWithFiles();
+    const failSettings = async (volume: number) => {
+      refuseSaves(electron.folder);
+      settingsStore.update({ player: { volume } });
+      await pass(0, 1);
+      await pass(retryMs, 1);
+    };
+    await failSettings(0.1);
+    expect(dataNotices.take()).toEqual([{ file: 'settings', kind: 'unsaved' }]);
+    allowSaves(electron.folder);
+    await settingsStore.flush();
+    expect(settingsStore.failing).toBe(false);
+    // Once a session: nothing is said of it now.
+    await failSettings(0.2);
+    expect(announced).toHaveBeenCalledOnce();
+    libraryStore.unsubscribe('2');
+    await pass(1500, 1);
+    await pass(retryMs, 1);
+    expect(dataNotices.take()).toEqual([
+      { file: 'library', kind: 'unsaved' },
+      { file: 'settings', kind: 'unsaved' },
+    ]);
+  });
+
+  it.runIf(canRefuse).each([
+    [[], 'settings.json'],
+    [[{ file: 'userFilters', kind: 'blocked' }], 'eigene-filter.txt'],
+  ] as const)(
+    'comes before a file the start set aside, and after one it could not read (%j)',
+    async (blocked, shown) => {
+      put('library.json', 'broken');
+      put('settings.json', fileText(defaultSettings));
+      if (blocked.length > 0) fs.mkdirSync(inFolder('eigene-filter.txt'));
+      const { libraryStore, settingsStore, blocker, dataNotices, showInFolder } = await start();
+      settingsStore.get();
+      libraryStore.get();
+      blocker.load();
+      holdClock();
+      refuseSaves(electron.folder);
+      settingsStore.update({ player: { volume: 0.1 } });
+      await pass(0, 1);
+      await pass(retryMs, 1);
+      // No window has asked for those of the start yet.
+      expect(dataNotices.take()).toEqual([
+        ...blocked,
+        { file: 'settings', kind: 'unsaved' },
+        { file: 'library', kind: 'setAside' },
+      ]);
+      await showInFolder({ kind: 'notice' });
+      expect(electron.showItemInFolder.mock.calls).toEqual([[inFolder(shown)]]);
+    },
+  );
+
+  it.runIf(canRefuse)('waits for a window, and is dropped when the save works before one asks', async () => {
+    const { settingsStore, dataNotices, announced } = await startWithFiles();
+    const fail = async (volume: number) => {
+      refuseSaves(electron.folder);
+      settingsStore.update({ player: { volume } });
+      await pass(0, 1);
+      await pass(retryMs, 1);
+    };
+    await fail(0.1);
+    allowSaves(electron.folder);
+    await settingsStore.flush();
+    expect(volume()).toBe(0.1);
+    expect(dataNotices.take()).toEqual([]);
+    // Nobody has heard of it yet, so the next time is the first.
+    await fail(0.2);
+    expect(announced).toHaveBeenCalledTimes(2);
+    expect(dataNotices.take()).toEqual([{ file: 'settings', kind: 'unsaved' }]);
+  });
+
+  it('holds for a disk that is full for a moment, and for one that stays full', async () => {
+    const { settingsStore, dataNotices } = await startWithFiles();
+    const full = () =>
+      vi.mocked(lurk.writeFile).mockImplementationOnce(async (file) => {
+        fs.writeFileSync(file as string, '{"pri');
+        throw failure('ENOSPC');
+      });
+    full();
+    settingsStore.update({ player: { volume: 0.1 } });
+    await pass(0, 1);
+    await pass(retryMs);
+    await until(() => expect(volume()).toBe(0.1));
+    expect(dataNotices.take()).toEqual([]);
+    full();
+    full();
+    settingsStore.update({ player: { volume: 0.2 } });
+    await pass(0, 1);
+    await pass(retryMs, 1);
+    expect(dataNotices.take()).toEqual([{ file: 'settings', kind: 'unsaved' }]);
+    expect(volume()).toBe(0.1);
+    expect(files()).not.toContain('settings.json.tmp');
+  });
+
+  it.runIf(hasPermissions)('holds where the copy that has to be made first is refused', async () => {
+    const whole = fileText({ ...library, version: 2 });
+    put('library.json', whole);
+    const { libraryStore, dataNotices } = await start();
+    libraryStore.get();
+    holdClock();
+    refuseSaves(electron.folder);
+    libraryStore.unsubscribe('2');
+    await pass(1500, 1);
+    await pass(retryMs, 1);
+    expect(dataNotices.take()).toEqual([{ file: 'library', kind: 'unsaved' }]);
+    expect(files()).toEqual(['library.json']);
+    allowSaves(electron.folder);
+    await libraryStore.flush();
+    expect(text(kept('sicherung')[0]!)).toBe(whole);
+    expect(logins(stored())).toEqual(['anna']);
+  });
+
+  it('leaves a file alone that Lurk does not write: no try, and only the notice of the start', async () => {
+    for (const name of ['library.json', 'settings.json', 'werbeblocker.json']) fs.mkdirSync(inFolder(name));
+    const app = await start();
+    app.settingsStore.get();
+    app.libraryStore.get();
+    app.blocker.load();
+    holdClock();
+    expect(app.dataNotices.take().map(({ kind }) => kind)).toEqual(['blocked', 'blocked', 'blocked']);
+    for (const [, wait, change] of saves) {
+      change(app);
+      await pass(wait);
+    }
+    await pass(retryMs);
+    expect(app.dataNotices.take()).toEqual([]);
+    expect(failing(app)).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(files().map((name) => fs.readdirSync(inFolder(name)))).toEqual([[], [], []]);
+  });
+
+  it.runIf(canRefuse)('shows the file itself, not the one the start set aside', async () => {
+    put('library.json', 'broken');
+    const { libraryStore, dataNotices, showInFolder } = await start();
+    libraryStore.subscribe([channel('1', 'anna')]);
+    await libraryStore.flush();
+    expect(dataNotices.take()).toEqual([{ file: 'library', kind: 'setAside' }]);
+    holdClock();
+    refuseSaves(electron.folder);
+    libraryStore.unsubscribe('1');
+    await pass(1500, 1);
+    await pass(retryMs, 1);
+    expect(dataNotices.take()).toEqual([{ file: 'library', kind: 'unsaved' }]);
+    await showInFolder({ kind: 'notice' });
+    expect(electron.showItemInFolder.mock.calls).toEqual([[inFolder('library.json')]]);
+  });
+
+  it.runIf(canRefuse)('does not outlive the end: quitting saves at once, or leaves the old file', async () => {
+    const { settingsStore, libraryStore, announced } = await startWithFiles();
+    refuseSaves(electron.folder);
+    settingsStore.update({ player: { volume: 0.1 } });
+    await pass(0, 1);
+    // Lurk quits in the middle of the wait, and it still does not work.
+    await settingsStore.flush();
+    expect(volume()).toBe(defaultSettings.player.volume);
+    allowSaves(electron.folder);
+    await settingsStore.flush();
+    expect(volume()).toBe(0.1);
+    expect(vi.getTimerCount()).toBe(0);
+
+    // The same at the end of a Windows session.
+    refuseSaves(electron.folder);
+    libraryStore.unsubscribe('2');
+    await pass(1500, 1);
+    allowSaves(electron.folder);
+    libraryStore.flushSync();
+    expect(logins(stored())).toEqual(['anna']);
+    expect(libraryStore.failing).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(announced).not.toHaveBeenCalled();
+  });
+
+  it.runIf(canRefuse)(
+    'is not for the own filters: their tab hears it at once, and nothing stays to be saved',
+    async () => {
+      const { blocker, dataNotices } = await startWithFiles();
+      refuseSaves(electron.folder);
+      await expect(blocker.saveFilters('||neu.example^')).rejects.toThrow();
+      allowSaves(electron.folder);
+      await pass(retryMs);
+      await blocker.flush();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(dataNotices.take()).toEqual([]);
+      expect(text('eigene-filter.txt')).toBe('||alt.example^');
+      expect(blocker.state().user.text).toBe('||alt.example^');
+    },
+  );
 });
 
 describe('writes that meet', () => {

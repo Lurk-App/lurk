@@ -214,11 +214,8 @@ export class StallWatch {
     if (ahead >= playedOutSeconds) this.stoodAt = null;
     else this.stoodAt ??= now;
     if (this.end === null) return now - this.grewAt >= nothingArrivesMs ? 'playlistStalled' : null;
-    if (this.live) {
-      // A stream that is over has not failed, whatever becomes of its last segments.
-      if (this.ended) return null;
-      if (now - this.grewAt >= playlistStallMs) return 'playlistStalled';
-    }
+    // A stream that is over gets no new segment, and nothing is wrong. The last ones can still fail.
+    if (this.live && !this.ended && now - this.grewAt >= playlistStallMs) return 'playlistStalled';
     const slowMs = this.live ? 0 : loadingMs;
     // With more than 25 s still to be played the 20 s end last in any case, so nothing is late yet. When a
     // choice by hand finds that much loaded, hls.js even drops the segment on its way and asks for none until
@@ -280,6 +277,8 @@ export function retryUnanswered(
 export type FallbackStep =
   /** A failure while the break is already hidden: it stays hidden, its end read in the background. */
   | 'hideAfterFailure'
+  /** The stream is over: the page asks Twitch what the channel shows now. */
+  | 'over'
   /** Rung 1: the break at the live edge is hidden. */
   | 'hide'
   /** Rung 2: back to the first source, without the second from then on. */
@@ -307,16 +306,24 @@ export function fallbackStep(input: {
   showing: boolean;
   /** The stream's first source has an ad at its live edge. */
   primaryEdgeHasAd: boolean;
+  /** The playlist of what plays has its end tag. */
+  ended: boolean;
+  /** The stream's first source goes on: its playlist can be read and has no end tag. */
+  primaryGoesOn: boolean;
   /** Another rebuild after a failure is allowed (failureRebuilds). */
   rebuildsLeft: boolean;
 }): FallbackStep {
   if (!input.livePlayer) return 'fatal';
   if (input.hiding) return 'hideAfterFailure';
+  // Its last segments go soon after it ends: nothing failed, and nobody is to blame. The end of the second
+  // source's session alone is not the stream's.
+  if (input.ended && !input.showing && !input.primaryGoesOn) return 'over';
   if (!input.rebuildsLeft) return 'fatal';
   if (input.blockerOn && !input.showing && input.primaryEdgeHasAd) return 'hide';
   // While another channel shows, the second source is not what failed.
   if (input.onBackup && !input.showing) return 'primary';
-  if (input.filtering) return 'unfiltered';
+  // Nor is the filter, when that channel is over.
+  if (input.filtering && !input.ended) return 'unfiltered';
   if (input.showing) return 'leaveDetour';
   return 'fatal';
 }

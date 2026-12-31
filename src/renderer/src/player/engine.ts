@@ -30,6 +30,10 @@
 //   Twitch answered as data (shared/loadFailure.ts); the page translates it.
 // - A hidden break stays paused, however the stream is started meanwhile (a key, the
 //   picture-in-picture window, the system's media keys): on macOS nothing can resume it.
+// - A muted live stream nobody can see is paused by Chromium; it stays so, no ad break is looked for
+//   meanwhile, and the stream goes on at the live edge once the window is back (shared/unseenStream.ts).
+// - What the viewer has paused stays paused, also when it is attached anew: no ad break is avoided or hidden
+//   until the viewer plays it on (shared/viewerPause.ts; not so on macOS).
 // - "Nur Audio" (part 9a): hls.js leaves a master's audio-only variants out of its levels, so the
 //   stream's audio-only playlist is given to hls.js itself (shared/quality.ts, entryUrl), and the
 //   bar's menu comes from the master's variants (qualityMenu). Only the stream's first source plays
@@ -51,6 +55,8 @@ import { builtInFilterList, FilterEngine } from '@shared/filterEngine';
 import { HlsPruner, type PruneReport } from '@shared/hlsPruner';
 import {
   adStep,
+  BreakStart,
+  endsBeforeReached,
   freshForMs,
   newerDetourTitle,
   otherSourceIsClear,
@@ -99,6 +105,8 @@ import {
 import type { AdSwitchCandidate } from '@shared/library';
 import type { ChannelRef, PlaybackSource, PlayTarget } from '@shared/models';
 import { waitForPreroll } from '@shared/preroll';
+import { catchUpPosition } from '@shared/unseenStream';
+import { ViewerPause, type VideoMoment } from '@shared/viewerPause';
 
 export type { QualityLevel };
 
@@ -106,6 +114,8 @@ export interface EngineCallbacks {
   /** A pre-roll is being waited out; the expected end (ms) when Twitch announces it. */
   onPreroll(expectedEnd: number | null): void;
   onPlaying(): void;
+  /** The picture is there and stands, as the viewer has paused: no `onPlaying` follows until the viewer plays on. */
+  onStill?(): void;
   /**
    * The bar's quality menu (shared/quality.ts, qualityMenu: the stream's variants, "Nur Audio" last),
    * at every attach. Not while the ad-break switch shows another channel: the bar keeps the stream's
@@ -124,6 +134,11 @@ export interface EngineCallbacks {
    * viewer is in a video (s), also when that place never came; null for a live stream.
    */
   onFatal(cause: string, place: number | null): void;
+  /**
+   * The live stream has ended, and what is left of it can no longer be loaded or is an ad break: everything
+   * has stopped. `paused`: the viewer had paused it.
+   */
+  onOver?(paused: boolean): void;
   /**
    * The filter failed: what plays restarts unfiltered, and stays so for this player (the macOS app's
    * blockerFailed). The page hands it to the next player of the same target ("Erneut versuchen").
@@ -151,7 +166,7 @@ export interface EngineCallbacks {
    * automatic, audioOnlyLevel for "Nur Audio".
    */
   onChosenLevel?(index: number): void;
-  /** The stream is attached anew (a switch or a reload); `onPlaying` follows. */
+  /** The stream is attached anew (a switch or a reload); `onPlaying` follows, or `onStill`. */
   onReattach?(): void;
   /** The ad-break switch shows another subscribed channel (with its title); the break's expected end. */
   onDetour?(channel: AdSwitchCandidate, expectedEnd: number | null): void;
@@ -456,7 +471,11 @@ class PlaylistWatcher implements WatchedPlaylist {
   private timer: number | undefined;
   private stopped = false;
 
-  constructor(readonly url: string) {}
+  /** `onRead` is told after each read that got an answer. */
+  constructor(
+    readonly url: string,
+    private onRead?: () => void,
+  ) {}
 
   start(): this {
     void this.read();
@@ -470,6 +489,14 @@ class PlaylistWatcher implements WatchedPlaylist {
    */
   isUnreadable(now: number): boolean {
     return this.failingSince !== null && now - this.failingSince > freshForMs;
+  }
+
+  /**
+   * Its stream goes on: no end tag, and neither unreadable nor standing still for longer than such a
+   * playlist is trusted. One that has only just begun to be read counts as going on.
+   */
+  goesOn(now: number): boolean {
+    return !this.playlist?.ended && !this.isUnreadable(now) && !this.isStalled();
   }
 
   /** Its reads have seen no new segment for 30 s (the stall watchdog's rule, by the reads alone). */
@@ -500,7 +527,9 @@ class PlaylistWatcher implements WatchedPlaylist {
       // Unread: it turns stale and is not trusted.
       this.failingSince ??= asked;
     }
-    if (!this.stopped) this.timer = window.setTimeout(() => void this.read(), watchIntervalMs);
+    if (this.stopped) return;
+    this.timer = window.setTimeout(() => void this.read(), watchIntervalMs);
+    if (this.failingSince === null) this.onRead?.();
   }
 }
 
@@ -539,11 +568,20 @@ export class PlayerEngine {
   private watcher: PlaylistWatcher | null = null;
   /** The raw playlist of what plays (before the filter). */
   private raw: MediaPlaylist | null = null;
+  /** When its newest ad break began. */
+  private breakStart = new BreakStart();
   /**
    * A hidden break. `afterFailure`: hls.js has stopped (a failure at or during the break), so the
    * stream's playlist is read by `failureWatcher` and the stream plays anew when the break is over.
+   * `untold`: the viewer has paused, so the page hears of the break only once the viewer plays on.
    */
-  private hiding: { since: number; until: number | null; afterFailure?: true } | null = null;
+  private hiding: { since: number; until: number | null; afterFailure?: true; untold?: true } | null = null;
+  /** Whether the viewer has paused what plays, or the window, because nobody can see it. */
+  private viewerPause = new ViewerPause();
+  /** When the viewer last played on what the viewer had paused (ms since epoch). */
+  private playedOnAt = 0;
+  /** What is attached now has shown a picture. */
+  private hasPicture = false;
   private adTimer: number | undefined;
   /**
    * The filter failed for this player: nothing is pruned any more, while the rest of the blocker
@@ -641,18 +679,21 @@ export class PlayerEngine {
 
   /**
    * Opens a new session for the target, waits out a pre-roll (live), then plays. `unfiltered`: the
-   * filter failed in an earlier player of this target, and nothing is pruned (onFilterFailed). What
+   * filter failed in an earlier player of this target, and nothing is pruned (onFilterFailed). `paused`:
+   * the viewer had paused the earlier player (onOver), so only the first picture shows. What
    * Twitch answered instead of a playlist is thrown as a LoadError (the macOS app's TwitchAPI.master):
    * a live channel's 404 is `offline`, a 403 `restricted`, a master without variants `invalidResponse`.
    */
   async start(
     target: PlayTarget,
-    options: { startPosition?: number | null; channelId?: string | null; unfiltered?: boolean } = {},
+    options: { startPosition?: number | null; channelId?: string | null; unfiltered?: boolean; paused?: boolean } = {},
   ): Promise<void> {
     this.isVideo = target.kind === 'vod';
     this.target = target;
     this.channelId = options.channelId ?? null;
     this.unfiltered = options.unfiltered === true;
+    const paused = options.paused === true;
+    this.viewerPause = new ViewerPause(paused);
     // A video starts at its remembered position, else at its beginning – also one still being
     // recorded, which hls.js would otherwise treat as live and start at its end.
     if (this.isVideo) this.startPosition = options.startPosition ?? 0;
@@ -688,9 +729,12 @@ export class PlayerEngine {
         const result = await waitForPreroll(variant.url, {
           fetchText: playlistText,
           stop: () => this.destroyed,
-          onAd: (end) => this.callbacks.onPreroll(end),
+          // A viewer who has paused hears nothing of it, and no clip plays.
+          onAd: (end) => paused || this.callbacks.onPreroll(end),
         });
-        if (result.waitedSeconds !== null && !this.destroyed) this.callbacks.onPrerollDone?.(result.waitedSeconds);
+        if (result.waitedSeconds !== null && !this.destroyed && !paused) {
+          this.callbacks.onPrerollDone?.(result.waitedSeconds);
+        }
       }
     }
     if (this.destroyed) return;
@@ -863,6 +907,7 @@ export class PlayerEngine {
   goBack(): void {
     if (!this.showing) return;
     this.declined = true;
+    this.viewerPause.videoPlays(this.moment);
     this.returnToPrimary();
   }
 
@@ -917,10 +962,16 @@ export class PlayerEngine {
       noAlternative: this.noAlternative !== null,
       otherSourceClear: this.filters !== null && otherSourceIsClear(this.watcher, now),
       hiding: this.hiding !== null,
+      adStart: this.breakStart.date,
       playbackDate: this.showing ? null : playbackDate,
-      paused: this.video.paused,
       now,
     });
+    // While the viewer has paused, only the line that names the break's end changes, also when a channel is free now.
+    if (this.viewerPaused && step.action !== 'update' && step.action !== 'idle') {
+      const line = this.noAlternative;
+      if (line && 'until' in step) this.setNoAlternative({ until: step.until ?? line.until });
+      return false;
+    }
     switch (step.action) {
       case 'show':
         // Declined for this break: the blocker's part (or the ad itself) takes it.
@@ -950,12 +1001,16 @@ export class PlayerEngine {
     }
   }
 
-  private evaluateAds(): void {
-    if (this.stopped || !this.hls || !this.watchesBreaks) return;
+  /**
+   * `reached`: a break at the live edge counts as reached, wherever the picture stands. While the viewer has paused,
+   * nothing is done about breaks – but a stream that failed in one waits for its end (`afterFailure`).
+   */
+  private evaluateAds(reached = false): void {
+    if (this.stopped || !this.hls || !this.watchesBreaks || this.viewerPause.isHeld(this.moment)) return;
     const now = Date.now();
     // A break hidden after a failure ends in the error screen, rather than staying hidden for ever
     // (unlike macOS; see DESIGN.md), once its stream can no longer be read – or its playlist, read
-    // on, gets no new segment for 30 s (the stall watchdog's rule, which is off while hiding).
+    // on, gets no new segment for 30 s (the stall watchdog's rule, which is off once hls.js has stopped).
     if (this.hiding?.afterFailure) {
       const reader = this.failureWatcher;
       const stalled = reader?.isStalled() === true;
@@ -966,8 +1021,11 @@ export class PlayerEngine {
         return;
       }
     }
-    const playbackDate = this.hls.playingDate?.getTime() ?? null;
+    const place = this.hls.playingDate?.getTime() ?? null;
+    const playbackDate = reached || (place !== null && this.isTooLate(place, now)) ? null : place;
     if (this.evaluateSwitch(now, playbackDate) || !this.watchesAds) return;
+    const paused = this.viewerPaused;
+    if (paused && !this.hiding) return;
     // "Nur Audio" chosen while the second source plays: back to the first once its break is over.
     if (this.audioReturn && this.returnForAudio(now)) return;
     // The second source opens once the stream plays (as on macOS, in its resolution) – not again
@@ -978,23 +1036,28 @@ export class PlayerEngine {
     const step = adStep({
       hiding: this.hiding !== null,
       playing: this.streamPlaylist(),
-      other: this.watcher,
+      other: paused ? null : this.watcher,
+      adStart: this.breakStart.date,
       playbackDate,
-      paused: this.video.paused,
       now,
     });
     switch (step.action) {
       case 'hide':
-        this.hiding = { since: Date.now(), until: step.until };
-        this.video.pause();
-        this.callbacks.onAdHide?.(step.until);
-        break;
       case 'update': {
         // A missing estimate keeps the end already known (the macOS app's `?? hiddenAdUntil`).
         const until = step.until ?? this.hiding?.until ?? null;
-        if (this.hiding && until !== this.hiding.until) {
+        // The stream ended in the break: nothing comes after it, unless the other source still goes on.
+        // Not before the announced end: until then Twitch may well call the channel live, and the page
+        // asks only once.
+        if (this.streamPlaylist()?.ended && !this.watcher?.goesOn(now) && (until === null || now >= until)) {
+          this.fail(true);
+        } else if (!this.hiding) {
+          this.hiding = { since: now, until };
+          this.video.pause();
+          this.callbacks.onAdHide?.(until);
+        } else if (until !== this.hiding.until) {
           this.hiding.until = until;
-          this.callbacks.onAdUpdate?.(until);
+          if (!this.hiding.untold) this.callbacks.onAdUpdate?.(until);
         }
         break;
       }
@@ -1014,18 +1077,36 @@ export class PlayerEngine {
   }
 
   /**
+   * Nothing is filtered, and a break that ran when the viewer played on may be over before the picture, at `place`,
+   * reaches it: its ads would play. It is avoided or hidden at once, although what is loaded before it is lost.
+   */
+  private isTooLate(place: number, now: number): boolean {
+    const start = this.breakStart.date;
+    if (this.filtering || !this.raw || start === null || start > this.playedOnAt) return false;
+    return endsBeforeReached(this.raw, start, place, now);
+  }
+
+  /**
+   * After each playlist read, whichever: a hidden window without sound, as in a hidden break or in a muted
+   * picture-in-picture, has its timers run once a minute by Chromium, while the playlists go on. No break is to
+   * wait for the timer.
+   */
+  private lookAfterRead = (): void => {
+    if (this.hiding || document.hidden) this.evaluateAds();
+  };
+
+  /**
    * The break is over: on at the live edge (`play: false` when the caller switches the source). A
    * break hidden after a failure plays the stream anew – hls.js has stopped –, as the macOS app's
    * resumeAfterAd builds a new item; that counts as a rebuild after a failure.
    */
   private resume(play: boolean): void {
     if (!this.hiding) return;
-    const afterFailure = this.hiding.afterFailure === true;
-    const seconds = (Date.now() - this.hiding.since) / 1000;
+    const { since, afterFailure, untold } = this.hiding;
     this.hiding = null;
     this.failureWatcher?.stop();
     this.failureWatcher = null;
-    this.callbacks.onAdResume?.(seconds);
+    if (!untold) this.callbacks.onAdResume?.((Date.now() - since) / 1000);
     if (!play || !this.hls) return;
     if (afterFailure) {
       if (this.rebuilds.take()) this.playSession(this.source);
@@ -1034,7 +1115,20 @@ export class PlayerEngine {
     }
     const edge = this.hls.liveSyncPosition;
     if (edge !== null && Number.isFinite(edge)) this.video.currentTime = edge;
-    void this.video.play().catch(() => undefined);
+    this.play();
+  }
+
+  /** The viewer has paused the stream or video: nothing but the viewer plays it on (shared/viewerPause.ts). */
+  private get viewerPaused(): boolean {
+    return this.viewerPause.isPaused(this.moment);
+  }
+
+  /** Plays what is attached, unless the viewer has paused: then its first picture shows, and stands (onStill). */
+  private play(): void {
+    if (this.viewerPaused) return;
+    void this.video.play().catch(() => {
+      // Autoplay is allowed in Lurk's windows; if the system still refuses, the controls remain.
+    });
   }
 
   /** Opens the second Twitch session of the channel and reads it in the resolution that plays. */
@@ -1065,7 +1159,7 @@ export class PlayerEngine {
     const variant = other && this.watchesAds ? this.watchedVariant(other) : null;
     if (changedOnly && variant?.url === this.watcher?.url) return;
     this.watcher?.stop();
-    this.watcher = variant ? new PlaylistWatcher(variant.url).start() : null;
+    this.watcher = variant ? new PlaylistWatcher(variant.url, this.lookAfterRead).start() : null;
   }
 
   /**
@@ -1141,9 +1235,11 @@ export class PlayerEngine {
   private rebuild(url: string, options: { reattach: boolean; audio: boolean }): void {
     window.clearTimeout(this.recoveryTimer);
     this.notePlace();
+    this.viewerPause.startAnew(this.moment);
     this.hls?.destroy();
     this.hls = null;
     this.raw = null;
+    this.breakStart = new BreakStart();
     this.emptySince = null;
     this.pruners.clear();
     if (options.reattach) this.callbacks.onReattach?.();
@@ -1198,6 +1294,7 @@ export class PlayerEngine {
     if (this.isLivePlayer) {
       // What plays, as Twitch sent it: the breaks and the stall watchdog judge from this.
       this.raw = parseMedia(text, url);
+      this.breakStart.read(this.raw);
       const { mediaSequence, segments, ended } = this.raw;
       const inBreak = this.filtering && edgeHasAd(this.raw);
       this.stallWatch?.playlistRead(mediaSequence + segments.length, ended, Date.now(), inBreak);
@@ -1229,8 +1326,9 @@ export class PlayerEngine {
    * see playlistStallMs; hls.js would wait for ever), no playlist at all for 45 s, or segments that
    * were asked for and have not come for 45 s, once the picture has stood for 20 s (a video's segment
    * may take longer than that on a slow line, see nothingArrivesMs). Its clocks run only while the
-   * picture should move: not while paused (by the viewer or a hidden break) – before hls.js has a
-   * playlist, though, the video is paused only because nothing has started it yet –, and they start
+   * picture should move: not while paused (by the viewer, a hidden break or a window nobody can see) –
+   * before hls.js has a playlist, though, the video is paused only because nothing has started it yet, and
+   * the first picture of a new attach is to come for a viewer who has paused as well –, and they start
    * again after a late look (a window the system throttles, the computer asleep), when hls.js's own
    * requests were held back as well.
    */
@@ -1242,7 +1340,10 @@ export class PlayerEngine {
     this.notePlace();
     const hls = this.hls;
     if (this.stopped || !hls || !this.stallWatch) return;
-    if (late || this.hiding || (this.video.paused && hls.levels.length > 0)) {
+    const isDue = !this.video.paused || hls.levels.length === 0 || (this.viewerPaused && !this.hasPicture);
+    // While a break is hidden, the stream has to go on behind it, or the break's end is never seen: hls.js asks for
+    // ever, as its fatal errors come too far apart to use up the restarts.
+    if (late || this.hiding?.afterFailure || (!this.hiding && !isDue)) {
       this.stallWatch.startAgain(now);
       return;
     }
@@ -1296,6 +1397,18 @@ export class PlayerEngine {
     // Not FRAG_BUFFERED: hls.js has asked for the next segment before that gets here, and it reports a
     // segment without any media as buffered, too.
     hls.on(Hls.Events.BUFFER_APPENDED, () => stallWatch.segmentArrived());
+    // Once hls.js is done with this playlist.
+    hls.on(Hls.Events.LEVEL_UPDATED, () => queueMicrotask(this.lookAfterRead));
+    hls.on(Hls.Events.MEDIA_ATTACHING, () => {
+      this.hasPicture = false;
+      // The first time MANIFEST_PARSED plays it. Then it is a new media source after a failure, whether Lurk or
+      // hls.js itself asked for it, and that has paused the video. By itself hls.js plays on only what no 'pause'
+      // event had stopped: not what Chromium had paused unseen, nor a video that was over.
+      if (hls.levels.length === 0) return;
+      if (!this.hiding) this.play();
+      // The last word on a video's place, once hls.js has had its own: at a video's end it would begin at 0.
+      if (this.isVideo) hls.once(Hls.Events.MEDIA_ATTACHED, () => this.loadAnew(hls));
+    });
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
       // The variants of what plays, from its master; a level of hls.js is matched to them by bandwidth.
       const variants = this.master ? parseMaster(this.master.text, this.master.url) : [];
@@ -1308,7 +1421,7 @@ export class PlayerEngine {
         // Its level, matched by bandwidth; automatic if the master no longer lists it.
         const index = hls.levels.findIndex((level) => level.bitrate === detourVariant.bandwidth);
         if (index >= 0) hls.currentLevel = index;
-        void this.video.play().catch(() => undefined);
+        this.play();
         return;
       }
       if (audio) {
@@ -1316,7 +1429,7 @@ export class PlayerEngine {
         this.qualityApplied = true;
         this.callbacks.onLevels(this.levels);
         this.callbacks.onChosenLevel?.(audioOnlyLevel);
-        void this.video.play().catch(() => undefined);
+        this.play();
         return;
       }
       let chosen = -1;
@@ -1346,9 +1459,7 @@ export class PlayerEngine {
         const entry = chosen >= 0 ? menuEntryFor(this.levels, hls.levels[chosen]!) : null;
         this.callbacks.onChosenLevel?.(this.audio ? audioOnlyLevel : (entry?.index ?? -1));
       }
-      void this.video.play().catch(() => {
-        // Autoplay is allowed in Lurk's windows; if the system still refuses, the controls remain.
-      });
+      this.play();
     });
     hls.on(Hls.Events.LEVEL_SWITCHED, (_event, data) => {
       if (detourVariant || audio) return;
@@ -1356,9 +1467,13 @@ export class PlayerEngine {
       const entry = level ? menuEntryFor(this.levels, level) : null;
       if (entry) this.callbacks.onLevel(entry.index);
     });
+    this.video.addEventListener('loadeddata', this.onPicture);
     this.video.addEventListener('playing', this.onPlaying);
     this.video.addEventListener('play', this.keepHidden);
+    this.video.addEventListener('play', this.onPlay);
+    this.video.addEventListener('pause', this.onPause);
     this.video.addEventListener('seeking', this.onSeeking);
+    document.addEventListener('visibilitychange', this.onVisibility);
     // hls.js has retried what its load policies allow and stopped loading. A network failure is
     // started again, a media failure recovered – a bounded number of times –, the rest runs the ladder.
     hls.on(Hls.Events.ERROR, (_event, data: ErrorData) => {
@@ -1385,6 +1500,7 @@ export class PlayerEngine {
         if (((data.errorAction?.flags ?? 0) & resetMediaSourceFlag) === 0) {
           // The second time with the other audio codec, as hls.js advises.
           if (recoveries.used > 1) hls.swapAudioCodec();
+          this.notePlace();
           hls.recoverMediaError();
         }
         return;
@@ -1428,7 +1544,8 @@ export class PlayerEngine {
     this.hls?.stopLoad();
     const showing = this.showing;
     // The first source's playlist: what plays, or its reader while the second source plays.
-    const primary = this.source === 'primary' ? this.raw : (this.watcher?.playlist ?? null);
+    const reader = this.source === 'backup' ? this.watcher : null;
+    const primary = this.source === 'primary' ? this.raw : (reader?.playlist ?? null);
     const step = fallbackStep({
       livePlayer: this.isLivePlayer,
       hiding: this.hiding !== null,
@@ -1437,6 +1554,8 @@ export class PlayerEngine {
       onBackup: this.source === 'backup',
       showing: showing !== null,
       primaryEdgeHasAd: primary !== null && edgeHasAd(primary),
+      ended: this.raw?.ended === true,
+      primaryGoesOn: reader ? reader.goesOn(Date.now()) : primary?.ended === false,
       rebuildsLeft: this.rebuilds.available,
     });
     switch (step) {
@@ -1450,10 +1569,17 @@ export class PlayerEngine {
         // As if playback had reached the break (the macOS app: the playlist stands still for an ad).
         if (this.source === 'backup') this.dropBackup();
         const until = primary ? estimatedAdEnd(primary) : null;
+        this.viewerPause.startAnew(this.moment);
         this.hiding = { since: Date.now(), until, afterFailure: true };
-        this.video.pause();
         this.watchAfterFailure();
-        this.callbacks.onAdHide?.(until);
+        if (this.viewerPaused) {
+          this.hiding.untold = true;
+          // Attached anew in the break, the filter has left nothing of it: no first picture comes before its end.
+          if (!this.hasPicture) this.callbacks.onStill?.();
+        } else {
+          this.video.pause();
+          this.callbacks.onAdHide?.(until);
+        }
         break;
       }
       case 'primary':
@@ -1473,6 +1599,9 @@ export class PlayerEngine {
         this.rebuilds.take();
         if (showing) this.failedCandidates.add(showing.ref.id);
         this.returnToPrimary();
+        break;
+      case 'over':
+        this.fail(true);
         break;
       case 'fatal':
         this.fail();
@@ -1498,11 +1627,11 @@ export class PlayerEngine {
     this.failureWatcher?.stop();
     const primary = this.sessions.primary;
     const variant = primary ? this.watchedVariant(primary) : null;
-    this.failureWatcher = variant ? new PlaylistWatcher(variant.url).start() : null;
+    this.failureWatcher = variant ? new PlaylistWatcher(variant.url, this.lookAfterRead).start() : null;
   }
 
-  /** The ladder's last rung: everything stops, and the page shows the error. */
-  private fail(): void {
+  /** The ladder's last rung, or the stream is over: everything stops, and the page says so. */
+  private fail(over = false): void {
     if (this.stopped) return;
     this.failed = true;
     window.clearInterval(this.adTimer);
@@ -1516,9 +1645,7 @@ export class PlayerEngine {
     for (const candidate of this.candidates.values()) candidate.watcher.stop();
     this.candidates.clear();
     // Nothing plays behind the error screen, and no late 'playing' takes it away.
-    this.video.removeEventListener('playing', this.onPlaying);
-    this.video.removeEventListener('play', this.keepHidden);
-    this.video.removeEventListener('seeking', this.onSeeking);
+    this.stopListening();
     this.notePlace();
     this.hls?.destroy();
     this.hls = null;
@@ -1532,10 +1659,77 @@ export class PlayerEngine {
       this.showing = null;
       this.callbacks.onDetourEnd?.();
     }
-    this.callbacks.onFatal(this.failure, this.isVideo ? this.startPosition : null);
+    if (over) this.callbacks.onOver?.(this.viewerPaused);
+    else this.callbacks.onFatal(this.failure, this.isVideo ? this.startPosition : null);
+  }
+
+  private stopListening(): void {
+    this.video.removeEventListener('loadeddata', this.onPicture);
+    this.video.removeEventListener('playing', this.onPlaying);
+    this.video.removeEventListener('play', this.keepHidden);
+    this.video.removeEventListener('play', this.onPlay);
+    this.video.removeEventListener('pause', this.onPause);
+    this.video.removeEventListener('seeking', this.onSeeking);
+    document.removeEventListener('visibilitychange', this.onVisibility);
   }
 
   private onPlaying = () => this.callbacks.onPlaying();
+  private onPicture = () => {
+    this.hasPicture = true;
+    this.tellStill();
+  };
+
+  private tellStill(): void {
+    if (this.hasPicture && this.viewerPaused) this.callbacks.onStill?.();
+  }
+
+  private get moment(): VideoMoment {
+    return {
+      unseen: document.hidden,
+      pausable: this.video.muted && document.pictureInPictureElement !== this.video,
+      adBreak: this.hiding !== null,
+      paused: this.video.paused,
+      ended: this.video.ended,
+      now: Date.now(),
+    };
+  }
+
+  private onVisibility = () => this.viewerPause.visibilityChanged(this.moment);
+  private onPause = () => {
+    this.viewerPause.videoPaused(this.moment);
+    this.tellStill();
+  };
+  private onPlay = () => {
+    const ended = this.viewerPause.videoPlays(this.moment);
+    // A video keeps its place.
+    if (ended === 'window' && this.isLivePlayer) this.catchUp();
+    else if (ended === 'viewer' || this.hiding?.untold) this.goOn();
+  };
+
+  /**
+   * The viewer plays on what the viewer had paused. What is loaded before a break that runs plays first, and the break
+   * is avoided or hidden once the picture reaches it (but see isTooLate).
+   */
+  private goOn(): void {
+    this.playedOnAt = Date.now();
+    this.evaluateAds();
+    const { unseen, pausable } = this.moment;
+    if (!this.hiding?.untold || (unseen && pausable)) return;
+    // The stream had failed in the break, which still runs.
+    this.hiding = { since: Date.now(), until: this.hiding.until, afterFailure: true };
+    this.callbacks.onAdHide?.(this.hiding.until);
+  }
+
+  /**
+   * On at the live edge, after the time nobody could see the stream. An ad break there comes first: it is
+   * hidden or avoided at once, as the way there leads into it.
+   */
+  private catchUp(): void {
+    this.evaluateAds(true);
+    if (this.hiding) return;
+    const position = catchUpPosition(this.video.currentTime, this.hls?.liveSyncPosition ?? null);
+    if (position !== null) this.video.currentTime = position;
+  }
 
   /**
    * The viewer goes elsewhere in a video, perhaps past the very place whose segments do not come: the
@@ -1636,9 +1830,7 @@ export class PlayerEngine {
     this.failureWatcher = null;
     for (const candidate of this.candidates.values()) candidate.watcher.stop();
     this.candidates.clear();
-    this.video.removeEventListener('playing', this.onPlaying);
-    this.video.removeEventListener('play', this.keepHidden);
-    this.video.removeEventListener('seeking', this.onSeeking);
+    this.stopListening();
     this.hls?.destroy();
     this.hls = null;
     this.video.removeAttribute('src');

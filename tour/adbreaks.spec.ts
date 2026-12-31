@@ -2,14 +2,15 @@
 // the tour puts one in: it answers the app's https requests itself (installed through Playwright,
 // everything passed through to Twitch) and marks the newest segments of a session's playlists as
 // an ad for a while – the way Twitch's stitched ads look. No hook in the app. It checks the second
-// source with its toast (while the first session plays), hiding a mid-roll with a clip (kept when
-// the preferred quality changes; the stream's picture-in-picture window kept and paused meanwhile),
-// the dimmed preview without clips, and that the shield's switch keeps the bar, the popover and the
-// quality. Then it spoils the playlists' answers the same way (none, the same answer over and over,
-// nothing but ads, 404s), or the segments' alone, and checks how Lurk gets over a failure, also while
-// a break is hidden, and answers new sessions with Twitch's refusals (403, 500, 404) or none at all to
-// check what the player says. On the way, "Nur Audio" chosen while the second source plays. Needs
-// network.
+// source with its toast (while the first session plays), a break while the stream stands still – in a
+// window nobody can see (imitated), or as the viewer has paused it –, hiding a mid-roll with a clip
+// (kept when the preferred quality changes; the stream's picture-in-picture window kept and paused
+// meanwhile), the dimmed preview without clips, and that the shield's switch keeps the bar, the
+// popover and the quality. Then it spoils the playlists' answers the same way (none, the same answer
+// over and over, nothing but ads, 404s, an end), or the segments' alone, and checks how Lurk gets over
+// a failure, also while a break is hidden, and answers new sessions with Twitch's refusals (403, 500,
+// 404) or none at all to check what the player says. On the way, "Nur Audio" chosen while the second
+// source plays. Needs network.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -22,6 +23,8 @@ import enCommon from '../locales/en/common.json' with { type: 'json' };
 import enPlayer from '../locales/en/player.json' with { type: 'json' };
 import enShell from '../locales/en/shell.json' with { type: 'json' };
 import {
+  backToLive,
+  behindLive,
   chooseQuality,
   enterPictureInPicture,
   filterFailedOnly,
@@ -29,6 +32,7 @@ import {
   noteTwitch,
   openFromSearch,
   pictureInPicture,
+  pictureRuns,
   playFromSearch,
   playsAgain,
   publicText,
@@ -92,17 +96,20 @@ interface TourFault {
    * ad title, so a filter that starts afresh leaves nothing of the playlist; 'gone': each playlist's
    * first two requests get a 404, and every segment a 404 – hls.js tries every other variant after a
    * 404, and once every variant has failed it asks some of them again, then gives up; 'lost': every
-   * request gets no answer; 'segments': no segment gets an answer, while the playlists go on. (A 404
-   * for each playlist once is no failure for hls.js: the variant it asks again gets an answer. Nor are
-   * two while a segment comes through: a buffered fragment clears its variant's error, and unfiltered,
-   * hls.js loads the break's segments while it is hidden.)
+   * request gets no answer; 'segments': no segment gets an answer, while the playlists go on; 'ended':
+   * the sessions opened before are over, and their last segments are gone (404). (A 404 for each
+   * playlist once is no failure for hls.js: the variant it asks again gets an answer. Nor are two while
+   * a segment comes through: a buffered fragment clears its variant's error, and unfiltered, hls.js
+   * loads the break's segments while it is hidden.)
    */
-  kind: 'none' | 'unanswered' | 'frozen' | 'adsOnly' | 'gone' | 'lost' | 'segments';
+  kind: 'none' | 'unanswered' | 'frozen' | 'adsOnly' | 'gone' | 'lost' | 'segments' | 'ended';
   sessions: 'all' | 'embed' | 'popout';
   /** 'unanswered': the sessions whose next request still goes unanswered. */
   pending: string[];
-  /** 'frozen': playlist (without query) → the answer it repeats. */
+  /** 'frozen' and 'ended': playlist (without query) → the answer it repeats. */
   frozen: Record<string, string>;
+  /** 'ended': the playlists (without query) of the sessions opened before. */
+  over: string[];
   /** 'gone': playlist (without query) → how many 404s it got. */
   gone: Record<string, number>;
   /** 'gone' and 'segments': how many segment requests were spoiled. */
@@ -144,6 +151,7 @@ async function setFault(kind: TourFault['kind'], sessions: TourFault['sessions']
         sessions: which,
         pending: ['embed', 'popout'],
         frozen: {},
+        over: Object.keys(state.sessionOf),
         gone: {},
         segments: 0,
         asked: [],
@@ -213,7 +221,7 @@ test.beforeAll(async () => {
       readAt: {},
       audioOf: {},
       audioReads: {},
-      fault: { kind: 'none', sessions: 'all', pending: [], frozen: {}, gone: {}, segments: 0, asked: [] },
+      fault: { kind: 'none', sessions: 'all', pending: [], frozen: {}, over: [], gone: {}, segments: 0, asked: [] },
       usher: 0,
       refused: [],
       gql: null,
@@ -234,6 +242,9 @@ test.beforeAll(async () => {
       const fault = state.fault;
       const faulty =
         type !== undefined && fault.kind !== 'none' && (fault.sessions === 'all' || fault.sessions === type);
+      if (url.pathname.startsWith('/tour-gone-')) {
+        return new Response('', { status: 404, headers: { 'Access-Control-Allow-Origin': '*' } });
+      }
       const segment = segmentOf.get(plain(request.url));
       const spoils = fault.kind === 'gone' || fault.kind === 'segments';
       if (segment !== undefined && spoils && (fault.sessions === 'all' || fault.sessions === segment)) {
@@ -296,6 +307,16 @@ test.beforeAll(async () => {
       }
       if (faulty && fault.kind === 'frozen') {
         fault.frozen[plain(request.url)] ??= text;
+        fault.asked.push({ url: plain(request.url), type, at: asked, spoiled: true });
+        return new Response(fault.frozen[plain(request.url)], { status: 200, headers });
+      }
+      if (faulty && fault.kind === 'ended' && fault.over.includes(plain(request.url))) {
+        if (!fault.frozen[plain(request.url)]) {
+          // Segments nobody has loaded yet: with all of them loaded, the stream would play to its end.
+          const last = text.split('\n').findLast((line) => line.startsWith('https://')) ?? request.url;
+          const lost = [1, 2, 3].map((n) => `#EXTINF:2.000,live\n${new URL(`/tour-gone-${n}.ts`, last).href}`);
+          fault.frozen[plain(request.url)] = [text.trimEnd(), ...lost, '#EXT-X-ENDLIST', ''].join('\n');
+        }
         fault.asked.push({ url: plain(request.url), type, at: asked, spoiled: true });
         return new Response(fault.frozen[plain(request.url)], { status: 200, headers });
       }
@@ -417,6 +438,63 @@ test('a stream plays, and its second source is opened in the background', async 
       { timeout: 20_000 },
     )
     .toBe(true);
+});
+
+test('a stream that stood still unseen goes on at the live edge, and a break meanwhile does not count', async () => {
+  test.setTimeout(300_000);
+  // Under Playwright a page always counts as visible, so the tour does what Chromium does to a muted stream
+  // when its window goes out of sight and comes back: that part is imitated, the way back to live is not.
+  const setUnseen = (unseen: boolean) =>
+    video().evaluate((element: HTMLVideoElement, unseen) => {
+      if (unseen) Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      else delete (document as { hidden?: boolean }).hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+      if (unseen) element.pause();
+      else void element.play();
+    }, unseen);
+  const behind = () => behindLive(page);
+  await twitchAdsOver();
+  const before = { behind: await behind(), breaks: (await blockerTotals()).adBreaks };
+  await setUnseen(true);
+  const stood = await currentTime();
+  await planAd('all', 10);
+  // Until the break has left the playlists and enough of the stream has followed it.
+  await page.waitForTimeout(60_000);
+  expect(await currentTime(), 'the stream stands still').toBeCloseTo(stood, 0);
+  expect(await behind(), 'the stream has gone on without the picture').toBeGreaterThan(before.behind + 10);
+  expect((await blockerTotals()).adBreaks, 'breaks counted meanwhile').toBe(before.breaks);
+  await setUnseen(false);
+  await expect.poll(behind, { timeout: 10_000 }).toBeLessThan(before.behind + 5);
+  const back = await currentTime();
+  await expect.poll(currentTime, { timeout: 20_000 }).toBeGreaterThan(back + 3);
+  expect(await behind(), 'it stays there').toBeLessThan(before.behind + 5);
+});
+
+test('a stream the viewer has paused stays so through a break, without a notice', async () => {
+  test.setTimeout(300_000);
+  const isPaused = () => video().evaluate((element: HTMLVideoElement) => element.paused);
+  await twitchAdsOver();
+  const before = { source: await videoSource(), behind: await behindLive(page), ...(await blockerTotals()) };
+  await video().evaluate((element: HTMLVideoElement) => element.pause());
+  const stood = await currentTime();
+  await planAd('all', 20);
+  // While the break runs, and once every session has the stream again.
+  for (const wait of [12_000, 20_000]) {
+    await page.waitForTimeout(wait);
+    expect(await isPaused(), 'the stream stays paused').toBe(true);
+    expect(await currentTime(), 'its picture stands').toBeCloseTo(stood, 0);
+    await expect(banners()).not.toContainText(player.midrollTitle);
+  }
+  await video().evaluate((element: HTMLVideoElement) => element.play());
+  await expect.poll(currentTime, { timeout: 20_000 }).toBeGreaterThan(stood + 5);
+  expect(await isPaused()).toBe(false);
+  await expect(banners()).not.toContainText(player.midrollTitle);
+  // Neither hidden nor avoided, though the filter had the break to take out.
+  const after = await blockerTotals();
+  expect(after.adBreaks, 'breaks counted').toBe(before.adBreaks);
+  expect(after.adSegments, 'ad segments taken out').toBeGreaterThan(before.adSegments);
+  expect(await videoSource(), 'the stream as it was attached').toBe(before.source);
+  await backToLive(page, before.behind);
 });
 
 test('with ads only in the first session, the stream goes on from the second source', async () => {
@@ -1154,13 +1232,11 @@ test('a break hidden after a failure whose stream can no longer be read ends in 
   // From now on the first source's playlists get no answer: read on in the background, it can no
   // longer be read. After 10 s the break ends in the error screen (unlike macOS, which stays
   // hidden): a playback failure, so the title and "Erneut versuchen" alone (D9). Without the
-  // failure before, hls.js would still be loading the hidden stream: its requests would go
-  // unanswered too, it would ask them again, be started again twice in 30 s, and only its next
-  // failure would keep the break hidden after a failure – which this rule would then end in the
-  // error screen as well, only later, so the 10 s could not be checked here.
+  // failure before, which hls.js now and then gets over (2026-12-31), the hidden stream counts as lost only
+  // once its playlist has stood for 30 s, and the 10 s follow.
   const lostAt = await setFault('lost', 'embed');
   const failed = page.getByText(player.failedTitle);
-  await expect(failed).toBeVisible({ timeout: 30_000 });
+  await expect(failed).toBeVisible({ timeout: 50_000 });
   const shownAt = await app.evaluate(() => Date.now());
   expect(shownAt - lostAt, 'not before the reads failed for 10 s').toBeGreaterThanOrEqual(9_500);
   await expect(errorText()).toHaveCount(0);
@@ -1168,6 +1244,28 @@ test('a break hidden after a failure whose stream can no longer be read ends in 
   await setFault('none');
   // A new session after the planned break, as a person would try again.
   await expect.poll(async () => (await ads()).end < Date.now(), { timeout: 60_000 }).toBe(true);
+  await playsAgain(page, twitch, login);
+});
+
+test('a stream that is over while its channel is live plays from a new session, by itself only once', async () => {
+  test.setTimeout(480_000);
+  await twitchAdsOver();
+  const sessions = async () => (await ads()).ushers.filter((type) => type === 'embed').length;
+  const failed = page.getByText(player.failedTitle);
+  const before = await sessions();
+  // Both sessions end, and what is left of them can no longer be loaded. Twitch still has the channel live,
+  // as when a new broadcast has begun: Lurk asks, and opens a new session, which goes on.
+  await setFault('ended');
+  await expect.poll(sessions, { timeout: 150_000 }).toBe(before + 1);
+  await expect(failed).toHaveCount(0);
+  await expect(page.locator('.offline-title')).toHaveCount(0);
+  // Not playing(): that wants the filter, which a step above made fail for this channel.
+  await pictureRuns(page, twitch, login, { past: 2, limit: 90_000 });
+  // The same broadcast is over once more: now the viewer decides.
+  await setFault('ended');
+  await expect(failed).toBeVisible({ timeout: 150_000 });
+  expect(await sessions(), 'no third session by itself').toBe(before + 1);
+  await setFault('none');
   await playsAgain(page, twitch, login);
 });
 

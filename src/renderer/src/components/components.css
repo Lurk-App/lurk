@@ -489,6 +489,17 @@
   box-shadow: 0 0 0 1px var(--hairline);
 }
 
+/* Forced colours (contrast themes on Windows) take background and shadow away: the choice would not show. The
+   system's own colours for a selection, and for the focus ring its text colour. */
+@media (forced-colors: active) {
+  .segment.is-selected {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    outline-color: CanvasText;
+  }
+}
+
 /* MARK: Badges on thumbnails and rows */
 
 .live-badge {

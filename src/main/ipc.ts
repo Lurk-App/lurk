@@ -18,11 +18,11 @@ import {
   type SettingsTab,
 } from '@shared/ipc';
 import type { PlayTarget } from '@shared/models';
-import { parseFolderTarget, type DataState } from '@shared/dataFiles';
+import { dataFileNames, parseFolderTarget, type DataState } from '@shared/dataFiles';
 import { defaultAppearance } from '@shared/theme';
 import { formatNumber } from '@shared/format';
 import { currentLanguage, menuFormat, menuPlural, menuText } from './i18n';
-import { confirmed, onceAtATime, tell } from './messages';
+import { confirmed, onceAtATime, saved, tell } from './messages';
 import { isTrustedSender, openExternal } from './security';
 import { settingsStore } from './settingsStore';
 import { isContentType, isStreamLanguage, isStreamSort, maxTagLength } from '@shared/browse';
@@ -32,7 +32,9 @@ import { adSwitchCandidates, normalizeRecord } from '@shared/library';
 import { videoKinds, type VideoKind } from '@shared/models';
 import { normalizeLogin } from '@shared/subscriptions';
 import { libraryStore } from './libraryStore';
+import { openChromiumLicences, sourceUrl } from './licences';
 import { liveMonitor } from './liveMonitor';
+import { clearCache } from './network';
 import { exportSubscriptions, importSubscriptions } from './subscriptionFiles';
 import {
   adClips,
@@ -63,7 +65,7 @@ function handle<T>(channel: Channel, listener: (event: IpcMainInvokeEvent, ...ar
 
 const windowOf = (event: IpcMainInvokeEvent) => BrowserWindow.fromWebContents(event.sender);
 
-/** Registers an action with a question or a file dialog of its own, over the window it comes from. */
+/** Registers an action with a question, a system message or a file dialog of its own, over the window it comes from. */
 function handleAsking(
   channel: Channel,
   action: (owner: BrowserWindow | null, ...args: unknown[]) => Promise<unknown>,
@@ -73,15 +75,32 @@ function handleAsking(
 }
 
 /**
- * Whether an import, a deletion or a reset in the library would last. While library.json is blocked
- * (dataFile.ts) it would be undone at the next start: a system message says so, and nothing happens.
+ * Whether Lurk writes library.json in this session at all. While it is blocked (dataFile.ts), an import, a
+ * deletion or a reset would be undone at the next start: a system message says so, and nothing happens.
  */
-async function libraryLasts(owner: BrowserWindow | null): Promise<boolean> {
+async function libraryOpen(owner: BrowserWindow | null): Promise<boolean> {
   if (!libraryStore.blocked) return true;
   await tell(owner, {
     type: 'warning',
     message: menuText('libraryBlockedTitle'),
     detail: menuText('libraryBlockedDetail'),
+  });
+  return false;
+}
+
+/**
+ * Whether an import, a deletion or a reset in the library would last. When the last save failed, Lurk tries
+ * once more, as the disk may have room again; when that fails too, a system message says so, and nothing
+ * happens. A failure that comes only with the change itself: saved().
+ */
+async function libraryLasts(owner: BrowserWindow | null): Promise<boolean> {
+  if (!(await libraryOpen(owner))) return false;
+  if (libraryStore.failing) await libraryStore.flush();
+  if (!libraryStore.failing) return true;
+  await tell(owner, {
+    type: 'warning',
+    message: menuText('libraryUnsavedTitle'),
+    detail: menuText('libraryUnsavedDetail'),
   });
   return false;
 }
@@ -102,10 +121,10 @@ function isTwitchPage(url: unknown): url is string {
 }
 
 /** The import window's own calls: refused from every other page, the app's other windows included. */
-function handleFollows(channel: Channel, listener: () => unknown): void {
+function handleFollows(channel: Channel, listener: (event: IpcMainInvokeEvent) => unknown): void {
   handle(channel, (event) => {
     if (!isFollowsPage(event.sender)) throw new Error(`Refused ${channel} from another page`);
-    return listener();
+    return listener(event);
   });
 }
 
@@ -133,7 +152,7 @@ export function registerIpc(): void {
     };
     if (!(await confirmed(owner, question))) return false;
     settingsStore.update({ appearance: defaultAppearance });
-    return true;
+    return saved(owner, settingsStore, 'settings');
   });
 
   handle(Channel.subscribe, (_event, channel) => {
@@ -173,7 +192,7 @@ export function registerIpc(): void {
     if (!(await confirmed(owner, question))) return false;
     libraryStore.removeAllSubscriptions();
     liveMonitor.forgetAll();
-    return true;
+    return saved(owner, libraryStore, 'library');
   });
   handle(Channel.liveGet, () => liveMonitor.get());
   handle(Channel.liveRefresh, () => void liveMonitor.refresh());
@@ -183,14 +202,22 @@ export function registerIpc(): void {
   handleAsking(Channel.subscriptionsExport, (owner, format) =>
     exportSubscriptions(owner, format === 'text' ? 'text' : 'json'),
   );
-  handle(Channel.subscriptionsImportTwitch, async (event) => {
+  handleAsking(Channel.subscriptionsImportTwitch, async (owner) => {
     // Asked before the sign-in, not after it.
-    if (followsClientId() && (await libraryLasts(windowOf(event)))) openFollowsWindow();
+    if (followsClientId() && (await libraryLasts(owner))) openFollowsWindow();
   });
   handleFollows(Channel.followsPhase, () => followsImport.get());
   handleFollows(Channel.followsOpenActivation, () => followsImport.openActivation());
   handleFollows(Channel.followsCopyCode, () => followsImport.copyCode());
-  handleFollows(Channel.followsConfirm, () => followsImport.confirm());
+  handleFollows(Channel.followsConfirm, (event) => {
+    const owner = windowOf(event);
+    return followsImport.confirm(async () => {
+      if (await saved(owner, libraryStore, 'library')) return true;
+      // The message was the answer: there is no "done" to show.
+      if (owner && !owner.isDestroyed()) owner.close();
+      return false;
+    });
+  });
   handleFollows(Channel.followsRetry, () => followsImport.retry());
   handleFollows(Channel.followsClose, () => closeFollowsWindow());
   handle(Channel.blockerState, () => blocker.state());
@@ -211,7 +238,7 @@ export function registerIpc(): void {
     };
     if (!(await confirmed(owner, question))) return false;
     blocker.reset();
-    return true;
+    return saved(owner, blocker, 'blockerTotals');
   });
   handle(Channel.libraryGet, () => libraryStore.get());
   handle(Channel.libraryRecord, (_event, entry) => {
@@ -222,7 +249,8 @@ export function registerIpc(): void {
     if (typeof id === 'string') libraryStore.remove(id);
   });
   handleAsking(Channel.libraryClearHistory, async (owner) => {
-    if (!(await libraryLasts(owner))) return false;
+    // Also when the last save failed: it says itself that the history is not deleted yet, and the cache goes.
+    if (!(await libraryOpen(owner))) return false;
     const { names, count, listed } = libraryStore.copies();
     const undone = menuText('clearHistoryDetail');
     const question = {
@@ -231,12 +259,14 @@ export function registerIpc(): void {
       confirm: menuText('clearHistoryConfirm'),
     };
     if (!(await confirmed(owner, question))) return false;
-    const { written, left } = await libraryStore.clearHistory(names);
+    // The cache tells what was watched as well, whatever becomes of library.json.
+    const [{ written, left }] = await Promise.all([libraryStore.clearHistory(names), clearCache()]);
     if (written && listed && !left.length) return true;
     const warn = (message: string, detail: string) => tell(owner, { type: 'warning', message, detail });
     if (!written) {
       const copiesStay = count || !listed ? [menuText('clearHistoryCopiesStay')] : [];
-      await warn(menuText('clearHistoryUnsavedTitle'), [menuText('clearHistoryUnsaved'), ...copiesStay].join(' '));
+      const unsaved = menuFormat('unsaved', { file: dataFileNames.library });
+      await warn(menuText('clearHistoryUnsavedTitle'), [unsaved, ...copiesStay].join(' '));
     } else if (!listed) {
       // Lurk may write in its folder, but not look into it: a copy that lies there is still there.
       await warn(menuText('clearHistoryCopiesUnknownTitle'), menuText('clearHistoryCopiesUnknown'));
@@ -247,8 +277,10 @@ export function registerIpc(): void {
     }
     return false;
   });
-  handle(Channel.libraryClearProgress, async (event) => {
-    if (await libraryLasts(windowOf(event))) libraryStore.clearProgress();
+  handleAsking(Channel.libraryClearProgress, async (owner) => {
+    if (!(await libraryLasts(owner))) return;
+    libraryStore.clearProgress();
+    await saved(owner, libraryStore, 'library');
   });
   handle(Channel.librarySaveProgress, (_event, id, seconds, duration) => {
     if (typeof seconds !== 'number') return;
@@ -267,7 +299,7 @@ export function registerIpc(): void {
     };
     if (!(await libraryLasts(owner)) || !(await confirmed(owner, question))) return false;
     libraryStore.resetWatchTime();
-    return true;
+    return saved(owner, libraryStore, 'library');
   });
   handle(Channel.adSwitchCandidates, (_event, excludingId) => {
     const state = libraryStore.get();
@@ -302,6 +334,8 @@ export function registerIpc(): void {
   handle(Channel.openExternal, (_event, url) => {
     if (isTwitchPage(url)) openExternal(url);
   });
+  handle(Channel.licencesOpenSource, () => openExternal(sourceUrl));
+  handleAsking(Channel.licencesOpenChromium, openChromiumLicences);
   handle(Channel.twitchSearch, (_event, term) => search(typeof term === 'string' ? term : ''));
   handle(Channel.twitchChannel, (_event, login) => channel(requireLogin(login)));
   handle(Channel.twitchVideo, (_event, id) => video(requireId(id)));

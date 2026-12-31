@@ -1,12 +1,12 @@
 // The window's notices: which one shows, for how long, and what its action does; and what Lurk says
-// about a data file it could not use.
+// about a data file it could not use or cannot save, and when the page asks for that.
 
 import { createInstance } from 'i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dataFileNames, type DataFileId, type DataNotice } from '../src/shared/dataFiles';
 import { languages, type Language } from '../src/shared/language';
 import { resources } from '../src/renderer/src/i18n';
-import { dataNoticeText } from '../src/renderer/src/shell/dataNotices';
+import { dataNoticeText, watchDataNotices } from '../src/renderer/src/shell/dataNotices';
 import type * as WindowToasts from '../src/renderer/src/shell/windowToasts';
 
 let toasts: typeof WindowToasts;
@@ -128,6 +128,73 @@ describe('the window’s notices', () => {
   });
 });
 
+describe('the page asks for the notices about the data files', () => {
+  /** What the main process has to hand over, and the page as far as it matters here. */
+  function page(hidden: boolean) {
+    let waiting: DataNotice[] = [];
+    const heard = new Set<() => void>();
+    const seen = new Set<() => void>();
+    const document = {
+      hidden,
+      addEventListener: (_name: 'visibilitychange', listener: () => void) => seen.add(listener),
+      removeEventListener: (_name: 'visibilitychange', listener: () => void) => seen.delete(listener),
+    };
+    const notices = async () => {
+      const taken = waiting;
+      waiting = [];
+      return taken;
+    };
+    const onNotice = (listener: () => void) => {
+      heard.add(listener);
+      return () => heard.delete(listener);
+    };
+    vi.stubGlobal('document', document);
+    vi.stubGlobal('window', { lurk: { data: { notices, onNotice } } });
+    const run = async (listeners: Set<() => void>) => {
+      for (const listener of listeners) listener();
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+    return {
+      /** The main process has a new one, and says so. */
+      report: (notice: DataNotice) => {
+        waiting.push(notice);
+        return run(heard);
+      },
+      turn: (toHidden: boolean) => {
+        document.hidden = toHidden;
+        return run(seen);
+      },
+      listeners: () => heard.size + seen.size,
+    };
+  }
+  afterEach(() => vi.unstubAllGlobals());
+  const unsaved = (file: DataFileId): DataNotice => ({ file, kind: 'unsaved' });
+
+  it('at once, whether it can be seen or not: those of the start wait in the page', async () => {
+    const main = page(true);
+    await main.report({ file: 'library', kind: 'setAside' });
+    const show = vi.fn();
+    watchDataNotices(show);
+    await vi.waitFor(() => expect(show.mock.calls).toEqual([[[{ file: 'library', kind: 'setAside' }]]]));
+  });
+
+  it('again when there is a new one, or once the page can be seen: nobody would read it before', async () => {
+    const main = page(false);
+    const told: DataNotice[] = [];
+    const stop = watchDataNotices((notices) => told.push(...notices));
+    await main.report(unsaved('settings'));
+    expect(told).toEqual([unsaved('settings')]);
+    await main.turn(true);
+    await main.report(unsaved('library'));
+    expect(told).toHaveLength(1);
+    await main.turn(false);
+    expect(told).toEqual([unsaved('settings'), unsaved('library')]);
+    stop();
+    expect(main.listeners()).toBe(0);
+  });
+});
+
 describe('the notice about the data files', () => {
   const textIn = async (language: Language) => {
     const i18n = createInstance();
@@ -137,6 +204,7 @@ describe('the notice about the data files', () => {
   };
   const setAside = (file: DataFileId): DataNotice => ({ file, kind: 'setAside' });
   const blocked = (file: DataFileId): DataNotice => ({ file, kind: 'blocked' });
+  const unsaved = (file: DataFileId): DataNotice => ({ file, kind: 'unsaved' });
 
   it('says nothing when every file was in order', async () => {
     expect((await textIn('de'))()).toBeNull();
@@ -222,11 +290,35 @@ describe('the notice about the data files', () => {
     );
   });
 
+  it('says which changes cannot be saved, and what becomes of them', async () => {
+    const de = await textIn('de');
+    expect(de(unsaved('library'))).toBe(
+      'Lurk kann Abos, Verlauf, Videopositionen und Sehzeit (library.json) gerade nicht speichern. Gelingt es ' +
+        'auch beim Beenden nicht, sind die letzten Änderungen weg.',
+    );
+    // The settings are in use: they are not back to their defaults.
+    expect(de(unsaved('library'), unsaved('settings'))).toBe(
+      'Lurk kann Abos, Verlauf, Videopositionen und Sehzeit und die Einstellungen gerade nicht speichern. ' +
+        'Gelingt es auch beim Beenden nicht, sind die letzten Änderungen weg.',
+    );
+    expect((await textIn('en'))(unsaved('settings'))).toBe(
+      'Lurk cannot save the settings (settings.json) right now. If that also fails when it quits, the latest ' +
+        'changes are gone.',
+    );
+    // Together with those of the start, when the window asks for all of them at once.
+    expect(de(blocked('userFilters'), unsaved('settings'), setAside('library'))).toBe(
+      'Lurk kann deine eigenen Filter nicht lesen, beginnt ohne sie und speichert dort bis zum nächsten Start ' +
+        'nichts. Lurk kann die Einstellungen gerade nicht speichern. Gelingt es auch beim Beenden nicht, sind die ' +
+        'letzten Änderungen weg. Lurk konnte Abos, Verlauf, Videopositionen und Sehzeit nicht lesen und beginnt ' +
+        'ohne sie. Die alte Datei ist unter neuem Namen aufbewahrt.',
+    );
+  });
+
   it('has a name for every file in every language', async () => {
     for (const language of languages) {
       const text = await textIn(language);
       for (const file of Object.keys(dataFileNames) as DataFileId[])
-        for (const notice of [setAside(file), blocked(file)]) {
+        for (const notice of [setAside(file), blocked(file), unsaved(file)]) {
           expect(text(notice), `${language} ${file}`).toContain(`(${dataFileNames[file]})`);
           expect(text(notice), `${language} ${file}`).not.toMatch(/dataFile|{{/);
         }

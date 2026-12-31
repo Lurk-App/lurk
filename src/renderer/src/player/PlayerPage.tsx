@@ -49,6 +49,7 @@ import type { Route } from '../shell/router';
 import { ChatPanel } from '../chat/ChatPanel';
 import { useSettings } from '../useSettings';
 import { barPin, isKeyboardFocus, type PinChange } from './barPin';
+import { countWatchTime } from './countWatchTime';
 import { PlayerEngine, type QualityLevel } from './engine';
 import { movesPictureFocus, pictureHolder, type PictureFocus } from './pictureFocus';
 import { useRaids, type PendingRaid } from './useRaids';
@@ -61,10 +62,6 @@ const hideAfterMs = 2500;
 const hideAfterLeaveMs = 800;
 const fullScreenShortcut: Record<Platform, string> = { darwin: '⌃⌘F', win32: 'F11', linux: 'F11' };
 const chatShortcut: Record<Platform, string> = { darwin: '⇧⌘K', win32: 'Ctrl+Shift+K', linux: 'Ctrl+Shift+K' };
-/** Watch time is counted in steps of 5 s of playback (the macOS app's time observer). */
-const watchTimeStep = 5;
-/** More than this between two looks a second apart is a jump, not playback (s). */
-const maxWatchStep = 2;
 
 export function PlayerPage({
   target,
@@ -121,7 +118,7 @@ export function PlayerPage({
   useEffect(() => {
     if (!clipsWanted) setPlayingClip(null);
   }, [clipsWanted]);
-  /** A switch or reload attaches the stream anew: the project's spinner until it plays. */
+  /** A switch or reload attaches the stream anew: the project's spinner until it plays, or stands paused. */
   const [reattaching, setReattaching] = useState(false);
   /** The ad-break switch shows another subscribed channel (with its title); the break's expected end. */
   const [detour, setDetour] = useState<{ channel: ChannelRef; title: string; until: number | null } | null>(null);
@@ -146,15 +143,20 @@ export function PlayerPage({
 
   const targetKey = target.kind === 'live' ? `live:${target.login.toLowerCase()}` : `vod:${target.id}`;
   /**
-   * What the next player of the same target – "Erneut versuchen" – takes over: that the filter failed
-   * (the macOS app's blockerFailed; the shield's switch keeps it as well), and where the viewer was in a
-   * video that failed, perhaps after a jump to a place that never came. The library knows only what played.
+   * What the next player of the same target – "Erneut versuchen", or a new start after a stream's end –
+   * takes over: that the filter failed (the macOS app's blockerFailed; the shield's switch keeps it as
+   * well), and where the viewer was in a video that failed, perhaps after a jump to a place that never
+   * came. The library knows only what played. The new start also takes over that the viewer had paused:
+   * "Erneut versuchen" plays.
    */
-  const carried = useRef<{ key: string; unfiltered: boolean; place: number | null }>({
+  const carried = useRef<{ key: string; unfiltered: boolean; place: number | null; paused: boolean }>({
     key: targetKey,
     unfiltered: false,
     place: null,
+    paused: false,
   });
+  /** When the broadcast began after whose end the page started the player anew by itself. */
+  const renewedAfter = useRef<string | null | undefined>(undefined);
 
   // Load the channel or video, then start a session. Only the page on top is mounted, so leaving
   // or covering the player stops it and frees hls.js.
@@ -162,7 +164,11 @@ export function PlayerPage({
     const element = video.current;
     if (!element) return;
     let cancelled = false;
-    if (carried.current.key !== targetKey) carried.current = { key: targetKey, unfiltered: false, place: null };
+    if (carried.current.key !== targetKey) {
+      carried.current = { key: targetKey, unfiltered: false, place: null, paused: false };
+    }
+    const { paused } = carried.current;
+    carried.current.paused = false;
     // Ends the channel refresh with the session (a new target, "Erneut versuchen", leaving).
     const refresh = new AbortController();
     setPhase('loading');
@@ -180,6 +186,8 @@ export function PlayerPage({
     let skipping = false;
     // What the history keeps once playback runs ("Wiedergabeverlauf speichern" decides in main).
     let historyRecord: HistoryRecord | null = null;
+    /** When the broadcast that plays began. */
+    let broadcast: string | null = null;
     const session = new PlayerEngine(element, {
       onPreroll: (end) => {
         if (cancelled) return;
@@ -223,6 +231,12 @@ export function PlayerPage({
           historyRecord = null;
         }
       },
+      // Nothing is left to wait for; the history takes the stream or video once it plays.
+      onStill: () => {
+        if (cancelled) return;
+        setReattaching(false);
+        setPhase('playing');
+      },
       onLevels: (list) => !cancelled && setLevels(list),
       onLevel: (index) => !cancelled && setShownLevel(index),
       onChosenLevel: (index) => !cancelled && setChosenLevel(index),
@@ -257,6 +271,19 @@ export function PlayerPage({
         setFailure(null);
         setPhase('failed');
       },
+      // The channel may be live again since. A new start asks Twitch: it plays the new broadcast or ends in
+      // the offline panel. Only once for each broadcast, as Twitch may still call one live that is over.
+      onOver: (paused) => {
+        if (cancelled) return;
+        if (renewedAfter.current === broadcast) {
+          setFailure(null);
+          setPhase('failed');
+          return;
+        }
+        renewedAfter.current = broadcast;
+        carried.current.paused = paused;
+        setAttempt((value) => value + 1);
+      },
       // As the macOS app: once per player and channel, as a warning; the stream restarts unfiltered.
       onFilterFailed: () => {
         if (cancelled) return;
@@ -277,6 +304,7 @@ export function PlayerPage({
             setPhase('offline');
             return;
           }
+          broadcast = details.stream.startedAt;
           historyRecord = {
             target: { kind: 'live', login: details.ref.login },
             channelLogin: details.ref.login,
@@ -286,7 +314,8 @@ export function PlayerPage({
             thumbnailURL: details.ref.profileImageURL,
             duration: null,
           };
-          await session.start(target, { channelId: details.ref.id, unfiltered: carried.current.unfiltered });
+          const { unfiltered } = carried.current;
+          await session.start(target, { channelId: details.ref.id, unfiltered, paused });
           if (cancelled) return;
           setRaidChannel(details.ref.id);
           // As the macOS app: once the stream plays, the channel is asked again every minute –
@@ -363,39 +392,17 @@ export function PlayerPage({
     engine.current?.setAdSwitch(adSwitch);
   }, [adSwitch]);
 
-  // Watch time for the switch's ranking: 5 s for every 5 s of real playback – the channel on
-  // screen (during the switch the shown one), never a clip, a hidden break, a pause or a stall. It
-  // follows the picture's own clock, as the macOS app's time observer: jumps (the live edge, another
-  // source) do not count.
+  // Watch time for the switch's ranking: the channel on screen counts (during the switch the shown
+  // one), never a clip or a hidden break.
   const watchedId = useRef<string | null>(null);
   watchedId.current =
     phase === 'playing' && !adHide && !reattaching
       ? (detour?.channel.id ?? (target.kind === 'live' ? channel?.ref.id : vod?.owner?.id) ?? null)
       : null;
   useEffect(() => {
-    let element: HTMLVideoElement | null = null;
-    let id: string | null = null;
-    let last = 0;
-    let played = 0;
-    const timer = window.setInterval(() => {
-      const current = video.current;
-      if (current !== element || watchedId.current !== id) {
-        element = current;
-        id = watchedId.current;
-        played = 0;
-        last = current?.currentTime ?? 0;
-        return;
-      }
-      if (!element || !id) return;
-      const step = element.currentTime - last;
-      last = element.currentTime;
-      if (element.paused || step <= 0 || step > maxWatchStep) return;
-      played += step;
-      if (played < watchTimeStep) return;
-      played -= watchTimeStep;
-      window.lurk.library.addWatchTime(id, watchTimeStep);
-    }, 1000);
-    return () => window.clearInterval(timer);
+    const element = video.current;
+    if (!element) return;
+    return countWatchTime(element, () => watchedId.current, window.lurk.library.addWatchTime);
   }, []);
 
   // A video's position: every 10 s while the page shows it, and once more on leaving, as the macOS
@@ -1371,6 +1378,8 @@ function InfoStrip({
   details: string | null;
   open(route: Route): void;
 }) {
+  // "123.456", "2:03:04": in an element of its own, as it is the last to give way (player.css).
+  const [number = ''] = details?.split(' ', 1) ?? [];
   return (
     <div className="info-strip">
       <Avatar url={channel?.profileImageURL ?? null} size={42} live={live} />
@@ -1398,7 +1407,10 @@ function InfoStrip({
           {details ? (
             <>
               <span className="info-dot">·</span>
-              <span className="info-details">{details}</span>
+              <span className="info-details">
+                <span className="info-number">{number}</span>
+                <span className="info-rest">{details.slice(number.length)}</span>
+              </span>
             </>
           ) : null}
         </p>

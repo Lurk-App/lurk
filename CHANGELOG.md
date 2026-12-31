@@ -57,6 +57,15 @@ All notable changes to Lurk are listed here. The format follows
   app. The genre called exactly like the text comes first, so that "Shooter" with Return does not choose
   "Egoshooter", as it does there. Screen readers hear "Genre-Filter", not "Tag-Filter".
 - A category's page: a search for the tags streamers give, as on Entdecken and in the macOS app.
+- The installed app holds the text of Lurk's licence and the notices of everything from others in it
+  (LICENSE.txt, THIRD_PARTY_NOTICES.txt; where a text is still missing, the file says so), and the
+  release notes name the licence and the source.
+- "Lizenzen …" below "Über Lurk" in the menu: Lurk's licence with a button to the source on GitHub, the notices
+  and licence texts of everything from others in it (where a text is still missing, it says so), Electron's
+  licence, and Chromium's own page in a window of its own. "Über Lurk" names the licence and says that there is no
+  warranty. The macOS app shows neither.
+- In the contrast themes of Windows, the segmented controls show which part is chosen: on Entdecken, Kategorien and
+  a channel's page, for light and dark in the settings, and in "Lizenzen …".
 
 ### Changed
 
@@ -64,6 +73,9 @@ All notable changes to Lurk are listed here. The format follows
   can still stand in them. The question says so before, with their number, and that subscriptions that
   are only there are gone too; a system message says when something could not be deleted, or when old
   copies may still be there because Lurk cannot list its folder. The macOS app leaves the copies.
+- With "Wiedergabeverlauf speichern" off, nothing of what was watched stays in Chromium's cache either. Lurk
+  empties it when the setting is turned off or on again, whenever it quits while it is off, and at the next
+  start when quitting did not get to it. The macOS app keeps its picture cache.
 - Lurk for macOS is built for Macs with an Apple chip only; Intel Macs are not supported.
 - Categories are named as Twitch names them in Lurk's language, as in the macOS app: in German "Kunst"
   instead of "Art", for some of them.
@@ -106,6 +118,10 @@ All notable changes to Lurk are listed here. The format follows
   ad blocker's switch, the quality, "Nur Audio" (the window keeps the last picture while the sound
   plays on), the second source, the ad-break switch, a hidden ad break, the way back from a failed
   second source, the unfiltered start after the filter failed, "Erneut versuchen".
+- On Linux the AppImage's menu entry no longer switches Chromium's sandbox off. Where the system does not
+  allow that sandbox, Ubuntu 24.04 for example, Lurk still runs without it, and SECURITY.md now says so.
+- On Linux the AppImage starts without libfuse2, an old library that newer systems no longer bring.
+- The installed app is about 66 MB smaller: packages that it never loaded are no longer in it.
 
 ### Fixed
 
@@ -119,6 +135,14 @@ All notable changes to Lurk are listed here. The format follows
   the empty Abos page ask for the exact name.
 - In a small window, sort and language left little or nothing of the title of Entdecken and of a
   category's page; they now go below it.
+- In a small window, the names of the channel and the category left little or no room for the number of
+  viewers under the picture. Now what follows the number gives way first, then the category, then the
+  channel's name, and the number last.
+- The frame that shows the keyboard's focus was cut off around the channel and the category under the picture;
+  now it is whole.
+- On Linux, Chromium fetched a spelling dictionary for the system's language from Google, past Lurk's network
+  filter, although Lurk checks no spelling; on Windows it did so for a language Windows has no dictionary for.
+  Now nothing asks for one.
 - A data file that could not be used was taken for missing and written over, and the subscriptions and
   the history were gone. Now a broken library.json, settings.json, eigene-filter.txt or
   werbeblocker.json is set aside under a new name in the data folder, as the macOS app does with its
@@ -128,6 +152,12 @@ All notable changes to Lurk are listed here. The format follows
   over it). While that is library.json,
   Lurk says so instead of importing subscriptions, removing them all or deleting history, positions or
   watch time, which the next start would undo.
+- While library.json, settings.json or werbeblocker.json could not be written – a full disk, a locked file –,
+  everything a session changed was gone at the next start without a word, and an import reported success.
+  Lurk now tries again after 8 s; when that fails too, a notice at the bottom of the window says which data
+  it cannot save, with "Im Finder zeigen", once a session for each file. Importing, removing all
+  subscriptions, deleting the positions and every reset say when they are not saved yet, and in the library
+  they change nothing while the last save has failed. The macOS app only logs it.
 - When suggestions appeared under a resting pointer, the highlight jumped to the row below it, and
   Return opened that one; now the pointer marks a row only when it moves.
 - A tag longer than 50 characters stood in the context line of Entdecken, but did not filter; the field
@@ -140,9 +170,34 @@ All notable changes to Lurk are listed here. The format follows
   that the import failed. JSON with a byte order mark, as Windows' editor can write it, is read as JSON.
 - Closed while the settings were open, the main window did not come back when Lurk was started once more,
   nor on macOS with a click on the Dock icon.
+- Started once more in the moment one of its windows closed, Lurk could fail instead of opening it again.
 - After a tag was chosen or removed with the keyboard, nothing had the focus; now it goes to the
   capsule's × and back to the field.
 - In English, three buttons in the settings were capitalised unlike the others ("Reset watch time …").
+- In a hidden, minimised or covered window, a stream that plays with the volume at 0, or falls silent for
+  more than about half a minute, got only part of its watch time. It now counts from the picture's own
+  clock, as in the macOS app, and in full at double speed too.
+- A muted live stream came back from a hidden, minimised or covered window as far behind as the window had
+  been away, beside a chat that was live, and ad breaks it never showed were counted meanwhile, with wrong
+  times. It now goes on at the live edge, and nothing is counted. It still pauses meanwhile, unlike in the
+  macOS app: playing on unseen would take about a third of a processor core and keep the display awake.
+- A stream or video that was paused played on by itself after an ad break, whether Lurk had hidden the break,
+  or gone on from the second source or to another channel and back; so it did after a failure of the stream, and
+  when the ad blocker or the ad-break switch was turned off or "Nur Audio" chosen. What the viewer has paused now
+  stays paused until the viewer plays it on, unlike in the macOS app. No ad break is hidden, avoided or counted
+  meanwhile; one that still runs when the picture reaches it is skipped. With the ad blocker off nothing is taken
+  out of the stream: there a break that still runs when the viewer plays on is skipped at once, and one that is
+  over by then plays when the picture gets there.
+- In a muted picture-in-picture window, an ad break could be noticed up to a minute late.
+- A muted stream whose picture failed while its window was hidden, minimised or covered stood still for good
+  after the return, and a video at its end went back to its beginning after such a failure.
+- An ad break hidden before its window went out of sight could last up to a minute longer than the ads.
+- When a stream had ended and its last seconds could no longer be loaded, as after a long time in a hidden
+  window, the player blamed the ad blocker or loaded without end. It now asks Twitch again and plays the
+  channel's new broadcast, if there is one, or says that the channel is offline. It does so, too, when the
+  stream ended in the middle of a hidden ad break, which stayed hidden for ever.
+- When the connection to a stream was lost during a hidden ad break, the break stayed hidden for ever.
+  The error screen now comes after about 40 seconds; a stream that is back sooner goes on by itself.
 - The last changes and up to 30 seconds of watch time were lost when Windows shut down, restarted or
   logged off with Lurk open; Lurk now saves them first (not checked on Windows by hand). A change that
   could not be saved is tried again when Lurk quits.
@@ -175,7 +230,7 @@ All notable changes to Lurk are listed here. The format follows
   beginning, and after a jump back over a slow line a change of quality could first load the old place. A
   video at its end, paused there or over, started from the beginning or from where it had started, and "Erneut
   versuchen" after a jump to a place that never came went back to where the video had played before. A video
-  now goes on where the viewer is, and one at its end plays its last second again.
+  now goes on where the viewer is, and one at its end plays its last second again, unless it was paused.
 - At a break with the ad filter on, a playlist with nothing but ads could stop the stream; Lurk now
   waits up to 12 s for content, as the macOS app does.
 - During a hidden ad break the stream could be started from the keyboard, the picture-in-picture

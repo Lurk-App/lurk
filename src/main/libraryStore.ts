@@ -48,6 +48,11 @@ class LibraryStore {
     return this.file.blocked;
   }
 
+  /** The last save of library.json failed: what changed since is only in memory. */
+  get failing(): boolean {
+    return this.file.failing;
+  }
+
   get path(): string {
     return this.file.path;
   }
@@ -165,7 +170,7 @@ class LibraryStore {
     this.change({ ...this.get(), watchTime: {} });
   }
 
-  /** Writes what is pending at once (the app is quitting). */
+  /** Writes what is pending at once (the app is quitting, or somebody waits to hear whether it is saved). */
   async flush(): Promise<void> {
     if (this.watchTimer) {
       clearTimeout(this.watchTimer);

@@ -28,7 +28,12 @@ class SettingsStore {
     return () => this.listeners.delete(listener);
   }
 
-  /** Waits for the last write (the app is quitting). */
+  /** The last save of settings.json failed: what changed since is only in memory. */
+  get failing(): boolean {
+    return this.file.failing;
+  }
+
+  /** Waits for the last write (the app is quitting, or somebody waits to hear whether it worked). */
   flush(): Promise<void> {
     return this.file.flush();
   }

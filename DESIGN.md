@@ -45,6 +45,9 @@ All colours live in `src/shared/theme.ts` and reach the interface as CSS variabl
   ≥ 7 : 1 and tertiary text ≥ 4.5 : 1 on the canvas and the sidebar; every accent preset ≥ 3 : 1 on
   the canvas and against white button text. A custom accent is darkened until white text on it
   reaches 3 : 1, and is 18 % darker still on light surfaces.
+- **Forced colours** (contrast themes on Windows) take every background and shadow away. The segmented control's
+  choice would not show then, so it takes the system's own pair for a selection (`Highlight`, `HighlightText`).
+  The rest of Lurk has not been looked through for this yet.
 - **Sidebar (decided 2026-11-23):** the sidebar has the canvas colour and a hairline on its right
   edge. A tint like the macOS sidebar material pushed small text below the contrast rules above.
 
@@ -70,8 +73,8 @@ decorative (hidden from screen readers) unless they are the only label of a cont
   never larger than the screen, at least 980 × 620.
   - At the next start, and when it is opened again, the window comes back where it was left, in its
     size, as on macOS; so does the settings window to its place, as on macOS (part 9b, `window.json`,
-    `@shared/windowFrame.ts`). The import window always opens centred.
-  - Closed while the settings or the import window stays open, the main window comes back when Lurk is
+    `@shared/windowFrame.ts`). The import window and the two of "Lizenzen …" always open centred.
+  - Closed while another of Lurk's windows stays open, the main window comes back when Lurk is
     started once more, and on macOS also with a click on the Dock icon.
   - Lurk's own rules for a place that no longer fits (the macOS app leaves this to the system): also
     partly off the screen the window stays where somebody put it, as long as its title bar can be
@@ -196,8 +199,13 @@ Built (stage 1, part 2):
   window's light or dark colours, as on macOS. Every source has its own place and its own time; one
   notice shows at a time, in the order hiding, downloads, multiview (as on macOS), data files, and a
   lower one follows while its time still runs. So far only the data files have something to say (see
-  "Data files"). Nothing shows, and no time runs, before the window is on the screen. An error stays
-  7 s here too, as everywhere in Lurk (the macOS app's window notices stay 6 s).
+  "Data files"). Nothing shows, and no time runs, before the window is on the screen; a notice about a data
+  file that comes later waits while the system tells Chromium that the window cannot be seen: on macOS,
+  with the display on, a hidden, minimised or covered one. On Linux a covered window, and under Wayland
+  perhaps a minimised one, probably does not count, so that a notice can go there unseen. (The waiting is
+  tested as a unit; Windows and Linux are not checked, and no tour can show it, as under Playwright a page
+  always counts as visible.) An error stays 7 s here too, as everywhere in Lurk (the macOS app's window
+  notices stay 6 s).
   - With the player on top, its own notices stay on its stage, 74 px above the stage's bottom, as on
     macOS. The window's notice lies below them, over the info strip, so both can show at once and
     neither covers the other. In fullscreen, where the stage ends at the window's edge, the window's
@@ -245,7 +253,8 @@ Built (stage 1, part 2):
       system message, as on the Abos page; the macOS app writes it as a line into the form. A message
       whose window was closed meanwhile (a text list waits for Twitch) stands over the main window, and
       on its own only without that one. A second click while an import runs does nothing in that window,
-      nor does one on any other action whose question or file dialog is still open.
+      nor does one on any other action whose question, system message or file dialog is still open or on
+      its way.
     - "Speicherort": the folder's path to copy, whole and over as many lines as it needs (the macOS app:
       at most two, shortened in the middle), and "Im Finder zeigen", which shows library.json.
     - "Alle Abos entfernen …" (destructive, off without a subscription), with a system confirmation that
@@ -253,18 +262,20 @@ Built (stage 1, part 2):
       For a single one it asks "1 Abo entfernen?" (the macOS app: "Alle 1 Abos entfernen?").
     - While library.json cannot be read, a `.warning-line` with `role="status"` stays at the top and says
       so, and that "Abos importieren …" and "Alle Abos entfernen …" are off (see "Data files").
-- **Menus:** translated. macOS: Lurk (Über, Einstellungen ⌘,, Lurk anpassen ⌥⌘,), Bearbeiten
+- **Menus:** translated. macOS: Lurk (Über, Lizenzen, Einstellungen ⌘,, Lurk anpassen ⌥⌘,), Bearbeiten
   (Suchen ⌘F), Darstellung (Seitenleiste ⌃⌘S, Zurück ⌘[, Aktualisieren, Vollbild), Wiedergabe (Chat
   anzeigen ⇧⌘K), Fenster. Windows and Linux: Datei (Einstellungen Ctrl+,, Lurk anpassen Ctrl+Alt+,,
   Fenster schließen, Beenden), Bearbeiten, Darstellung (Seitenleiste Ctrl+Shift+S, Zurück Alt+←,
-  Aktualisieren, Vollbild), Wiedergabe (Chat anzeigen Ctrl+Shift+K), Hilfe. "Aktualisieren"
+  Aktualisieren, Vollbild), Wiedergabe (Chat anzeigen Ctrl+Shift+K), Hilfe (Über, Lizenzen). "Aktualisieren"
   (⌘R / Ctrl+R) reloads the list of the page in front, not the window; no developer tools.
   - "Über Lurk" (part 9b; macOS: the Lurk menu; Windows and Linux: Hilfe) opens the system's own panel:
     the name, the version and "Lurk ist ein unabhängiges, inoffizielles Projekt, nicht mit Twitch, Kick
     oder YouTube verbunden.", in the interface's language: the sentence of Lurk's releases, where the
     macOS app says "Nicht mit Twitch verbunden." only. It stands in the copyright line, the one free text
     Electron documents for the panels of all three systems (the panel itself has not been checked by
-    hand).
+    hand). Below the copyright a third line names the licence and that there is no warranty (part 9c).
+  - "Lizenzen …" (part 9c) stands right below it on all three systems, without a shortcut, and opens the window
+    described below. The macOS app has neither.
 
 - **Player** (stage 1, part 3): a black stage over the info strip; it stays dark in light mode
   (`.dark-scope`: every role takes its dark version; the stage's own values are the `--stage-*`
@@ -381,27 +392,35 @@ Built (stage 1, part 2):
   - When playback fails (part 9a, `shared/playbackFailure.ts`): a playlist or segment without an
     answer is asked again like one with a server error (hls.js would give up on it at once); a fatal
     network failure is started again twice in 30 s (after 1 s, then 3 s), a media failure recovered
-    twice in 10 s (the second time with the other audio codec). What is left runs the macOS app's
-    ladder: a break at the first source's live edge (blocker on, no other channel shown) is hidden,
-    as if playback had reached it, and the stream plays anew when it is over; on the second source,
-    back to the first, silently; while the filter prunes, the filter counts as failed – what plays
-    starts again unfiltered (the macOS app's blockerFailed), and stays so for this channel across
-    "Erneut versuchen" and the shield's switch, while hiding and the second source go on; the error
-    toast „Werbeblocker konnte diesen Stream nicht filtern – er läuft ungefiltert.“ says so (bottom
-    centre like the second source's, the warning symbol in `--warning`, 7 s, once per player and
-    channel, not in the blocker's log – as on macOS; on the stage, not among the window's notices); on another channel of the ad-break switch, back to the
-    stream; otherwise the error screen. At most four new starts after failures in 60 s, then the
+    twice in 10 s (the second time with the other audio codec). That takes a new media source, as do some
+    failures hls.js recovers from by itself, and with it the browser pauses the video. What played goes on
+    where it was, or up to 2 s before – also a muted stream once its hidden window is back, which hls.js alone
+    would leave paused. What is left runs the macOS app's ladder: a break at the first source's live edge
+    (blocker on, no other channel shown) is hidden, as if playback had reached it, and the stream plays anew
+    when it is over; on the second source, back to the first, silently; while the filter prunes, the filter
+    counts as failed – what plays starts again unfiltered (the macOS app's blockerFailed), and stays so
+    for this channel across "Erneut versuchen" and the shield's switch, while hiding and the second source
+    go on; the error toast „Werbeblocker konnte diesen Stream nicht filtern – er läuft ungefiltert.“ says so
+    (bottom centre like the second source's, the warning symbol in `--warning`, 7 s, once per player and
+    channel, not in the blocker's log – as on macOS; on the stage, not among the window's notices); on
+    another channel of the ad-break switch, back to the
+    stream; otherwise the error screen. For a stream that is over, a new start instead of all this (see
+    below) – not when only the second source's session has ended and the first can still be read and goes
+    on: then back to the first. At most four new starts after failures in 60 s, then the
     error screen. A filtered playlist with nothing but ads (a fresh filter at a break) is asked
     again every 1.5 s for up to 12 s before hls.js gets it, as the macOS app's gateway waits. A live
     playlist whose last segment does not change for 30 s while the picture should move counts as a
     failure – AVPlayer's rule, which hls.js lacks (it would wait for ever); measured on Twitch's
-    playlist as sent, so a break the filter removes never trips it, and not while paused, hidden,
-    ended or after the window was throttled. Unlike macOS: AVPlayer gives up after about 1.5 × the
-    target duration, about 9 s on Twitch (its playlists declare 6 s), and Lurk waits 30 s – hls.js
-    plays on from its buffer meanwhile, and a short hiccup at Twitch should not end in a failure,
-    which while the filter prunes would blame the filter; the second source is dropped before a
-    break is hidden after a failure, and opens again only with a new choice in the bar or the shield
-    (the macOS app can switch back to it and loop); a break hidden after a failure ends in the error
+    playlist as sent, so a break the filter removes never trips it, and not while paused (save until the
+    first picture of a new attach, see below), ended or after the window was throttled. It counts while a
+    break is hidden, too, or a stream lost there would stay hidden for ever: hls.js asks on, and its fatal
+    errors come too far apart to use up the two restarts. Unlike
+    macOS: AVPlayer gives up after about 1.5 × the target duration, about 9 s on Twitch (its playlists
+    declare 6 s), and Lurk waits 30 s – hls.js plays on from its buffer meanwhile, and a short hiccup at
+    Twitch should not end in a failure, which while the filter prunes would blame the filter; the second
+    source is dropped before a break is hidden after a failure, and opens again only with a new choice in
+    the bar or the shield (the macOS app can switch back to it and loop); a break hidden after a failure
+    ends in the error
     screen (the title and "Erneut versuchen") once its first source, read on, can no longer be read
     for 10 s or gets no new segment for 30 s (the stall rule by its reads alone, as hls.js has
     stopped; the macOS app stays hidden for ever); a channel of the switch that failed is left out
@@ -415,16 +434,16 @@ Built (stage 1, part 2):
     next, it breaks off an answer that does not end and asks anew at the live edge, and its fatal errors
     come too far apart to use up the two restarts. Only segments that were asked for count, never the
     time without one: after a pause a full buffer plays for more than a minute before the next is asked
-    for, and none is asked for in a break the filter removes, in a window that was never shown or once
-    the stream is over – nothing is wrong there, and an error screen would be worse than a spinner. The
-    time counts anew after a pause, a hidden break, a break the filter removes (the last segment before
-    it may never have come), sleep, a seek in a video and a quality chosen by hand, and only once less
-    than 25 s are left to play: when such a choice finds minutes loaded, hls.js drops the segment on its way
-    and asks for the next one much later. 45 s, because near the live edge hls.js gets over one bad segment
-    or one quality's missing playlist by itself after 32 to 34 s. The 20 s, because after a pause the
-    picture runs far behind the live edge with up to 100 s loaded: hls.js then gives up an answer that never
-    ends only when all of that has played, and plays on up to 6 s later (both measured 2026-12-24 with
-    hls.js 1.7.4).
+    for, and none is asked for in a break the filter removes, in a window that was never shown or once a
+    stream that is over has been loaded to its end – nothing is wrong there, and an error screen would be
+    worse than a spinner. The time counts anew after a pause, a hidden break, a break the filter removes
+    (the last segment before it may never have come), sleep, a seek in a video and a quality chosen by hand,
+    and only once less than 25 s are left to play: when such a choice finds minutes loaded, hls.js drops the
+    segment on its way and asks for the next one much later. 45 s, because near the live edge hls.js gets
+    over one bad segment or one quality's missing playlist by itself after 32 to 34 s. The 20 s, because
+    after a pause the picture runs far behind the live edge with up to 100 s loaded: hls.js then gives up an
+    answer that never ends only when all of that has played, and plays on up to 6 s later (both measured
+    2026-12-24 with hls.js 1.7.4).
   - A slow line is no failure (E36): a video's segments hold ten seconds, 10 MB in 1080p, and may take
     minutes. For a video the 45 s therefore count the time a segment loads only once it has failed, and
     then no more than 30 s of it. The main process, which loads them for the page, gives one up when 30 s
@@ -462,7 +481,7 @@ Built (stage 1, part 2):
     its segments' own times it lies some ms after 0, and for a place before it hls.js loads the end; Lurk moves
     such a seek to it. So is the end: told to start at the playlist's end or after it, hls.js begins at 0, and a
     video is some ms longer than its playlist says. In its last second, ended or not, a video therefore starts
-    again one second before its end.
+    again one second before its end – and stands there if the viewer had paused it (see below).
   - A fault at Twitch moves nobody (E39), save for the two cases below. Of a live stream hls.js leaves out a
     segment it has asked for often enough, then each of the next at its first failure. For a live stream
     that is right: the live edge moves on. In the video of a broadcast that still runs 40 s of 503 took the
@@ -483,13 +502,78 @@ Built (stage 1, part 2):
     segment again. And segments that come but cannot be read are still left out one after the other in a running
     broadcast's video, which then may jump far (on a fast line 6 s of them skipped more than an hour). All
     seen 2026-12-29 with hls.js 1.7.4, in fake time but for the last.
+  - A muted live stream nobody can see pauses (`shared/unseenStream.ts`), a deliberate deviation: in the
+    macOS app's code nothing pauses it, so it stays live and counts watch time. While a window is hidden,
+    minimised or covered, Chromium pauses a video without sound, and again at once whatever starts it; once
+    the window is back, it plays on from the old place, minutes behind the chat beside it (measured on
+    macOS). Lurk leaves the pause, because playing on would take about a third of a processor core at 720p60
+    (29 to 40 %, paused 1.5 %) and keep the display awake behind a minimised window (measured on macOS), and
+    goes on at the live edge at the return.
+    - Meanwhile no watch time counts, and no ad break is looked for: none is hidden, avoided or counted,
+      and the ad-break switch neither comes nor goes. Only a break that was hidden before is still judged,
+      each time a playlist of the channel is read: it ends, or the second source or another channel takes
+      over, and what plays then pauses, too. (Once the stream has ended and there is no second source, none
+      is read any more: its end can show up to a minute late.) Chat, raids and the playlists go on. At the
+      return a break at the live edge is hidden or avoided at once. The time for a failure (30, 45 and 20 s,
+      see above) does not run meanwhile and begins anew at the return.
+    - Only what Chromium itself paused catches up. The viewer's own pause keeps its place, whether it came
+      before or meanwhile (a media key), and so does a video. With sound, with the volume at 0 and in
+      picture-in-picture the stream plays on unseen (measured on macOS), ad breaks are looked for as in a
+      window that can be seen – also each time a playlist is read, as Chromium runs the timers of a page
+      without sound once a minute –, and nothing jumps; a pause there is the viewer's own (see below). Less than
+      2 s behind, it stays where it is. Whoever was behind on purpose and still played, as some time after a
+      pause, is at the live edge after the return, too: also after a few seconds.
+    - Under Playwright a page always counts as visible. The tour imitates the window, the pause and the start
+      after it; that they come as described needs a look by hand, with the display on (with it off, a hidden
+      window counts as visible too). Windows and Linux are not checked.
+  - What the viewer has paused stays paused until the viewer plays it on (`shared/viewerPause.ts`), a
+    deliberate deviation: the macOS app plays on after every switch and every hidden break. It is the viewer's
+    pause whichever way it came (the video's controls, a key, a media key, the picture-in-picture window), and
+    never Lurk's own for a hidden break, Chromium's in a window nobody can see, the browser's with a new media
+    source, or the end of a video. Whoever opens a stream or video wants it to play; so do "Bei B bleiben",
+    "Zurück", "Erneut versuchen" and a raid that is followed.
+    - Meanwhile an ad break changes nothing on screen: no second source, no other channel, no hiding, no way
+      back from any of them, and no break is announced or counted; only the end that a banner names is kept up
+      to date. The ad segments that the filter takes out of the playlists still count, in the totals and in the
+      blocker's log, as they really were removed.
+    - When the viewer plays on, what is loaded before a break plays first; a break that still runs when the
+      picture reaches it is avoided or hidden then, and one that is over by then leaves no trace, as the filter
+      has taken it out. Lurk keeps in mind when the break began: the playlist reaches back 30 s only.
+    - Where nothing is filtered – the ad blocker is off and the ad-break switch on, or the filter has failed –,
+      a break that is over at the live edge before the picture reaches it plays in full, for a viewer who had
+      paused as for anyone further behind than the break is long. So a break that runs when the viewer plays on
+      is avoided or hidden at once there, at the price of what is loaded before it, unless Twitch has said that
+      it lasts until the picture is there.
+    - Where the stream or video has to be attached anew – after a failure, or because the viewer switches the
+      ad blocker or the ad-break switch off or chooses "Nur Audio" –, it loads, shows its first picture and
+      stands there, a video at its place (E38), and the spinner goes. Until that picture is there the time for a
+      failure runs as if it played: the failure order goes on, and in the end the error shows. In a break that
+      has pushed everything else out of the playlist the filter leaves no picture to show: there the spinner
+      goes after about 15 s, and the stage stays dark until the viewer plays on or the break is over. A break it
+      failed in stays unsaid until the viewer plays, in a window that can be seen. A new start after the
+      stream's end (see below) stays paused as well, and waits out a pre-roll without a word.
+    - A pause during a hidden break is not the viewer's, as nothing plays then: the stream goes on after it.
   - Info strip: avatar 42, title 15 semibold, channel and category as links, viewers and "live
-    seit" (VODs: length, date, views); the avatar's ring follows the stream. While a stream plays,
-    title, category, viewers and uptime are asked again every 60 s, as on macOS, without restarting
-    the stream; a failed answer changes nothing and shows nothing. Offline: avatar 80, "ist gerade
+    seit" (VODs: length, date, views); the avatar's ring follows the stream. Names and numbers stand in one line,
+    as on macOS. Where it is too short, they give way in this order, each with "…": what follows the number (the
+    uptime; a video's date and views), the category, the channel's name, and last the number of viewers (a
+    video's length). A name keeps 3ch, about a letter and the "…", wide enough to be clicked. Only the smallest
+    windows with the chat shown have too little room for that beside a wide sidebar: at 980 px, six digits are whole up
+    to a sidebar of about 290 px (277 to 330 by font, language and button; beside the widest from a window of about
+    1040 px on), and from about 325 px on only their "…", a part of it or nothing is left. Measured in Chromium 156 on
+    macOS in 16 fonts, not in a running Lurk, nor on Windows or Linux.
+  - While a stream plays, title, category, viewers and uptime are asked again every 60 s, as on macOS, without
+    restarting the stream; a failed answer changes nothing and shows nothing. Offline: avatar 80, "ist gerade
     offline", "Vergangene Übertragungen ansehen" – also for a live channel whose playlist Twitch no
-    longer has (404: the stream ended since the channel was asked), as on macOS. Failures: the
-    shared empty state, „Der Stream ließ sich nicht laden“ with "Erneut versuchen"; under the title
+    longer has (404: the stream ended since the channel was asked), as on macOS. A stream that ended while
+    it was on plays to its end, and the last picture stands. When its last segments can no longer be loaded,
+    as after a window nobody could see for long, Lurk, unlike macOS, starts anew by itself: it asks Twitch
+    for the channel and plays the broadcast that is on now, or shows this panel. So it does when the stream
+    ended in an ad break that is hidden, once the end Twitch announced for the break has passed (at once
+    without one) and unless its other source goes on; a channel the ad-break switch shows plays on until
+    "Zurück". It does so once for each broadcast; if that one is over again, the error screen leaves the
+    next try to the viewer. Failures: the shared empty state, „Der Stream ließ sich nicht laden“ with
+    "Erneut versuchen"; under the title
     what Twitch answered, in the macOS app's words: „Dieser Inhalt ist nur für Abonnenten oder in
     deiner Region nicht verfügbar.“ (403), „Twitch antwortete mit HTTP 500.“ (another status),
     „Twitch meldet: …“ (Twitch's own message), „Unerwartete Antwort von Twitch.“ (an answer Lurk
@@ -549,17 +633,33 @@ Built (stage 1, part 2):
   once the channel's last 20 s are ad-free. Each channel is read, and shows, in the preferred
   quality as it was when Lurk first read it – 720p for "Automatisch" and "Nur Audio" –, never in the
   one chosen in the bar (as on macOS). Order at a break: the second source, then the switch,
-  then hiding. The banner: `ArrowLeftRight` 18 in accent, "Werbepause bei A – du siehst solange B"
-  (13 semibold), "Automatisch zurück in ca. 23 s" (12, secondary), "Zurück" (back at once; Lurk
-  then does not switch again in that break – unlike macOS, which switches again) and the prominent
+  then hiding; none of them while the viewer has paused what plays (see the player). The banner:
+  `ArrowLeftRight` 18 in accent, "Werbepause bei A – du siehst solange B" (13 semibold), "Automatisch
+  zurück in ca. 23 s" (12, secondary), "Zurück" (back at once; Lurk then does not switch again in that
+  break – unlike macOS, which switches again) and the prominent
   "Bei B bleiben" (B opens in the player). With no clear channel and nothing skipped: `Megaphone`,
   "Werbepause bei A", "Kein Abo-Kanal ist gerade werbefrei live · noch ca. 23 s", no buttons. Info
   strip, chat and history stay A's (the chat says so in its note); only the picture and the cinema
   badge change. The shield's switch keeps B: B plays again, with or without the filter, and the
   banner and the chat's note stay (as on macOS). The blocker's log names the channel whose
   playlist the filter pruned – B while it shows, as on macOS.
-- **Watch time**: 5 s for every 5 s the picture actually plays (the channel on screen; never a clip,
-  a hidden break, a pause, a stall or a preview), live and videos; kept in library.json.
+- **Watch time** (`shared/watchTime.ts`): 5 s for every 5 s the picture actually plays (the channel on
+  screen; never a clip, a hidden break, a pause, a stall, a jump or a preview), live and videos; kept in
+  library.json.
+  - It follows the picture's own clock, as on macOS, neither a timer nor the time of day. So it counts just
+    the same with the volume at 0, with "Nur Audio", in picture-in-picture and in a window nobody can see:
+    Chromium runs the timers of a hidden page without sound only once a minute, but goes on reporting the
+    picture's place about four times a second (measured on macOS with the picture; that "Nur Audio" does the
+    same in a hidden window is inferred, and Windows and Linux are not checked). A muted live stream is
+    another matter: it pauses while nobody can see the window (see the player), and nothing counts. At
+    double speed the 5 s are the stream's, as on macOS.
+  - Whenever the channel on screen changes, a break is hidden, the stream is attached anew, or the player or
+    Lurk is closed, less than 5 s are lost: what was counted since the last full 5 s belongs to no channel.
+    (On macOS the next 5 s go to the channel on screen at their end.)
+  - It counts with "Wiedergabeverlauf speichern" off as well, as on macOS. library.json then still says how
+    long which channel was watched, by its number at Twitch, until "Sehzeit zurücksetzen …".
+  - Under Playwright a page always counts as visible, so no tour can hide the window; the tour slows the
+    page's timers down instead.
 - **Settings "Wiedergabe"**: sections "Video", "Entdecken & Kategorien" (language, live preview), "Raids",
   "Chat" and "Mitteilungen", as on macOS – whose "Anbieter" section before "Video" arrives with Kick
   and YouTube. Switches: label left, switch right, note below. An off switch has an edge in
@@ -716,22 +816,46 @@ Built (stage 1, part 2):
     them. The question says so before, only when there are copies: how many – the one the session's first
     write would still make counts too –, and that subscriptions that are only there are gone as well.
     - library.json is written first, and only when that succeeded the copies go. A system message says
-      when it could not be written (then nothing is deleted), or which copy could not be deleted and that
+      when it could not be written (then no copy is deleted), or which copy could not be deleted and that
       old history can still stand in it. Where Lurk may write into its folder but not list it, it says
       that old copies may still be there.
     - Only names Lurk itself gives count, and only files directly in the data folder; copies of the other
       data files stay. A link under such a name stays too, as what it leads to is the user's (a broken
       library.json that was a link is set aside as one): the question does not count it, and the system
       message names it like a copy that could not be deleted.
+    - It empties Chromium's cache too, and the question says so in one sentence: pieces of streams, clips
+      and pictures lie there, with addresses that can name the channel. What is shown again is loaded again,
+      and a stream that plays on fills the cache anew.
     - Removing single entries, "Gemerkte Videopositionen löschen", "Sehzeit zurücksetzen" and "Alle Abos
-      entfernen …" leave the copies alone.
-  - A write that fails leaves the old file as it was, and is tried again with the next change and when
-    Lurk quits; for the own filters the tab says that nothing was saved, and "Verlauf löschen" says so
-    for the history. Nothing else does yet: while library.json can be read but not replaced (locked in
-    the Finder, measured on macOS), what a session changes, an import too, is gone at the next start
-    without a word. When Windows shuts down,
-    restarts or logs off, Lurk saves what is pending before its windows go (tested as a unit; not
-    checked on Windows by hand).
+      entfernen …" leave the copies and the cache alone.
+  - A write that fails (a full disk, a file locked in the Finder or by another program, no right to write)
+    leaves the old file as it was. The newest state stays in memory and is tried again once after 8 s, so
+    that a virus scanner or a backup that holds the file for a moment raises no alarm, with the next change
+    and when Lurk quits.
+    - When the second try fails too, the window says so: which data Lurk cannot save right now, and that the
+      latest changes are gone if it also fails when Lurk quits. It is the notice of the start (the warning
+      symbol, 7 s, "Im Finder zeigen" for the file), and a deliberate deviation: the macOS app only logs it.
+    - Once a session for each file, however often it fails again. When another file follows, the new notice
+      names every file that cannot be saved at that moment, as it takes the place of the last one. What
+      works again before a window has shown it is not said any more. Only the main window says it: while that
+      one is closed, or cannot be seen as far as the system says so (see "The window's notices"), the notice
+      waits for it, also with the settings open.
+    - An import (from a file or from Twitch), "Alle Abos entfernen …", "Gemerkte Videopositionen löschen",
+      "Sehzeit zurücksetzen …", "Statistik und Protokoll zurücksetzen …" and "Auf Standard zurücksetzen …"
+      are written at once, and count as done only then. When that fails, the change stays for the session,
+      and a system message says that it is not saved yet and when Lurk tries again – in the place of the
+      import's result; the import window closes instead of showing "done".
+    - While the last save of library.json failed, the actions of this kind in the library first try to save
+      once more. When that fails too, a system message says that nothing has changed and what to look for,
+      before a file is chosen or a sign-in begins. Not so "Verlauf löschen": it empties the history and the
+      cache all the same, and says that the history is not deleted yet.
+    - The own filters are not part of this: their tab says at once that nothing was saved, the text stays in
+      the field, and Lurk goes on with the old filters. Nor is window.json, which holds nothing to lose.
+    - Limitation: a failure that comes only while Lurk quits cannot be shown any more, as the windows are
+      gone. What changed since the last save that worked is lost then, and nothing tells the user (only the
+      console does, when Lurk was started from a terminal).
+    - When Windows shuts down, restarts or logs off, Lurk saves what is pending before its windows go (tested
+      as a unit; not checked on Windows by hand).
   - When a file was set aside or cannot be read, the window says so at the start – the macOS app says
     nothing, but a limitation is stated openly here: one notice for all files (an error: the warning
     symbol, 7 s from the moment the window is visible) with which data it is, the file's name when it
@@ -751,7 +875,17 @@ Built (stage 1, part 2):
   (Wiedergabeverlauf speichern, Position in Videos merken) and "Löschen" (both destructive, off while
   there is nothing to delete). For "Wiedergabeverlauf löschen …" and the page Verlauf's button a copy of
   library.json that Lurk put aside is something to delete, too: both are on with an empty history then
-  (see "Data files").
+  (see "Data files"). What lies only in Chromium's cache does not count: with an empty history and no such copy
+  both stay off, although pictures and pieces of streams can lie there – with "Wiedergabeverlauf speichern" off until
+  Lurk quits, after the entries were removed one by one, or after a stream played on.
+  - With "Wiedergabeverlauf speichern" off, nothing of what was watched stays in Chromium's cache: Lurk empties the
+    whole cache when the setting is turned off and whenever it quits while it is off. A stream that plays goes on, and
+    its pieces lie there until then. The macOS app only stops recording; its picture cache stays.
+  - It is emptied too when the setting is turned on again, as what was watched meanwhile would stay otherwise. From
+    then on only "Verlauf löschen" empties it.
+  - Quitting waits for it for 3 s at most, no longer than for the end of a sign-in at Twitch, and both run at the same
+    time. What is left goes at the next start, if the setting is still off then; so does everything when Lurk crashed
+    or Windows shut down, restarted or logged off. Until then it lies on the disk. The start does not wait for it.
 - **Menus in pages** are the system's own (opened by the main process at the button), like the
   macOS app's.
 - **"Von Twitch übernehmen"** (part 6b; first in the Abos page's "Import/Export" and on the
@@ -766,6 +900,23 @@ Built (stage 1, part 2):
   expired code); where the system refuses the focus, the taskbar button flashes or the Dock icon
   bounces once. The sign-in runs in the user's
   browser (device code) – unlike the macOS app, which embeds twitch.tv's login.
+- **"Lizenzen …"** (part 9c): its own window, 600 × 560, so that 80 columns of the texts stand in one line; not
+  resizable, the system's title bar, one at a time. The head is the import window's: the `Intro` (`Scale`) with the
+  GPL and the missing warranty, in sight whatever is chosen below.
+  - A `Segmented` as wide as its labels chooses the text: "Lurk" (LICENSE; the window always opens on it),
+    "Bausteine" (THIRD_PARTY_NOTICES.txt), "Electron und Chromium" (Electron's own licence). Below it a line with a
+    note (caption, secondary) and, on the right, the part's one button, plain; then the text word for word: caption
+    in the monospaced font, on the canvas, broken only where a line is longer than the window is wide, to select and
+    copy. It scrolls by itself, always starts at the top, and is a Tab stop, so that the keyboard can scroll it; its
+    focus ring is drawn inward. Screen readers are told that it is English.
+  - "Quelltext auf GitHub öffnen" opens the system browser. The main process knows the address; the page cannot
+    name one.
+  - "Lizenzen von Chromium …" opens the page that Electron brings (LICENSES.chromium.html, 5.6 MB) as it is, in a
+    window of its own in Electron's usual size, resizable. It is a page from others: no bridge, no scripts, a policy
+    that lets it load nothing, and none of Lurk's messages to its pages reach it. Its https links open in the system
+    browser, its http links do nothing. Its own style sheets are Chromium's and do not load, so every text is open,
+    and an empty label at each entry is a Tab stop. If the file is missing, a system message says so and no window
+    opens.
 - **The shield** (part 7a) sits in the player's bar after the chat switch: `ShieldHalf` in the
   accent while the ad blocker is on, `ShieldOff` in `--text-tertiary` while off; this stream's
   skipped breaks as a small accent capsule on it. It opens a dark `Popover` (340 wide): the

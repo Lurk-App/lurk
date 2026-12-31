@@ -55,6 +55,7 @@ describe('language', () => {
       'chat.json',
       'common.json',
       'follows.json',
+      'licences.json',
       'menu.json',
       'player.json',
       'settings.json',

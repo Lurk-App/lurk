@@ -36,6 +36,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run format:check
+      - run: npm run notices:check
       - run: npm test
       - run: npm run build
 
@@ -64,6 +65,19 @@ jobs:
         run: npx electron-builder --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
+      - name: What the package holds
+        run: npm run package:check
+      - name: The packaged app starts
+        if: runner.os != 'Linux'
+        run: node scripts/package-start.mjs
+      # Twice: with the sandbox allowed for the tour, and on Ubuntu as people have it. There the AppImage
+      # leaves the sandbox out by itself (see SECURITY.md).
+      - name: The packaged app starts (virtual display)
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run --auto-servernum node scripts/package-start.mjs
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          xvfb-run --auto-servernum node scripts/package-start.mjs
       - name: Packages
         if: github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -425,8 +425,10 @@
   color: var(--text);
 }
 
+/* All the room up to the button: how wide .info-line would like to be does not count all of .info-rest. */
 .info-text {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 3px;
   min-width: 0;
@@ -438,7 +440,6 @@
   flex: none;
   align-items: center;
   gap: 12px;
-  margin-left: auto;
   padding-left: 8px;
 }
 
@@ -452,6 +453,9 @@
   user-select: text;
 }
 
+/* Each part starts at the least it keeps. The room left goes to the channel's name first, then to the category, then to
+   what follows the number: each has a thousand times the share of the next, so it is whole before that one grows. The
+   line itself cuts nothing off, as that would cut the focus ring of its links, too. */
 .info-line {
   display: flex;
   align-items: baseline;
@@ -459,17 +463,54 @@
   margin: 0;
   font-size: var(--type-callout);
   white-space: nowrap;
-  overflow: hidden;
 }
 
 .info-dot {
   color: var(--text-tertiary);
 }
 
-.info-details {
-  color: var(--text-secondary);
+/* No part takes more than its text, a short one not even its least. */
+.info-line .link,
+.info-number,
+.info-rest {
+  max-width: max-content;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 3ch: about a letter and the "…", still wide enough to be clicked. */
+.info-line .link {
+  flex: 1000 0 3ch;
+}
+
+.info-line .link:first-child {
+  flex-grow: 1000000;
+}
+
+/* Starts at the width of the number and a "…" (1em), and gives way only once both names are at their least. */
+.info-details {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-secondary);
+}
+
+.info-number {
+  flex: none;
+  max-width: 100%;
+}
+
+.info-rest {
+  flex: 1;
+  width: 1em;
+  white-space: pre;
+}
+
+/* Chromium keeps the first thing in a line and cuts the "…" instead: an empty one, so that no digit is left alone. */
+.info-number::before,
+.info-rest::before {
+  content: '';
+  display: inline-block;
 }
 
 /* Banners with buttons (the raid, the ad-break switch) have no width limit of their own and let

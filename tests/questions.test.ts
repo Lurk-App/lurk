@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import de from '../locales/de/menu.json' with { type: 'json' };
 import en from '../locales/en/menu.json' with { type: 'json' };
 import { Channel } from '../src/shared/ipc';
+import { allowSaves, canRefuse, refuseSaves } from './refusals';
 
 type Handler = (event: unknown, ...args: unknown[]) => unknown;
 const electron = vi.hoisted(() => ({
@@ -29,6 +30,8 @@ const electron = vi.hoisted(() => ({
   answer: (): number | Promise<number> => 0,
   /** The file dialogs opened; each is cancelled once `answer` says so. */
   fileDialogs: 0,
+  /** How often Chromium's cache was emptied. */
+  cacheCleared: 0,
 }));
 vi.mock('electron', () => ({
   app: {
@@ -53,6 +56,7 @@ vi.mock('electron', () => ({
       return { response: await electron.answer(), checkboxChecked: false };
     },
   },
+  session: { defaultSession: { clearCache: async () => void electron.cacheCleared++ } },
   ipcMain: { handle: (channel: string, handler: Handler) => electron.handlers.set(channel, handler) },
 }));
 vi.mock('../src/main/security', () => ({ isTrustedSender: () => true, openExternal: () => undefined }));
@@ -81,8 +85,10 @@ async function start() {
   const { registerIpc } = await import('../src/main/ipc');
   registerIpc();
   const { libraryStore } = await import('../src/main/libraryStore');
+  const { settingsStore } = await import('../src/main/settingsStore');
+  const { blocker } = await import('../src/main/blocker');
   const call = (channel: Channel, window: unknown = null) => electron.handlers.get(channel)!({ sender: { window } });
-  return { libraryStore, call };
+  return { libraryStore, settingsStore, blocker, call };
 }
 
 beforeEach(() => {
@@ -90,12 +96,14 @@ beforeEach(() => {
   electron.shown = [];
   electron.answer = () => 0;
   electron.fileDialogs = 0;
+  electron.cacheCleared = 0;
   writeFileSync(inFolder('library.json'), JSON.stringify(library));
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  allowSaves(electron.folder);
   rmSync(electron.folder, { recursive: true, force: true });
 });
 
@@ -103,6 +111,7 @@ describe.each([
   ['de-DE', de],
   ['en-US', en],
 ] as const)('"Verlauf löschen" in %s', (language, text) => {
+  const unsaved = text.unsaved.replace('{{file}}', 'library.json');
   beforeEach(() => {
     electron.language = language;
   });
@@ -122,6 +131,7 @@ describe.each([
       },
     ]);
     expect(historyOnDisk()).toEqual([]);
+    expect(electron.cacheCleared).toBe(1);
   });
 
   it('says how many copies go too: none when it is cancelled, all when it is confirmed', async () => {
@@ -137,6 +147,7 @@ describe.each([
     ]);
     expect(files()).toEqual(['library.json', first, second].sort());
     expect(historyOnDisk()).toHaveLength(1);
+    expect(electron.cacheCleared).toBe(0);
     expect(await call(Channel.dataState)).toMatchObject({ libraryCopies: true });
 
     electron.answer = () => 0;
@@ -148,7 +159,7 @@ describe.each([
     expect(electron.shown).toHaveLength(3);
   });
 
-  it('says what is left when library.json cannot be written', async () => {
+  it('says what is left when library.json cannot be written, and empties the cache all the same', async () => {
     // A folder where the write needs its temporary file: no system writes over it.
     mkdirSync(inFolder('library.json.tmp'));
     writeFileSync(path.join(inFolder('library.json.tmp'), 'inside'), '');
@@ -160,18 +171,19 @@ describe.each([
       {
         type: 'warning',
         message: text.clearHistoryUnsavedTitle,
-        detail: text.clearHistoryUnsaved,
+        detail: unsaved,
         buttons: ['OK'],
       },
       {
         type: 'warning',
         message: text.clearHistoryUnsavedTitle,
-        detail: `${text.clearHistoryUnsaved} ${text.clearHistoryCopiesStay}`,
+        detail: `${unsaved} ${text.clearHistoryCopiesStay}`,
         buttons: ['OK'],
       },
     ]);
     expect(historyOnDisk()).toHaveLength(1);
     expect(existsSync(inFolder(first))).toBe(true);
+    expect(electron.cacheCleared).toBe(2);
     // As the message says: tried again when Lurk quits.
     rmSync(inFolder('library.json.tmp'), { recursive: true });
     await libraryStore.flush();
@@ -224,7 +236,7 @@ describe.each([
     expect(await call(Channel.libraryClearHistory)).toBe(false);
     expect(electron.shown.at(-1)).toMatchObject({
       message: text.clearHistoryUnsavedTitle,
-      detail: `${text.clearHistoryUnsaved} ${text.clearHistoryCopiesStay}`,
+      detail: `${unsaved} ${text.clearHistoryCopiesStay}`,
     });
   });
 
@@ -235,7 +247,110 @@ describe.each([
     const { call } = await start();
     expect(await call(Channel.libraryClearHistory)).toBe(false);
     expect(electron.shown.map(({ message }) => message)).toEqual([text.libraryBlockedTitle]);
+    expect(electron.cacheCleared).toBe(0);
     expect(files()).toEqual(['library.json', first].sort());
+  });
+});
+
+// An import tells a result of its own: tests/subscriptionFiles.test.ts and tests/followsImport.test.ts.
+describe.runIf(canRefuse).each([
+  ['de-DE', de],
+  ['en-US', en],
+] as const)('a deletion or a reset that cannot be saved, in %s', (language, text) => {
+  const subscription = { id: '1', login: 'anna', displayName: 'Anna', profileImageURL: null, addedAt: view.watchedAt };
+  const full = { ...library, subscriptions: [subscription], watchTime: { '1': 300 } };
+  const onDisk = (name: string) => JSON.parse(readFileSync(inFolder(name), 'utf8')) as typeof full;
+  const told = () => electron.shown.filter(({ buttons }) => buttons?.length === 1);
+  const message = (title: string, detail: string) => ({ type: 'warning', message: title, detail, buttons: ['OK'] });
+  const unsaved = (file: string) => message(text.unsavedTitle, text.unsaved.replace('{{file}}', file));
+  const refused = message(text.libraryUnsavedTitle, text.libraryUnsavedDetail);
+
+  beforeEach(() => {
+    electron.language = language;
+    writeFileSync(inFolder('library.json'), JSON.stringify(full));
+    writeFileSync(inFolder('settings.json'), JSON.stringify({ appearance: { mode: 'light' } }));
+    writeFileSync(inFolder('werbeblocker.json'), JSON.stringify({ adBreaks: 3 }));
+  });
+
+  it.each([
+    [Channel.unsubscribeAll, 'library.json', (file: typeof full) => file.subscriptions, []],
+    [Channel.libraryClearProgress, 'library.json', (file: typeof full) => file.progress, {}],
+    [Channel.libraryResetWatchTime, 'library.json', (file: typeof full) => file.watchTime, {}],
+    [
+      Channel.settingsReset,
+      'settings.json',
+      (file: object) => (file as { appearance: object }).appearance,
+      { mode: 'dark' },
+    ],
+    [Channel.blockerReset, 'werbeblocker.json', (file: object) => (file as { adBreaks: number }).adBreaks, 0],
+  ] as const)(
+    '%s: says so at once instead of claiming it, and it is saved later',
+    async (channel, file, part, after) => {
+      const { call, libraryStore, settingsStore, blocker } = await start();
+      libraryStore.get();
+      const before = readFileSync(inFolder(file));
+      refuseSaves(electron.folder);
+      expect(await call(channel)).not.toBe(true);
+      expect(told()).toEqual([unsaved(file)]);
+      expect(readFileSync(inFolder(file)).equals(before)).toBe(true);
+
+      // As the message says: with the next change or, as here, when Lurk quits.
+      allowSaves(electron.folder);
+      await Promise.all([libraryStore.flush(), settingsStore.flush(), blocker.flush()]);
+      if (typeof after === 'object') expect(part(onDisk(file) as never)).toMatchObject(after);
+      else expect(part(onDisk(file) as never)).toBe(after);
+      expect(told()).toHaveLength(1);
+    },
+  );
+
+  it('while the last save failed, an import, a deletion or a reset in the library changes nothing', async () => {
+    const { call, libraryStore } = await start();
+    refuseSaves(electron.folder);
+    libraryStore.saveProgress('11', 600, 3600);
+    await libraryStore.flush();
+    expect(libraryStore.failing).toBe(true);
+    const state = libraryStore.get();
+    const actions = [
+      Channel.subscriptionsImport,
+      Channel.subscriptionsImportTwitch,
+      Channel.unsubscribeAll,
+      Channel.libraryClearProgress,
+      Channel.libraryResetWatchTime,
+    ];
+    for (const channel of actions) expect(await call(channel), channel).not.toBe(true);
+    expect(electron.shown).toEqual(actions.map(() => refused));
+    expect(electron.fileDialogs).toBe(0);
+    expect(libraryStore.get()).toBe(state);
+
+    // The disk is back: the first of them notices, without another change or a new start.
+    allowSaves(electron.folder);
+    electron.shown = [];
+    expect(await call(Channel.unsubscribeAll)).toBe(true);
+    expect(told()).toEqual([]);
+    expect(onDisk('library.json')).toMatchObject({ subscriptions: [], progress: { '10': 120, '11': 600 } });
+  });
+
+  it('while the last save failed, "Verlauf löschen" still empties the cache, and says what is left', async () => {
+    const { call, libraryStore } = await start();
+    refuseSaves(electron.folder);
+    libraryStore.saveProgress('11', 600, 3600);
+    await libraryStore.flush();
+    expect(await call(Channel.libraryClearHistory)).toBe(false);
+    expect(told()).toEqual([message(text.clearHistoryUnsavedTitle, text.unsaved.replace('{{file}}', 'library.json'))]);
+    expect(electron.cacheCleared).toBe(1);
+    expect(libraryStore.get().history).toEqual([]);
+    expect(historyOnDisk()).toHaveLength(1);
+    allowSaves(electron.folder);
+    await libraryStore.flush();
+    expect(historyOnDisk()).toEqual([]);
+  });
+
+  it('says nothing of it for a file Lurk does not write in this session: the start has said that', async () => {
+    rmSync(inFolder('settings.json'));
+    mkdirSync(inFolder('settings.json'));
+    const { call } = await start();
+    expect(await call(Channel.settingsReset)).toBe(true);
+    expect(told()).toEqual([]);
   });
 });
 
@@ -284,6 +399,30 @@ describe('a second click while the question or the file dialog is still open', (
     electron.answer = () => 1;
     await call(channel, main);
     expect(asked()).toBe(4);
+  });
+
+  // Nothing is open yet then: Lurk first tries to save once more.
+  it
+    .runIf(canRefuse)
+    .each([
+      Channel.unsubscribeAll,
+      Channel.subscriptionsImport,
+      Channel.subscriptionsImportTwitch,
+      Channel.libraryClearProgress,
+      Channel.libraryResetWatchTime,
+    ])('%s: before the message that nothing can be saved, it brings no second one', async (channel) => {
+    electron.language = 'en-US';
+    const { call, libraryStore } = await start();
+    refuseSaves(electron.folder);
+    libraryStore.saveProgress('11', 600, 3600);
+    await libraryStore.flush();
+    const [main, settings] = [window(), window()];
+    const twice = () => Promise.all([call(channel, main), call(channel, main)]);
+    await twice();
+    expect(electron.shown.map(({ message }) => message)).toEqual([en.libraryUnsavedTitle]);
+    // Once it is closed, a click gets its answer again, and so does another window's.
+    await Promise.all([twice(), call(channel, settings)]);
+    expect(electron.shown).toHaveLength(3);
   });
 
   it('holds back only the same action', async () => {

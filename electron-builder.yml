@@ -11,7 +11,23 @@ files:
   - out/**/*
   - '!out/**/*.map'
   - package.json
+  # Everything Lurk loads is in out/. Without this line all of its packages would go along once more.
+  - '!node_modules/**/*'
 asar: true
+# The licence, and the notices of what is from others, lie beside the app's own files. Never a file named
+# license.* or license_*.* in build/: the installers would then ask the user to accept it.
+extraResources:
+  - from: LICENSE
+    to: LICENSE.txt
+  - THIRD_PARTY_NOTICES.txt
+
+# Written down, because these sets of tools put programs and libraries of others into the AppImage and the
+# Windows installer, and licenses/parts.json describes them.
+toolsets:
+  # Not the default, 0.0.0: with that, the AppImage does not start without libfuse2, which newer systems no
+  # longer bring. electron-builder calls this set a beta.
+  appimage: 1.0.3
+  nsis: 0.0.0
 
 # Switch off Electron features Lurk never uses, so they cannot be abused (see SECURITY.md).
 electronFuses:
@@ -60,6 +76,8 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
+  # elevate.exe is for electron-updater, which Lurk does not use.
+  packElevateHelper: false
 
 linux:
   category: AudioVideo

@@ -39,7 +39,7 @@ export function isCopyName(id: DataFileId, name: string): boolean {
   return /^(unlesbar|sicherung)-[1-9]\d{9}(-([2-9]|[1-9]\d+))?$/.test(middle);
 }
 
-/** What happened to a data file when Lurk read it at its start. */
+/** What happened to a data file: when Lurk read it at its start, or later, when it could not be written. */
 export interface DataNotice {
   file: DataFileId;
   /**
@@ -47,8 +47,11 @@ export interface DataNotice {
    * for byte, and Lurk began without it.
    * 'blocked': it is there, but could not be read (or not be set aside). Lurk began without it and
    * saves nothing to it in this session.
+   * 'unsaved': it could not be written, and not a few seconds later either. What the user changes is only
+   * in memory until a save succeeds, at the latest when Lurk quits. Never for the own filters: their tab
+   * says at once that they were not saved, and keeps them in the field.
    */
-  kind: 'setAside' | 'blocked';
+  kind: 'setAside' | 'blocked' | 'unsaved';
 }
 
 export interface DataState {
@@ -63,7 +66,7 @@ export interface DataState {
 /** What "Im Finder zeigen" shows. A page names it; the path is the main process's business. */
 export type FolderTarget =
   | { kind: 'library' }
-  /** The file of the first data notice. */
+  /** The file of the notice the window shows; of several, the one that matters most. */
   | { kind: 'notice' };
 
 /** A target a page sent, or null when it is none. */

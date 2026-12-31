@@ -21,7 +21,7 @@ Kick or YouTube.
 
 ## Development
 
-You need [Node.js](https://nodejs.org/) 22.12 or newer.
+You need [Node.js](https://nodejs.org/) 22.13 or newer.
 
 ```bash
 npm ci
@@ -36,7 +36,7 @@ npm run dev
 | `npm run dev`     | Starts the app with live reload.                                                    |
 | `npm test`        | Offline tests (Vitest).                                                             |
 | `npm run tour`    | Builds the app and clicks through it (Playwright), with screenshots in `tour/out/`. |
-| `npm run check`   | Types, lint, formatting and tests – what CI runs first.                             |
+| `npm run check`   | Types, lint, formatting, licence notices and tests – what CI runs first.            |
 | `npm run package` | Builds the installer for the system you are on, into `release/`.                    |
 
 [CONTRIBUTING.md](CONTRIBUTING.md) explains the rest: how the project is laid out, the rules for
@@ -53,9 +53,12 @@ locales/       translations, one folder per language
 tests/         offline tests
 tour/          the clicked-through tour with screenshots
 build/         icons and installer settings
+licenses/      licence texts of the work of others, and the list of it
+scripts/       writes and checks THIRD_PARTY_NOTICES.txt, checks the packaged app
 ```
 
 ## License
 
 [GPL-3.0-or-later](LICENSE). You may use, change and pass on Lurk; if you pass on a changed
-version, its source must be open too.
+version, its source must be open too. The work of others inside Lurk is named in
+[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).

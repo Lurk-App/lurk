@@ -5,7 +5,7 @@
 import { app, Menu, type MenuItemConstructorOptions } from 'electron';
 import { menuText as t } from './i18n';
 import { settingsStore } from './settingsStore';
-import { openSettingsWindow, sendCommand } from './windows';
+import { openLicencesWindow, openSettingsWindow, sendCommand } from './windows';
 
 export function installMenu(): void {
   const mac = process.platform === 'darwin';
@@ -19,10 +19,13 @@ export function installMenu(): void {
     },
   ];
 
+  const licencesItem: MenuItemConstructorOptions = { label: t('licences'), click: () => openLicencesWindow() };
+
   const appMenu: MenuItemConstructorOptions = {
     label: app.getName(),
     submenu: [
       { role: 'about', label: t('about') },
+      licencesItem,
       { type: 'separator' },
       ...settingsItems,
       { type: 'separator' },
@@ -106,7 +109,7 @@ export function installMenu(): void {
     label: t('help'),
     role: 'help',
     // Electron names no system for showAboutPanel(), but does not say what its role does on Linux.
-    submenu: [{ label: t('about'), click: () => app.showAboutPanel() }],
+    submenu: [{ label: t('about'), click: () => app.showAboutPanel() }, licencesItem],
   };
 
   Menu.setApplicationMenu(

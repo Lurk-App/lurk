@@ -1,5 +1,6 @@
 {
   "about": "Über Lurk",
+  "licences": "Lizenzen …",
   "settings": "Einstellungen …",
   "customize": "Lurk anpassen …",
   "services": "Dienste",
@@ -28,6 +29,8 @@
   "help": "Hilfe",
   "settingsWindowTitle": "Einstellungen",
   "followsWindowTitle": "Twitch-Follows übernehmen",
+  "licencesWindowTitle": "Lizenzen",
+  "chromiumLicencesWindowTitle": "Lizenzen von Chromium",
   "closeWindow": "Fenster schließen",
   "resetTitle": "Darstellung auf Standard zurücksetzen?",
   "resetDetail": "Dunkel, Graphit und Lurk-Violett – wie nach der Installation.",
@@ -36,12 +39,11 @@
   "playback": "Wiedergabe",
   "showChat": "Chat anzeigen",
   "clearHistoryTitle": "Gesamten Verlauf löschen?",
-  "clearHistoryDetail": "Das lässt sich nicht rückgängig machen.",
+  "clearHistoryDetail": "Außerdem leert Lurk seinen Zwischenspeicher mit Bildern und Teilen von Streams. Das lässt sich nicht rückgängig machen.",
   "clearHistoryConfirm": "Verlauf löschen",
   "clearHistoryCopies_one": "Dabei löscht Lurk auch 1 aufbewahrte Kopie von library.json, weil darin noch alter Verlauf stehen kann. Abos, die nur dort stehen, sind dann auch weg.",
   "clearHistoryCopies_other": "Dabei löscht Lurk auch {{count}} aufbewahrte Kopien von library.json, weil darin noch alter Verlauf stehen kann. Abos, die nur dort stehen, sind dann auch weg.",
   "clearHistoryUnsavedTitle": "Der Verlauf ist noch nicht gelöscht",
-  "clearHistoryUnsaved": "Lurk konnte library.json nicht schreiben und versucht es mit der nächsten Änderung und beim Beenden noch einmal.",
   "clearHistoryCopiesStay": "Aufbewahrte Kopien löscht es dabei nicht – dafür musst du den Verlauf noch einmal löschen.",
   "clearHistoryCopiesLeftTitle": "Nicht alle Kopien sind gelöscht",
   "clearHistoryCopiesLeft": "In {{files}} kann noch alter Verlauf stehen. Lurks Ordner findest du in den Einstellungen unter „Daten“.",
@@ -73,5 +75,12 @@
   "removeAllConfirm": "Alle entfernen",
   "libraryBlockedTitle": "Lurk kann library.json nicht lesen",
   "libraryBlockedDetail": "Damit nichts verloren geht, ändert Lurk die Datei bis zum nächsten Start nicht. So lange gehen Importieren, Löschen und Zurücksetzen nicht.",
-  "aboutNotice": "Lurk ist ein unabhängiges, inoffizielles Projekt, nicht mit Twitch, Kick oder YouTube verbunden."
+  "libraryUnsavedTitle": "Lurk kann library.json gerade nicht schreiben",
+  "libraryUnsavedDetail": "Geändert hat sich nichts. Bitte prüfe, ob die Festplatte voll oder die Datei gesperrt ist, und versuche es dann noch einmal. Lurks Ordner findest du in den Einstellungen unter „Daten“.",
+  "unsavedTitle": "Noch nicht gespeichert",
+  "unsaved": "Lurk konnte {{file}} nicht schreiben und versucht es mit der nächsten Änderung und beim Beenden noch einmal.",
+  "aboutNotice": "Lurk ist ein unabhängiges, inoffizielles Projekt, nicht mit Twitch, Kick oder YouTube verbunden.",
+  "aboutLicence": "Freie Software unter GPL-3.0-or-later, ohne Gewährleistung, soweit das Gesetz das erlaubt.",
+  "chromiumLicencesMissingTitle": "Lurk findet die Lizenzen von Chromium nicht",
+  "chromiumLicencesMissing": "Die Datei LICENSES.chromium.html gehört zu jeder Installation von Lurk. Bitte installiere Lurk noch einmal."
 }

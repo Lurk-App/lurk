@@ -64,9 +64,9 @@ const openHermes = () => hermes.filter((connection) => !connection.socket.isClos
 
 /**
  * The minute's question about the playing channel, rewritten while set: 'ended' says the stream
- * ended, 'marker' gives the stream a marked title.
+ * ended, 'marker' gives the stream a marked title, a category of its own and 123456 viewers.
  */
-type Refresh = { login: string; mode: 'ended' | 'marker'; title: string; rewritten: number };
+type Refresh = { login: string; mode: 'ended' | 'marker'; title: string; category: string; rewritten: number };
 /**
  * Usher's playlist requests in order: the channel, Twitch's player_type, fast_bread, the video
  * variants of Twitch's answer (audio only has no height), and the address of its audio-only variant
@@ -80,6 +80,8 @@ type Usher = {
   audio: string | null;
   audioReads: number;
 };
+/** Every request that left Lurk since the file's start, and the hosts of those that carried a cookie. */
+type Sent = { requests: number; withCookie: string[] };
 /** The state of the file's one https handler (D19), switched through app.evaluate. */
 type TourHttps = { ushers: Usher[]; refresh: Refresh | null };
 
@@ -117,6 +119,14 @@ test.beforeAll(async () => {
   // minute's question about the playing channel while a step switches that on.
   twitch = await noteTwitch(app);
   await app.evaluate(({ session }) => {
+    const sent: Sent = { requests: 0, withCookie: [] };
+    (globalThis as unknown as { tourSent: Sent }).tourSent = sent;
+    // Only watches; the events that can change a request belong to Lurk (src/main/network.ts).
+    session.defaultSession.webRequest.onSendHeaders(({ url, requestHeaders }) => {
+      sent.requests += 1;
+      const cookie = Object.keys(requestHeaders).some((name) => name.toLowerCase() === 'cookie');
+      if (cookie) sent.withCookie.push(new URL(url).host);
+    });
     const { tourTwitch } = globalThis as unknown as { tourTwitch: TourTwitch };
     const state: TourHttps = { ushers: [], refresh: null };
     (globalThis as unknown as { tourHttps: TourHttps }).tourHttps = state;
@@ -157,7 +167,8 @@ test.beforeAll(async () => {
       }
       const refresh = state.refresh;
       if (!refresh || url.host !== 'gql.twitch.tv' || !response.ok) return response;
-      type User = { login?: string; stream?: { title?: string; previewImageURL?: string } | null };
+      type Stream = { title?: string; viewersCount?: number; previewImageURL?: string; game?: unknown };
+      type User = { login?: string; stream?: Stream | null };
       const body = (await response
         .clone()
         .json()
@@ -167,7 +178,12 @@ test.beforeAll(async () => {
       // not the search's for the same channel.
       if (user?.login !== refresh.login || !user.stream?.previewImageURL || !('lastBroadcast' in user)) return response;
       if (refresh.mode === 'ended') user.stream = null;
-      else user.stream.title = refresh.title;
+      else {
+        user.stream.title = refresh.title;
+        // Six digits, as many as the info strip keeps room for: the channel Twitch has on may have fewer.
+        user.stream.viewersCount = 123_456;
+        user.stream.game = { id: '0', name: refresh.category, displayName: refresh.category };
+      }
       refresh.rewritten += 1;
       return new Response(JSON.stringify(body), {
         status: response.status,
@@ -260,20 +276,22 @@ test('the chat connects, shows messages and emotes as images', async () => {
   const panel = page.getByRole('complementary', { name: chat.title });
   await expect(panel).toBeVisible();
   await expect(panel.getByRole('img', { name: chat.connected })).toBeVisible({ timeout: 20_000 });
-  await expect(panel.locator('.chat-row').first()).toBeVisible({ timeout: 30_000 });
-  // A busy chat shows emotes soon; each is an image with its name. A chat without any for a minute
-  // (a tournament's, CI 2026-11-24) says nothing about Lurk: the tour then watches the second
-  // channel's.
+  // A busy chat shows messages at once and emotes soon; each is an image with its name. A chat without any for
+  // a minute (a tournament's, CI 2026-11-24), or in which nobody writes for half a minute (CI 2026-12-31), says
+  // nothing about Lurk: the tour then watches the second channel's, which has to show both.
   test.setTimeout(240_000);
+  const row = panel.locator('.chat-row').first();
   const emote = panel.locator('img.chat-emote:not(.is-hidden), canvas.chat-emote').first();
-  const shown = await emote
-    .waitFor({ timeout: 60_000 })
+  const shown = await row
+    .waitFor({ timeout: 30_000 })
+    .then(() => emote.waitFor({ timeout: 60_000 }))
     .then(() => true)
     .catch(() => false);
   if (!shown) {
     await playFromSearch(page, twitch, second);
     await expect(panel.getByRole('img', { name: chat.connected })).toBeVisible({ timeout: 20_000 });
   }
+  await expect(row).toBeVisible({ timeout: 30_000 });
   await expect(emote).toBeVisible({ timeout: 60_000 });
   await expect(panel.getByText(chat.readOnly)).toBeVisible();
 });
@@ -819,6 +837,7 @@ test('a minute on, an answer that the stream ended leaves the chat and the bar',
       login,
       mode: 'ended',
       title: '',
+      category: '',
       rewritten: 0,
     };
   }, who);
@@ -846,15 +865,37 @@ test('a minute on, an answer that the stream ended leaves the chat and the bar',
   await expect.poll(() => openHermes().length).toBe(1);
 });
 
+/** As long as real ones get: whether the strip has room for everything must not hang on what is on at Twitch. */
+const longCategory = 'A made-up category with a long name';
+
+/**
+ * The strip under the picture for GitHub's public log: its own size, and nothing it says. No width of the line or of a
+ * text in it, not even the number's: where that is cut for the channel's name, it would tell how wide the name is.
+ */
+const stripSizes = () =>
+  page.evaluate(() => {
+    const [strip, number] = ['strip', 'number'].map((name) => document.querySelector(`.info-${name}`));
+    if (!strip) return `no strip in a window of ${window.innerWidth} px`;
+    const drawn = number?.checkVisibility({ visibilityProperty: true }) ? 'drawn' : 'not drawn';
+    const viewers = number
+      ? `the number ${number.scrollWidth > number.clientWidth ? 'cut' : 'whole'}, ${drawn}`
+      : 'no number';
+    return `window ${window.innerWidth} px, strip ${strip.clientWidth} px, ${viewers}`;
+  });
+
 test('the next minute brings the stream back with its new title, without a new session', async () => {
   const strip = page.locator('.info-strip');
   const marker = `Lurk tour ${Date.now()}`;
-  await refreshSwitch({ mode: 'marker', title: marker, rewritten: 0 });
+  await refreshSwitch({ mode: 'marker', title: marker, category: longCategory, rewritten: 0 });
   try {
     await expect(page.locator('.info-title')).toHaveText(marker, { timeout: 80_000 });
     // The ring and the viewers are back with the stream.
     await expect(strip.locator('.avatar')).toHaveClass(/avatar-live/);
-    await expect(strip.locator('.info-details')).toBeVisible();
+    await expect(strip.locator('.info-details'))
+      .toBeVisible()
+      .catch(async (cause: unknown) => {
+        throw new Error(publicText(await stripSizes()), { cause });
+      });
     // The same session plays on: no second question about the channel, the picture runs, no failure.
     await page.waitForTimeout(3_000);
     expect(await refreshSwitch({})).toBe(1);
@@ -868,6 +909,55 @@ test('the next minute brings the stream back with its new title, without a new s
     await app.evaluate(() => {
       (globalThis as unknown as { tourHttps: TourHttps }).tourHttps.refresh = null;
     });
+  }
+});
+
+test('in the smallest window the strip still says who is on and how many watch, beside a long category', async () => {
+  // The step before has just put it there; it stays until the next minute's answer.
+  await expect(page.locator('.info-line .link').nth(1)).toHaveText(longCategory);
+  await expect(page.locator('.info-details')).toHaveText(/^123[.,]456 /);
+  const own = await app.browserWindow(page);
+  const usual = await own.evaluate((win) => win.getContentSize());
+  await own.evaluate((win) => win.setContentSize(980, 620));
+  try {
+    // A scaled display may round by a pixel.
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(981);
+    const { missing, uptimeFirst, channelFirst, clickable } = await page.locator('.info-line').evaluate((line) => {
+      const has = (element: Element) => element.getBoundingClientRect().width;
+      // A copy in the text's own styles is measured: with tabular-nums their computed "font" is empty, and a canvas
+      // silently keeps its own.
+      const needs = (text: string, place: Element) => {
+        const copy = document.createElement('span');
+        copy.textContent = text;
+        Object.assign(copy.style, { position: 'absolute', visibility: 'hidden', width: 'max-content' });
+        place.append(copy);
+        const width = has(copy);
+        copy.remove();
+        return width;
+      };
+      const [channel, category] = line.querySelectorAll('.link');
+      const details = line.querySelector('.info-details')!;
+      const [number, rest] = details.children;
+      const whole = (link: Element) => has(link) >= needs(link.textContent!, link) - 1;
+      // The least a name keeps (player.css): three digits, to a pixel.
+      const least = needs('000', category!);
+      return {
+        // The number is whole when it has room together with the "…" that stands for the rest.
+        missing: needs(`${number!.textContent}…`, number!) - has(details),
+        // This category is never whole here, so what follows the number has no room, not even for a space and a letter.
+        uptimeFirst: has(rest!) < needs(`${rest!.textContent!.slice(0, 2)}…`, rest!),
+        channelFirst: whole(channel!) || has(category!) <= least + 1,
+        clickable: [channel!, category!].every((link) => whole(link) || has(link) >= least - 1),
+      };
+    });
+    // To a pixel: in some fonts the "…" is a little wider than the 1em it has.
+    expect(missing, publicText(`the number and its "…" have room (${await stripSizes()})`)).toBeLessThanOrEqual(1);
+    // Yes or no only: how wide the real name is could tell whose it is.
+    expect(uptimeFirst, 'the uptime gives way before the names do').toBe(true);
+    expect(channelFirst, 'the category gives way before the name of the channel does').toBe(true);
+    expect(clickable, 'both names are still wide enough to be clicked').toBe(true);
+  } finally {
+    await own.evaluate((win, size) => win.setContentSize(size[0]!, size[1]!), usual);
   }
 });
 
@@ -974,6 +1064,16 @@ test('beside an offline channel the chat shows too, also in fullscreen', async (
   // The search again, and the window is called like its term.
   await expect(results).toBeVisible();
   await expect.poll(() => page.title()).toBe(term);
+});
+
+test('no request of all this carried a cookie, and none was kept', async () => {
+  const { sent, kept } = await app.evaluate(async ({ session }) => ({
+    sent: (globalThis as unknown as { tourSent: Sent }).tourSent,
+    kept: (await session.defaultSession.cookies.get({})).map(({ domain }) => domain),
+  }));
+  // A stream, its chat and its pictures are hundreds of requests.
+  expect(sent.requests).toBeGreaterThan(50);
+  expect({ withCookie: sent.withCookie, kept }).toEqual({ withCookie: [], kept: [] });
 });
 
 test('picture-in-picture from the video: the shield keeps it, another channel and "Zurück" end it', async () => {

@@ -1,5 +1,6 @@
 {
   "about": "About Lurk",
+  "licences": "Licences …",
   "settings": "Settings …",
   "customize": "Customize Lurk …",
   "services": "Services",
@@ -28,6 +29,8 @@
   "help": "Help",
   "settingsWindowTitle": "Settings",
   "followsWindowTitle": "Import Twitch Follows",
+  "licencesWindowTitle": "Licences",
+  "chromiumLicencesWindowTitle": "Chromium Licences",
   "closeWindow": "Close Window",
   "resetTitle": "Reset the appearance to the default?",
   "resetDetail": "Dark, Graphite and Lurk violet – as after installing.",
@@ -36,12 +39,11 @@
   "playback": "Playback",
   "showChat": "Show Chat",
   "clearHistoryTitle": "Clear the whole history?",
-  "clearHistoryDetail": "This cannot be undone.",
+  "clearHistoryDetail": "Lurk also clears its cache of pictures and parts of streams. This cannot be undone.",
   "clearHistoryConfirm": "Clear history",
   "clearHistoryCopies_one": "Lurk also deletes 1 copy of library.json it has kept, because old history may still be in it. Subscriptions that are only there are gone too.",
   "clearHistoryCopies_other": "Lurk also deletes {{count}} copies of library.json it has kept, because old history may still be in them. Subscriptions that are only there are gone too.",
   "clearHistoryUnsavedTitle": "The history is not deleted yet",
-  "clearHistoryUnsaved": "Lurk could not write library.json and tries again with the next change and when it quits.",
   "clearHistoryCopiesStay": "The copies it has kept stay – to delete them, clear the history again.",
   "clearHistoryCopiesLeftTitle": "Not all copies are deleted",
   "clearHistoryCopiesLeft": "Old history may still be in {{files}}. You find Lurk's folder in the settings under “Data”.",
@@ -73,5 +75,12 @@
   "removeAllConfirm": "Remove all",
   "libraryBlockedTitle": "Lurk cannot read library.json",
   "libraryBlockedDetail": "So that nothing is lost, Lurk does not change the file until the next start. Until then, importing, deleting and resetting are not possible.",
-  "aboutNotice": "Lurk is an independent, unofficial project, not affiliated with Twitch, Kick or YouTube."
+  "libraryUnsavedTitle": "Lurk cannot write library.json right now",
+  "libraryUnsavedDetail": "Nothing has changed. Please check whether the disk is full or the file is locked, then try again. You find Lurk's folder in the settings under “Data”.",
+  "unsavedTitle": "Not saved yet",
+  "unsaved": "Lurk could not write {{file}} and tries again with the next change and when it quits.",
+  "aboutNotice": "Lurk is an independent, unofficial project, not affiliated with Twitch, Kick or YouTube.",
+  "aboutLicence": "Free software under GPL-3.0-or-later, without warranty to the extent the law permits.",
+  "chromiumLicencesMissingTitle": "Lurk cannot find Chromium's licences",
+  "chromiumLicencesMissing": "The file LICENSES.chromium.html belongs to every installation of Lurk. Please install Lurk again."
 }

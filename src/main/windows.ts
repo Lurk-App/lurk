@@ -1,6 +1,7 @@
-// The app's windows: one main window, one settings window and the import window of "Von Twitch
-// übernehmen". Both load the interface from
-// lurk://app and take their background from the current appearance, so they never flash white.
+// The app's windows: one main window, one settings window, the import window of "Von Twitch übernehmen"
+// and "Lizenzen …". They load the interface from lurk://app; only Chromium's licences are a page from
+// others, in a window of their own. All take their background from the current appearance, so they never
+// flash white.
 
 import {
   app,
@@ -20,15 +21,27 @@ import { resolveColors, schemeFor } from '@shared/theme';
 import { placeWindow, type WindowFrames, type WindowShape } from '@shared/windowFrame';
 import { followsImport } from './followsImport';
 import { menuText } from './i18n';
-import { appOrigin, devServerUrl } from './security';
+import { appOrigin, chromiumLicencesUrl, devServerUrl } from './security';
 import { settingsStore } from './settingsStore';
 import { windowFrames, workAreas } from './windowFrame';
 
 let mainWindow: BrowserWindow | null = null;
 let settingsWindow: BrowserWindow | null = null;
 let followsWindow: BrowserWindow | null = null;
+let licencesWindow: BrowserWindow | null = null;
+let chromiumWindow: BrowserWindow | null = null;
 
-function pageUrl(page: 'index' | 'settings' | 'follows', query = ''): string {
+/**
+ * The window while it can still be used. One that closes loses its page first and says 'closed' a moment later (CI on
+ * Windows, 2026-12-31: Lurk was started once more in between): it then counts as gone, and the next one is new.
+ */
+function usable(window: BrowserWindow | null): BrowserWindow | null {
+  if (!window || window.isDestroyed()) return null;
+  const contents = window.webContents as WebContents | undefined;
+  return contents && !contents.isDestroyed() ? window : null;
+}
+
+function pageUrl(page: 'index' | 'settings' | 'follows' | 'licences', query = ''): string {
   const base = devServerUrl ? devServerUrl.replace(/\/$/, '') : appOrigin;
   return `${base}/${page}.html${query}`;
 }
@@ -38,19 +51,24 @@ function canvasColor(): string {
   return resolveColors(appearance, schemeFor(appearance.mode, nativeTheme.shouldUseDarkColors)).canvas;
 }
 
+/** What every page gets, Chromium's licences too. */
+const safePreferences = {
+  sandbox: true,
+  contextIsolation: true,
+  nodeIntegration: false,
+  webSecurity: true,
+  spellcheck: false,
+};
+
 function baseOptions(): BrowserWindowConstructorOptions {
   return {
     show: false,
     backgroundColor: canvasColor(),
     webPreferences: {
+      ...safePreferences,
       preload: path.join(import.meta.dirname, '../preload/index.cjs'),
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-      webSecurity: true,
       // Streams start on a click in the app; the player decides about sound itself.
       autoplayPolicy: 'no-user-gesture-required',
-      spellcheck: false,
     },
   };
 }
@@ -118,8 +136,8 @@ export function createMainWindow(): BrowserWindow {
     if (mainWindow === window) mainWindow = null;
   });
   // The page switches to the cinema layout in fullscreen (also when the menu or the system starts it).
-  window.on('enter-full-screen', () => window.webContents.send(Channel.fullScreenChanged, true));
-  window.on('leave-full-screen', () => window.webContents.send(Channel.fullScreenChanged, false));
+  window.on('enter-full-screen', () => usable(window)?.webContents.send(Channel.fullScreenChanged, true));
+  window.on('leave-full-screen', () => usable(window)?.webContents.send(Channel.fullScreenChanged, false));
   // The player's keys from the video's own controls: Chromium keeps them from the page (measured on
   // macOS, Electron 45). So every Escape while this window is in fullscreen (it leaves fullscreen) and
   // every plain Tab in this window – without Shift, Ctrl, Cmd or Alt – are passed on as they are
@@ -142,25 +160,25 @@ export function createMainWindow(): BrowserWindow {
 }
 
 export function getMainWindow(): BrowserWindow | null {
-  return mainWindow;
+  return usable(mainWindow);
 }
 
+/** Whichever window is in front: only the main window has lists and a search. */
 export function sendCommand(command: AppCommand): void {
-  const focused = BrowserWindow.getFocusedWindow();
-  // The settings and the import window have no lists or search: their commands go to the main window.
-  const target = focused === settingsWindow || focused === followsWindow ? mainWindow : (focused ?? mainWindow);
-  if (target && target !== settingsWindow && target !== followsWindow)
-    target.webContents.send(Channel.command, command);
+  usable(mainWindow)?.webContents.send(Channel.command, command);
 }
 
-/** One settings window: a second open brings it to the front. */
-/** Without a tab: the window opens on the tab used last, as on macOS; only "Lurk anpassen …" names one. */
+/**
+ * One settings window: a second open brings it to the front. Without a tab it opens on the tab used
+ * last, as on macOS; only "Lurk anpassen …" names one.
+ */
 export function openSettingsWindow(tab?: SettingsTab): void {
-  if (settingsWindow) {
-    if (settingsWindow.isMinimized()) settingsWindow.restore();
-    settingsWindow.focus();
+  const open = usable(settingsWindow);
+  if (open) {
+    if (open.isMinimized()) open.restore();
+    open.focus();
     // "Lurk anpassen …" switches an open window to its tab, as on macOS.
-    if (tab) settingsWindow.webContents.send(Channel.settingsShowTab, tab);
+    if (tab) open.webContents.send(Channel.settingsShowTab, tab);
     return;
   }
   const window = new BrowserWindow({
@@ -189,9 +207,10 @@ export function openSettingsWindow(tab?: SettingsTab): void {
  * starts a new code; closing it in any phase ends the sign-in (followsImport.ts).
  */
 export function openFollowsWindow(): void {
-  if (followsWindow) {
-    if (followsWindow.isMinimized()) followsWindow.restore();
-    followsWindow.focus();
+  const open = usable(followsWindow);
+  if (open) {
+    if (open.isMinimized()) open.restore();
+    open.focus();
     return;
   }
   const window = new BrowserWindow({
@@ -213,7 +232,9 @@ export function openFollowsWindow(): void {
     if (!window.isDestroyed()) window.destroy();
   });
   window.on('closed', () => {
-    if (followsWindow === window) followsWindow = null;
+    // One opened since has started a sign-in of its own.
+    if (followsWindow !== window) return;
+    followsWindow = null;
     followsImport.windowClosed();
   });
   void window.loadURL(pageUrl('follows'));
@@ -222,12 +243,12 @@ export function openFollowsWindow(): void {
 }
 
 export function closeFollowsWindow(): void {
-  followsWindow?.close();
+  usable(followsWindow)?.close();
 }
 
 /** Whether a sender is the import window's own page (its calls are refused from anywhere else). */
 export function isFollowsPage(contents: WebContents): boolean {
-  return followsWindow !== null && !followsWindow.isDestroyed() && followsWindow.webContents === contents;
+  return usable(followsWindow)?.webContents === contents;
 }
 
 /**
@@ -235,8 +256,8 @@ export function isFollowsPage(contents: WebContents): boolean {
  * übernehmen?" (or what went wrong) comes to the front instead of waiting unseen behind it.
  */
 export function bringFollowsWindowForward(): void {
-  const window = followsWindow;
-  if (!window || window.isDestroyed()) return;
+  const window = usable(followsWindow);
+  if (!window) return;
   if (window.isMinimized()) window.restore();
   if (process.platform === 'darwin') app.focus({ steal: true });
   window.show();
@@ -255,7 +276,63 @@ const flashAfterMs = 400;
 
 /** The import's phase reaches only its own window. */
 export function sendFollowsPhase(phase: FollowsPhase): void {
-  if (followsWindow && !followsWindow.isDestroyed()) followsWindow.webContents.send(Channel.followsPhaseChanged, phase);
+  usable(followsWindow)?.webContents.send(Channel.followsPhaseChanged, phase);
+}
+
+/** "Lizenzen …": one window; its three texts are built into the page. */
+export function openLicencesWindow(): void {
+  const open = usable(licencesWindow);
+  if (open) {
+    if (open.isMinimized()) open.restore();
+    open.focus();
+    return;
+  }
+  const window = new BrowserWindow({
+    ...baseOptions(),
+    // As wide as 80 columns of the texts, with a scroll bar beside them.
+    width: 600,
+    height: 560,
+    useContentSize: true,
+    resizable: false,
+    maximizable: false,
+    minimizable: process.platform === 'darwin',
+    fullscreenable: false,
+    title: menuText('licencesWindowTitle'),
+    ...(process.platform === 'darwin' ? {} : { autoHideMenuBar: true }),
+  });
+  showWhenReady(window);
+  window.on('closed', () => {
+    if (licencesWindow === window) licencesWindow = null;
+  });
+  void window.loadURL(pageUrl('licences'));
+  licencesWindow = window;
+}
+
+/**
+ * Chromium's own page of its licences: a page from others, so without the bridge, and without scripts (it has
+ * none). That it loads nothing is its policy's work (security.ts).
+ */
+export function openChromiumLicencesWindow(): void {
+  const open = usable(chromiumWindow);
+  if (open) {
+    if (open.isMinimized()) open.restore();
+    open.focus();
+    return;
+  }
+  const window = new BrowserWindow({
+    ...baseOptions(),
+    webPreferences: { ...safePreferences, javascript: false },
+    title: menuText('chromiumLicencesWindowTitle'),
+    ...(process.platform === 'darwin' ? {} : { autoHideMenuBar: true }),
+  });
+  // The page calls itself "Credits".
+  window.on('page-title-updated', (event) => event.preventDefault());
+  showWhenReady(window);
+  window.on('closed', () => {
+    if (chromiumWindow === window) chromiumWindow = null;
+  });
+  void window.loadURL(chromiumLicencesUrl);
+  chromiumWindow = window;
 }
 
 /** Window backgrounds follow the canvas (after a setting change or a system light/dark switch). */
@@ -264,30 +341,44 @@ export function refreshBackgrounds(): void {
   for (const window of BrowserWindow.getAllWindows()) window.setBackgroundColor(background);
 }
 
+/** To every page of Lurk's own: what was watched is no business of Chromium's page. */
+function broadcast(channel: Channel, value: unknown): void {
+  for (const window of BrowserWindow.getAllWindows())
+    if (window !== chromiumWindow) usable(window)?.webContents.send(channel, value);
+}
+
 /** The subscriptions' live status changed: the sidebar, the Abos page and the menus hear it. */
 export function broadcastLive(state: LiveState): void {
-  for (const window of BrowserWindow.getAllWindows()) window.webContents.send(Channel.liveChanged, state);
+  broadcast(Channel.liveChanged, state);
 }
 
 /** The ad blocker's log or totals changed: the settings tab and the player's shield hear it. */
 export function broadcastBlocker(state: BlockerState): void {
-  for (const window of BrowserWindow.getAllWindows()) window.webContents.send(Channel.blockerChanged, state);
+  broadcast(Channel.blockerChanged, state);
 }
 
-/** History and positions changed: every window hears it (the history page, the settings' delete buttons). */
+/** History and positions changed: every window of Lurk's own hears it (history page, the settings' delete buttons). */
 export function broadcastLibrary(state: LibraryState): void {
-  for (const window of BrowserWindow.getAllWindows()) window.webContents.send(Channel.libraryChanged, state);
+  broadcast(Channel.libraryChanged, state);
+}
+
+/**
+ * There is something new to say about the data files: the main window asks for it (dataNotices.ts). While
+ * there is none, or its page is still loading, the notice waits for the page's first question.
+ */
+export function announceDataNotice(): void {
+  usable(mainWindow)?.webContents.send(Channel.dataNoticesChanged);
 }
 
 /** Watch time as it is counted: only the settings window shows it (the ranking). */
 export function sendWatchTime(watchTime: Record<string, number>): void {
-  settingsWindow?.webContents.send(Channel.libraryWatchTimeChanged, watchTime);
+  usable(settingsWindow)?.webContents.send(Channel.libraryWatchTimeChanged, watchTime);
 }
 
-/** After a settings change: the native frame follows, and every window gets the new settings. */
+/** After a settings change: the native frame follows, and every window of Lurk's own gets the new settings. */
 export function broadcastSettings(): void {
   const settings = settingsStore.get();
   if (nativeTheme.themeSource !== settings.appearance.mode) nativeTheme.themeSource = settings.appearance.mode;
   refreshBackgrounds();
-  for (const window of BrowserWindow.getAllWindows()) window.webContents.send(Channel.settingsChanged, settings);
+  broadcast(Channel.settingsChanged, settings);
 }

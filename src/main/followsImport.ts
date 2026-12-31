@@ -12,7 +12,7 @@
 //   window closes, the user starts over or Lurk quits; a token that arrives late is revoked at once.
 // - No console output here: whatever fails becomes a reason code.
 
-import { app, clipboard, session, type Session } from 'electron';
+import { app, clipboard, type Session } from 'electron';
 import {
   activationURL,
   checkValidation,
@@ -30,8 +30,10 @@ import {
 } from '@shared/follows';
 import type { ChannelRef } from '@shared/models';
 import { lurkTwitchClientId } from '@shared/twitchClient';
+import { atMost } from './atMost';
 import { libraryStore } from './libraryStore';
 import { liveMonitor } from './liveMonitor';
+import { openSession } from './network';
 import { openExternal } from './security';
 
 const requestTimeoutMs = 15_000;
@@ -76,10 +78,6 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
     }, ms);
     signal.addEventListener('abort', onAbort, { once: true });
   });
-}
-
-function atMost(promise: Promise<unknown>, ms: number): Promise<void> {
-  return Promise.race([promise.then(() => undefined), new Promise<void>((resolve) => setTimeout(resolve, ms))]);
 }
 
 class FollowsImport {
@@ -138,14 +136,20 @@ class FollowsImport {
     if (this.phase.kind === 'code' && this.grant) clipboard.writeText(this.grant.userCode);
   }
 
-  /** "Übernehmen": the sign-in is already ended; only now are the channels subscribed. */
-  confirm(): void {
-    if (this.phase.kind !== 'confirm') return;
+  /**
+   * "Übernehmen": the sign-in is already ended; only now are the channels subscribed. "Done" shows once
+   * `saved` says that they are in library.json; false: they are not, and the user has been told.
+   */
+  async confirm(saved: () => Promise<boolean>): Promise<void> {
     const channels = this.pending;
+    // Empty: a second click while the first is being saved.
+    if (this.phase.kind !== 'confirm' || !channels.length) return;
     this.pending = [];
+    const attempt = this.attempt;
     const added = libraryStore.subscribe(channels);
     if (added) void liveMonitor.refresh();
-    this.set({ kind: 'done', added, total: channels.length });
+    if (added && !(await saved())) return;
+    if (this.isCurrent(attempt)) this.set({ kind: 'done', added, total: channels.length });
   }
 
   /** The window closed (also after its page crashed): stop, revoke, forget. */
@@ -366,27 +370,15 @@ class FollowsImport {
     }
   }
 
-  private privateSession(): Session {
-    const target = session.fromPartition('follows', { cache: false });
-    if (!this.sessionUsed) {
-      this.sessionUsed = true;
-      // No page ever runs in this session; refuse everything all the same.
-      target.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-      target.setPermissionCheckHandler(() => false);
-      target.setDevicePermissionHandler(() => false);
-    }
-    return target;
+  private privateSession(): Promise<Session> {
+    this.sessionUsed = true;
+    return openSession('follows');
   }
 
   private async clearSession(): Promise<void> {
     if (!this.sessionUsed) return;
-    const target = this.privateSession();
-    await Promise.allSettled([
-      target.clearData(),
-      target.clearStorageData(),
-      target.clearAuthCache(),
-      target.clearHostResolverCache(),
-    ]);
+    const target = await this.privateSession();
+    await Promise.allSettled([target.clearData(), target.clearAuthCache(), target.clearHostResolverCache()]);
     await target.closeAllConnections();
   }
 
@@ -397,7 +389,8 @@ class FollowsImport {
     signal: AbortSignal,
     timeoutMs: number = requestTimeoutMs,
   ): Promise<Answer> {
-    const response = await this.privateSession().fetch(url, {
+    const target = await this.privateSession();
+    const response = await target.fetch(url, {
       method: request.method,
       headers: {
         ...(request.form ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
